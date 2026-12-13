@@ -118,6 +118,44 @@ static inline bool D3PresenceNameUsable(const char * szName)
     return true;
 }
 
+// The bar's number from a progress in percent, in steps of three: 0, 3, 6 ... 99, 100. Discord
+// is told only when the card changes, and the experience bar moves with every kill, so a step
+// keeps the connection quiet; a jump of more than three shows at once. Rounded down, so one
+// value never makes the bar step up and back on the same number.
+static inline int D3PresenceProgressStep(int nPercent)
+{
+    if (nPercent <= 0)
+    {
+        return 0;
+    }
+    if (nPercent >= 100)
+    {
+        return 100;
+    }
+    return (nPercent / 3) * 3;
+}
+
+// The first line in a rift: "Greater Rift 87" when the rift has a tier, "Nephalem Rift" when it
+// does not. A tier the game cannot explain (outside 1 to 150) leaves the words without a number.
+static inline void D3PresenceRiftLine(char * szOut, size_t cbOut, bool bGreater, int nTier)
+{
+    if (!szOut || !cbOut)
+    {
+        return;
+    }
+    if (!bGreater)
+    {
+        snprintf(szOut, cbOut, "Nephalem Rift");
+        return;
+    }
+    if (nTier >= 1 && nTier <= 150)
+    {
+        snprintf(szOut, cbOut, "Greater Rift %d", nTier);
+        return;
+    }
+    snprintf(szOut, cbOut, "Greater Rift");
+}
+
 // The difficulty as the game's own picker names it. It is the handicap level (X/Common/GameSwig.h's
 // HC_NORMAL to HC_TORMENT_16), not the old Normal/Nightmare/Hell/Inferno level.
 static inline const char * D3PresenceDifficulty(int nHandicap)
@@ -130,6 +168,100 @@ static inline const char * D3PresenceDifficulty(int nHandicap)
     };
     const int nCount = (int)(sizeof kNames / sizeof kNames[0]);
     return nHandicap >= 0 && nHandicap < nCount ? kNames[nHandicap] : "";
+}
+
+// ---- the difficulty's name in other languages ----
+// The words the game's own difficulty picker shows in each language, so that a profile in
+// German says "Qual VI" and one in French says "Tourment VI". A player can change any name
+// with diff_name_<key> in mods.txt (presence.cpp), so a word here that is not the game's can
+// be corrected without a new release.
+struct D3PresenceLanguage
+{
+    const char * szCode;      // the language's code, as Steam and Discord write it ("de", "deDE", "de-DE")
+    const char * szBase[4];   // Normal, Hard, Expert, Master
+    const char * szTorment;   // the word before the Roman numeral (Torment, Qual, Tourment...)
+};
+
+static inline char D3PresenceLower(char c)
+{
+    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+}
+
+// Whether the language's text starts with this code, any case ("deDE" starts with "de").
+static inline bool D3PresenceLanguageIs(const char * szLang, const char * szCode)
+{
+    for (const char * a = szLang, *b = szCode;; a++, b++)
+    {
+        if (!*b)
+        {
+            return true;
+        }
+        if (!*a || D3PresenceLower(*a) != *b)
+        {
+            return false;
+        }
+    }
+}
+
+static inline const D3PresenceLanguage * D3PresenceLanguageFind(const char * szLang)
+{
+    static const D3PresenceLanguage kLanguages[] = {
+        {"en", {"Normal", "Hard", "Expert", "Master"}, "Torment"},
+        {"de", {"Normal", "Schwer", "Experte", "Meister"}, "Qual"},
+        {"fr", {"Normal", "Difficile", "Expert", u8"Maître"}, "Tourment"},
+        {"es", {"Normal", u8"Difícil", "Experto", "Maestro"}, u8"Tormento"},
+        {"it", {"Normale", "Difficile", "Esperto", "Maestro"}, u8"Tormento"},
+        {"pl", {"Normalny", "Trudny", "Ekspert", "Mistrz"}, u8"Udręka"},
+        {"ru", {u8"Обычный", u8"Сложный", u8"Эксперт", u8"Мастер"}, u8"Мучение"},
+        {"ko", {u8"보통", u8"고급", u8"전문가", u8"달인"}, u8"고행"},
+        {"zh", {u8"普通", u8"困难", u8"专家", u8"大师"}, u8"折磨"},
+    };
+    static const D3PresenceLanguage sTraditional = {
+        "zh-tw", {u8"普通", u8"困難", u8"專家", u8"大師"}, u8"苦痛"};
+    if (!szLang || !*szLang)
+    {
+        return &kLanguages[0];
+    }
+    // zhTW, zh-Hant, zh-HK: the traditional words; zhCN, zh-Hans: the simplified ones below.
+    if (D3PresenceLanguageIs(szLang, "zh") &&
+        (strstr(szLang, "TW") || strstr(szLang, "tw") || strstr(szLang, "Hant") || strstr(szLang, "hant") ||
+         strstr(szLang, "HK") || strstr(szLang, "hk")))
+    {
+        return &sTraditional;
+    }
+    for (const D3PresenceLanguage & t : kLanguages)
+    {
+        if (D3PresenceLanguageIs(szLang, t.szCode))
+        {
+            return &t;
+        }
+    }
+    return &kLanguages[0];   // a language with no words here: English, which every game has
+}
+
+// The difficulty's name in a language, into a text the caller owns: "Normal", "Qual VI",
+// "\xd0\x9c\xd1\x83\xd1\x87\xd0\xb5\xd0\xbd\xd0\xb8\xd0\xb5 X". An empty text when the game's number is not a difficulty.
+static inline void D3PresenceDifficultyName(char * szOut, size_t cbOut, int nHandicap, const char * szLang)
+{
+    static const char * const kRoman[] = {
+        "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII", "XIV", "XV", "XVI",
+    };
+    if (!szOut || !cbOut)
+    {
+        return;
+    }
+    szOut[0] = 0;
+    if (nHandicap < 0 || nHandicap > 19)
+    {
+        return;
+    }
+    const D3PresenceLanguage * pLang = D3PresenceLanguageFind(szLang);
+    if (nHandicap < 4)
+    {
+        snprintf(szOut, cbOut, "%s", pLang->szBase[nHandicap]);
+        return;
+    }
+    snprintf(szOut, cbOut, "%s %s", pLang->szTorment, kRoman[nHandicap - 4]);
 }
 
 // The name of the difficulty's picture in the Discord application ("" when the game's number is
