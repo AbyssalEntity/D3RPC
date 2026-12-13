@@ -43,6 +43,9 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #else
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <sys/un.h>
@@ -190,14 +193,39 @@ Connection Open()
                 int one = 1;
                 setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 #endif
-                if (connect(s, reinterpret_cast<sockaddr *>(&address), sizeof address) == 0)
+                // A connect waits in the socket's queue: Discord that is busy must not hang this
+                // thread, so the socket waits two seconds for it and no more.
+                const int flags = fcntl(s, F_GETFL, 0);
+                bool connected = false;
+                if (flags >= 0 && fcntl(s, F_SETFL, flags | O_NONBLOCK) == 0)
                 {
-                    // A client that stops answering must not hang this thread: ReadAll then fails,
-                    // as a closed connection does, and the loop connects again.
+                    const int nResult = connect(s, reinterpret_cast<sockaddr *>(&address), sizeof address);
+                    if (nResult == 0)
+                    {
+                        connected = true;
+                    }
+                    else if (errno == EINPROGRESS || errno == EALREADY)
+                    {
+                        fd_set write;
+                        FD_ZERO(&write);
+                        FD_SET(s, &write);
+                        struct timeval wait;
+                        wait.tv_sec = 2;
+                        wait.tv_usec = 0;
+                        connected = select(s + 1, NULL, &write, NULL, &wait) > 0;
+                    }
+                    fcntl(s, F_SETFL, flags);   // a waiting socket again, with the timeouts below
+                }
+                if (connected)
+                {
+                    // A client that stops answering must not hang this thread: a send or a read
+                    // gives up after five seconds, as a closed connection does, and the loop
+                    // connects again.
                     struct timeval tv;
                     tv.tv_sec = 5;
                     tv.tv_usec = 0;
                     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+                    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
                     return s;
                 }
                 close(s);
@@ -318,7 +346,8 @@ void Run(std::string app)
             if (!Send(c, 0, "{\"v\":1,\"client_id\":\"" + Escape(app.c_str()) + "\"}") || !Receive(c, op, reply)
                 || op != 1)
             {
-                fprintf(stderr, "discord: Discord refused the connection: %s\n", reply.c_str());
+                fprintf(stderr, "discord: Discord did not answer the handshake in 5 seconds (or refused it): %s\n",
+                        reply.c_str());
                 Close(c);
                 c = kNone;
                 std::unique_lock<std::mutex> lock(g_mutex);
@@ -352,7 +381,11 @@ void Run(std::string app)
         std::string reply;
         if (!Send(c, 1, head + wanted + "}}") || !Receive(c, op, reply))
         {
-            fputs("discord: the connection closed\n", stderr);
+            // A closed connection, or one that stopped answering for five seconds: either way
+            // this update is dropped, never waited for, and the loop connects again.
+            fputs("discord: the connection closed or Discord stopped answering; this update is "
+                  "dropped, trying again in 15 seconds\n",
+                  stderr);
             Close(c);
             c = kNone;
             sent.clear();   // sent again once connected again

@@ -131,7 +131,24 @@ void D3ModPresenceUpdate()
     // The small picture is the difficulty's picture, and its hover names the difficulty. A number
     // the game cannot explain gives neither: no picture key, no hover.
     const int nDifficulty = GameGetHandicapLevel();
-    const char * szDifficulty = D3PresenceDifficulty(nDifficulty);
+    const char * szDifficultyKey = D3PresenceDifficultyKey(nDifficulty);
+    // The hover's name: diff_name_<key> in mods.txt when the player has written one, else the
+    // game's word for it in the language setting discord_language ("de", "frFR", "zh-TW"...).
+    char szDifficulty[64] = "";
+    if (*szDifficultyKey)
+    {
+        char szSetting[48];
+        snprintf(szSetting, sizeof szSetting, "diff_name_%s", szDifficultyKey + 5);   // "diff_" off
+        const char * szOwn = d3_mod_str(szSetting);
+        if (szOwn && *szOwn)
+        {
+            snprintf(szDifficulty, sizeof szDifficulty, "%s", szOwn);
+        }
+        else
+        {
+            D3PresenceDifficultyName(szDifficulty, sizeof szDifficulty, nDifficulty, d3_mod_str("discord_language"));
+        }
+    }
 
     // Second line: the class and the level, and the Paragon level once there is one.
     const PlayerClass eClass = PlayerGetPlayerClass(ptACD);
@@ -194,7 +211,7 @@ void D3ModPresenceUpdate()
     // players in the game when not (Discord shows "36 of 100", "2 of 4").
     const int nPlayers = PlayerGetNumPlayers();
     D3PresenceActivity t = {szWhere, szWho, 0, 100, szLarge, szMission,
-                            D3PresenceDifficultyKey(nDifficulty), szDifficulty};
+                            *szDifficultyKey ? szDifficultyKey : "", szDifficulty};
     if (nPlayers > 1)
     {
         t.nParty = nPlayers;

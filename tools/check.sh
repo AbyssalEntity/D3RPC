@@ -13,6 +13,11 @@ set -euo pipefail
 data=${1:-}
 recomp=${2:-}
 if [ -z "$data" ]; then
+    # No path given: the data folder is found where it usually is (find-data.sh).
+    data=$("$(dirname "$0")/find-data.sh" 2>/dev/null || true)
+    [ -n "$data" ] && echo "Data folder: $data"
+fi
+if [ -z "$data" ]; then
     echo "usage: $0 <path to the game's data folder (it holds saves/ and logs/)>"
     exit 2
 fi

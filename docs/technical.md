@@ -30,7 +30,7 @@ D3RPC sets the activity of the application in `discord_app`:
 | `assets.large_image` | `game`, or `act1`..`act5` or `rift` when `discord_act_images = 1` |
 | `assets.large_text` | the mission here: the bounty, or the quest |
 | `assets.small_image` | `diff_normal`, `diff_hard`, `diff_expert`, `diff_master`, `diff_torment1` .. `diff_torment16` |
-| `assets.small_text` | the difficulty's name, for example `Torment VI` |
+| `assets.small_text` | the difficulty's name, for example `Torment VI`, in `discord_language`'s words, or `diff_name_<key>` when the player set one |
 | `timestamps.start` | the time the game started |
 
 `state` carries the bar: the experience in this level (`36 of 100`), or the players in
@@ -57,6 +57,33 @@ application `962491557716566056` already holds them all.
 `saves/mods.txt` is read again within about a second, so a new value needs no restart.
 Spaces around a value are ignored. A value of `1` means on; `0`, `off`, `false`, `-`
 and an empty value mean off, in any letter case.
+
+`discord_language` picks the difficulty's words: `de`, `fr`, `es`, `it`, `pl`, `ru`,
+`ko`, `zh` (simplified) or `zh-TW`/`zh-Hant` (traditional). The words are the ones the
+game's own picker shows; `en` or nothing is English, and a language with no words here
+is English too. `diff_name_` and the picture's key set one name by hand and win over
+the language: `diff_name_torment6`. So a wrong word costs one line, not a release.
+
+## Never a hang
+
+The game's thread only hands the text to the presence thread: it takes a mutex for a
+few instructions and never waits for Discord. The presence thread has its own limits,
+so a Discord program that stops answering cannot hold it:
+
+* a connect waits 2 seconds, then gives up and tries again on the next round;
+* a send and a read each wait 5 seconds (Windows: `PeekNamedPipe` with the same limit);
+* a failed or late update is dropped, never queued, and the loop connects again after
+  15 seconds;
+* at most one `SET_ACTIVITY` goes every 15 seconds, well inside Discord's limit.
+
+`tests/fake-discord.py` is a stand-in Discord. `--stall` accepts the connection and
+never answers; with it, the game kept drawing 165 frames a second and its log said the
+handshake got no answer, one try every 15 seconds. Put its socket in `/tmp`: the game
+looks in `XDG_RUNTIME_DIR` first, then `TMPDIR`, `TMP`, `TEMP` and `/tmp`. Do not point
+`XDG_RUNTIME_DIR` at a test folder; the game needs the real one for its display.
+
+`tests/wire_test.sh` sends one presence through the real host to that stand-in and reads
+the JSON back, so a picture key or a language's words can be checked without the game.
 
 ## Pictures for your own Discord application
 
@@ -98,9 +125,14 @@ and attaches them to the release.
 
 ## Tests
 
-`tests/run.sh` runs 142 checks: line length and cut points (including multi-byte
+`tests/run.sh` runs 180 checks: line length and cut points (including multi-byte
 characters and text cut mid-character), the mission-name guard, the difficulty names
-and hovers for every number from -1 to 20, and the on/off rule.
+and hovers for every number from -1 to 20, those names in ten languages, and the on/off
+rule.
+
+`tools/find-data.sh` prints the data folder it found, so `tools/check.sh` and
+`tools/settings.sh` work with no path. `tools/settings.sh` changes the settings from a
+terminal and keeps every other line of `mods.txt` as it is.
 
 ## Windows builds on Linux
 

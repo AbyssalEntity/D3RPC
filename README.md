@@ -44,7 +44,7 @@ first: D3RPC cannot make a broken install work.
    [releases page](https://github.com/AbyssalEntity/D3RPC/releases);
    [`SHA256SUMS.txt`](release/SHA256SUMS.txt) has the checksums.
 2. **Unpack it.** You get one folder, `D3RPC`, with `README.txt`, `MANIFEST.txt`,
-   `settings` and `src`.
+   `settings`, `src` and `tools`.
 3. **Copy the `src` folder onto your NSD3Recomp folder.** Windows: "Replace the files
    in the destination". Linux or macOS: merge, then replace. Only five files change;
    nothing else in your NSD3Recomp folder is touched.
@@ -64,8 +64,16 @@ first: D3RPC cannot make a broken install work.
 | `discord_app = 962491557716566056` | the Discord application the presence shows under |
 | `discord_image = game` | the large picture's key |
 | `discord_act_images = 0` | `1`: show the act's art (`act1`..`act5`) or `rift` instead |
+| `discord_language = de` | the difficulty's name's language. Leave it out for English |
+| `diff_name_torment6 = ...` | one difficulty's name, set by hand. It wins over the language |
 
 The game reads the file again within about a second, so a new value needs no restart.
+
+**The difficulty's name in your language.** Set `discord_language` to `de`, `fr`, `es`,
+`it`, `pl`, `ru`, `ko`, `zh` or `zh-TW`. The small picture's hover then says `Qual VI`,
+`Tourment VI` or `Мучение VI`, as the game's own difficulty picker says it there. To
+change one name only, add `diff_name_` and the picture's key after it:
+`diff_name_torment6 = Nightmare`. A name set there is used as it is.
 
 ## If it does not work
 
@@ -76,8 +84,14 @@ The game reads the file again within about a second, so a new value needs no res
   connect: a Windows named pipe and a Linux socket do not meet. Use the Linux zip.
 - **The build fails.** The five files must match your NSD3Recomp source. Take the zip
   from the newest release, or run `tools/sync.py` against the release you use.
-- **A quick check.** `./tools/check.sh <data folder>` prints your settings, the
-  picture key each name needs, and the last `discord:` lines of the log.
+- **A quick check.** `./tools/check.sh` finds your data folder and prints your settings,
+  the picture key each name needs, the last `discord:` lines of the log, and whether the
+  Discord program is open. Give it the folder as a path if it picks the wrong one.
+- **Changing the settings without the game.** `./tools/settings.sh` shows a menu;
+  `./tools/settings.sh list`, `get discord`, `set discord_image=game` and
+  `unset discord_image` do one thing each. It keeps every other line as it is.
+- **Where is my data folder?** `./tools/find-data.sh` prints the one it found, and
+  lists the others when there are several.
 
 ## More detail
 

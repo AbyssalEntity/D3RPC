@@ -222,6 +222,42 @@ int main()
                Hover(0).c_str(), Hover(3).c_str());
     }
 
+    // The same name in the game's other languages (setting discord_language). A language with no
+    // words here, and an empty one, take the English words; a number that is no difficulty has
+    // no name in any language.
+    struct LangCase { const char * szLang; int nDifficulty; const char * szWant; };
+    const LangCase kLang[] = {
+        {"en", 9, "Torment VI"},     {"en-US", 0, "Normal"},   {"", 9, "Torment VI"},
+        {"de", 9, "Qual VI"},        {"deDE", 19, "Qual XVI"}, {"de-DE", 3, "Meister"},
+        {"fr", 9, "Tourment VI"},    {"frFR", 3, "Ma\xc3\xaetre"},
+        {"es", 9, "Tormento VI"},    {"it", 4, "Tormento I"},
+        {"pl", 9, "Udr\xc4\x99ka VI"},
+        {"ru", 9, "\xd0\x9c\xd1\x83\xd1\x87\xd0\xb5\xd0\xbd\xd0\xb8\xd0\xb5 VI"},
+        {"ko", 9, "\xea\xb3\xa0\xed\x96\x89 VI"},
+        {"zhCN", 9, "\xe6\x8a\x98\xe7\xa3\xa8 VI"},
+        {"zhTW", 9, "\xe8\x8b\xa6\xe7\x97\x9b VI"},
+        {"zh-Hant", 9, "\xe8\x8b\xa6\xe7\x97\x9b VI"},   {"zh", 9, "\xe6\x8a\x98\xe7\xa3\xa8 VI"},
+        {"xx", 9, "Torment VI"},     {"de", 25, ""},
+    };
+    for (const LangCase & c : kLang)
+    {
+        char szName[64] = "(none)";
+        D3PresenceDifficultyName(szName, sizeof szName, c.nDifficulty, c.szLang);
+        s_nChecks++;
+        char szWhat[64];
+        snprintf(szWhat, sizeof szWhat, "%s, difficulty %d", *c.szLang ? c.szLang : "(empty)", c.nDifficulty);
+        if (strcmp(szName, c.szWant) == 0)
+        {
+            printf("ok   %-34s \"%s\"\n", szWhat, szName);
+        }
+        else
+        {
+            s_nFailed++;
+            printf("FAIL %-34s \"%s\", wanted \"%s\"\n", szWhat, szName, c.szWant);
+        }
+        Check(szWhat, szName);
+    }
+
     // The mission hover: real names show, error and placeholder texts do not.
     CheckName("NULL name", NULL, false);
     CheckName("empty name", "", false);

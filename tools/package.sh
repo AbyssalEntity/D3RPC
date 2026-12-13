@@ -22,10 +22,14 @@ mkdir -p "$dist/work/D3RPC/src" "$dist/work/D3RPC/settings" "$dist/work/D3RPC-as
 cp "$root/README.txt" "$root/VERSION" "$dist/work/D3RPC/"
 cp "$root/settings/mods.txt" "$dist/work/D3RPC/settings/"
 cp -r "$root/src/recomp" "$dist/work/D3RPC/src/"
+# The tools a player runs: they find the data folder and read or change the settings.
+mkdir -p "$dist/work/D3RPC/tools"
+cp "$root/tools/check.sh" "$root/tools/find-data.sh" "$root/tools/settings.sh" "$dist/work/D3RPC/tools/"
+chmod +x "$dist/work/D3RPC/tools/"*.sh
 {
     printf 'D3RPC for NSD3Recomp\n\n'
     printf '%-46s %9s  %s\n' "path" "bytes" "sha256 (first 16)"
-    (cd "$dist/work/D3RPC" && find src -type f | sort | while read -r f; do
+    (cd "$dist/work/D3RPC" && find src tools -type f | sort | while read -r f; do
         printf '%-46s %9s  %s\n' "$f" "$(stat -c%s "$f")" "$(sha256sum "$f" | cut -c1-16)"
     done)
 } > "$dist/work/D3RPC/MANIFEST.txt"

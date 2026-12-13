@@ -35,7 +35,7 @@ INSTALL
   1. Download D3RPC-linux.zip or D3RPC-windows.zip from
      https://github.com/AbyssalEntity/D3RPC/releases (both hold the same files).
   2. Unpack it. You get one folder, D3RPC, with README.txt, MANIFEST.txt,
-     settings and src.
+     settings, src and tools.
   3. Copy the src folder onto your NSD3Recomp folder.
        Windows: "Replace the files in the destination".
        macOS: Merge, then Replace.
@@ -58,8 +58,18 @@ SETTINGS
   discord_app = 962491557716566056   the Discord application it shows under
   discord_image = game               the large picture's name
   discord_act_images = 0            1: the act's art (act1..act5) or rift instead
+  discord_language = de             the difficulty's name in your language;
+                                    leave it out for English
+  diff_name_torment6 = ...          one difficulty's name by hand; it wins
+                                    over the language
 
   The game reads the file again within a second: no restart for a new value.
+
+  THE DIFFICULTY'S NAME IN YOUR LANGUAGE
+  Set discord_language to de, fr, es, it, pl, ru, ko, zh or zh-TW. The small
+  picture's hover then says "Qual VI", "Tourment VI" or "Мучение VI", the way
+  the game's own picker says it in that language. To change one name only, add
+  diff_name_ and the picture's key after it: diff_name_torment6 = Nightmare.
 
 
 IF SOMETHING IS WRONG
@@ -72,8 +82,15 @@ IF SOMETHING IS WRONG
     the Linux zip.
   - The build fails: the five files must match your NSD3Recomp source. Take the
     zip from the newest release.
-  - A quick check: tools/check.sh <data folder> prints your settings, the
-    picture key each name needs, and the last discord: lines of the log.
+  - A quick check: tools/check.sh finds your data folder and prints your
+    settings, the picture key each name needs, the last discord: lines of the
+    log, and whether the Discord program is open. Give it the folder as a path
+    if it picks the wrong one.
+  - Changing the settings without the game: tools/settings.sh shows a menu;
+    list, get <name>, set <name>=<value> and unset <name> do one thing each.
+    Every other line in the file stays as it is.
+  - Where is my data folder? tools/find-data.sh prints the one it found, and
+    lists the others when there are several.
 
 
 FILES (all five replace files NSD3Recomp already has)
@@ -83,7 +100,14 @@ FILES (all five replace files NSD3Recomp already has)
   src/recomp/src/host/mod_settings.cpp      one rule for reading on/off settings
   src/recomp/src/compat/d3_mod_settings.h   that rule, in the shared header
   settings/mods.txt                         the four lines for saves/mods.txt
+  tools/check.sh                            shows the settings, the picture
+                                            keys and the log lines
+  tools/find-data.sh                        finds the game's data folder
+  tools/settings.sh                         changes the settings in a terminal
   MANIFEST.txt                              each file's size and checksum
+
+  The three tools are shell scripts: they run on Linux and macOS. On Windows,
+  read them for the file paths, or change the settings by hand.
 
 
 PICTURES - ONLY FOR YOUR OWN DISCORD APPLICATION
