@@ -1,0 +1,108 @@
+# How D3RPC works
+
+This page is for readers who want the detail. The [README](../README.md) has what you
+need to install it.
+
+## The five files
+
+D3RPC replaces five files that NSD3Recomp already has. The folder layout is the same,
+so the zips merge into an NSD3Recomp source tree.
+
+| Path | What it does |
+| --- | --- |
+| `src/host/discord.cpp` | the connection to Discord: a named pipe on Windows, a socket on Linux and macOS |
+| `src/host/presence_activity.h` | the text rules, the difficulty names and their keys, the mission-name guard |
+| `src/mods/presence.cpp` | reads the area, act, class, level, Paragon, experience, party and difficulty from the game |
+| `src/host/mod_settings.cpp` | the settings reader: one rule for on and off |
+| `src/compat/d3_mod_settings.h` | that rule in the header the game shares |
+
+`MANIFEST.txt` in each zip gives every file's size and SHA-256. No other file in your
+NSD3Recomp folder is written, and no save file is read or changed.
+
+## What goes to Discord
+
+D3RPC sets the activity of the application in `discord_app`:
+
+| Field | Value |
+| --- | --- |
+| `details` | the area and its act, for example `The Forsaken Nave · Act 1` |
+| `state` | class, level and Paragon, for example `Necro · LVL 16 · Paragon 12` |
+| `assets.large_image` | `game`, or `act1`..`act5` or `rift` when `discord_act_images = 1` |
+| `assets.large_text` | the mission here: the bounty, or the quest |
+| `assets.small_image` | `diff_normal`, `diff_hard`, `diff_expert`, `diff_master`, `diff_torment1` .. `diff_torment16` |
+| `assets.small_text` | the difficulty's name, for example `Torment VI` |
+| `timestamps.start` | the time the game started |
+
+`state` carries the bar: the experience in this level (`36 of 100`), or the players in
+a party (`2 of 4`).
+
+In the menus there is no difficulty, so `small_image` and `small_text` are left out.
+They appear in a world.
+
+## The mission-name guard
+
+The mission hover is text from the game, and the game sometimes has none, a broken
+string, or one of its own error texts. D3RPC checks the name first and leaves it out
+when it is empty, too long, not valid UTF-8, or a known game error text. No error text
+can land on a profile.
+
+## The difficulty medallions
+
+All 20 difficulties have a picture cut from the game's own difficulty screen: the lit
+panel, the skull and the game's own numeral. The file names are the keys above. The
+application `962491557716566056` already holds them all.
+
+## Settings
+
+`saves/mods.txt` is read again within about a second, so a new value needs no restart.
+Spaces around a value are ignored. A value of `1` means on; `0`, `off`, `false`, `-`
+and an empty value mean off, in any letter case.
+
+## Pictures for your own Discord application
+
+The pictures are in `D3RPC-assets.zip`, at the top of the zip, each under the key of
+its own file name. You need them only if you make your own application in Discord: upload each file under its key, set
+`game-1024.jpg` as the App Icon, then put your application's id in `discord_app`.
+The icon beside your name in a voice channel is that application's icon; the game
+cannot change it.
+
+## Following NSD3Recomp
+
+`tools/sync.py` builds the drop from an NSD3Recomp source tree:
+
+* it puts our files over NSD3Recomp's copies;
+* it makes the small edits an older tree still needs, and skips an edit the tree
+  already has;
+* it checks that every game function our files name is still in that tree, so a
+  renamed or removed function fails here instead of in someone's build;
+* it writes only the files that differ, so the drop stays small.
+
+`.github/workflows/update.yml` runs every morning: it takes the newest NSD3Recomp
+release tag, syncs against it, runs the tests, and publishes a new release when
+`src/recomp` changed. Nothing is published when nothing changed.
+
+Run the same steps yourself. First prepare clean NSD3Recomp and game decomp source
+folders in `upstream/` and `decomp/`:
+
+```sh
+python3 tools/sync.py --tree upstream     # writes src/recomp/
+./tests/run.sh ./src/recomp               # the text and settings tests
+./tools/package.sh                        # dist/D3RPC-linux.zip and the rest
+```
+
+`tools/package.sh` builds one drop-in zip and copies it, so the Linux and Windows
+zips have the same checksum. The workflow then copies the new zips into `release/`
+and attaches them to the release.
+
+## Tests
+
+`tests/run.sh` runs 142 checks: line length and cut points (including multi-byte
+characters and text cut mid-character), the mission-name guard, the difficulty names
+and hovers for every number from -1 to 20, and the on/off rule.
+
+## Windows builds on Linux
+
+The Windows zip cannot connect from a compatibility layer on Linux. The Windows code
+opens `\\.\pipe\discord-ipc-N`, and a Discord program on Linux listens on a socket in
+`/run/user/<uid>`. The two are not joined. On Linux use `D3RPC-linux.zip`, or add
+a bridge between the Windows pipe and the Linux Discord socket.

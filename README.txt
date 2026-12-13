@@ -1,11 +1,10 @@
 D3RPC - a custom Discord Rich Presence for Diablo III on NSD3Recomp
 ===================================================================
 
-WHAT THIS IS
-  D3RPC changes what Discord shows on your profile while the game runs.
-  That is all it does. It does not change the game: no items, no cheats, no
-  levels, no settings, no save files. With Discord closed the game plays as
-  it did before.
+WHAT IT IS
+  D3RPC changes what Discord shows on your profile while the game runs. Nothing
+  else: no items, no cheats, no levels, no settings, no save files. With Discord
+  closed, the game plays as before.
 
   On your profile it shows:
   line 1          the area and its act            The Forsaken Nave · Act 1
@@ -14,77 +13,44 @@ WHAT THIS IS
   large picture   the game icon; hover it for the mission here (bounty or quest)
   small picture   the difficulty's medallion; hover it for "Torment VI"
 
-  The icon beside your name in a voice channel is the Discord application's
-  own icon. It is set once on the application, not by the game.
+  All 20 difficulties have their own medallion. The icon beside your name in a
+  voice channel is the Discord application's own icon, not the game's.
 
 
-BEFORE YOU START - THE GAME MUST WORK FIRST
-  D3RPC is a small change to NSD3Recomp's source. It cannot fix a broken game.
-  Have all of this ready and working:
+WHAT YOU NEED
+  1. NSD3Recomp, unpacked in a folder. Its zip holds the toolchain you need to build.
+  2. Your own copy of the game: the PS4 folder CUSA00242 (or CUSA00243,
+     CUSA00433, CUSA00434), or the Switch .nup.
+  3. A finished NSD3Recomp setup, so <data folder>/saves exists. The data folder
+     is "recompdata" beside the launcher, unless the setup used --data=<folder>.
+  4. About 40 GB free for the setup, plus the build.
+  5. The Discord program open and signed
+     in on the same computer.
 
-  - NSD3Recomp, unpacked in a folder. Its zip holds the toolchain you need to build.
-  - Your own copy of the game, which NSD3Recomp needs for setup and play: the
-    PS4 folder CUSA00242 (or CUSA00243, CUSA00433, CUSA00434), or the Switch
-    .nup. NSD3Recomp has no game files of its own.
-  - A finished NSD3Recomp setup, so that <data folder>/saves exists. The game
-    reads mods.txt from that folder. <data folder> is "recompdata" beside the
-    launcher (NSD3Recomp.exe or NSD3Recomp.sh), unless the setup was started with
-    --data=<folder>. It holds saves/ and logs/.
-  - About 40 GB free for the setup, plus the build.
-  - The Discord program open and signed
-    in on the same computer.
-
-  Test it first: start NSD3Recomp and load a hero. If that fails, fix that
-  before you add D3RPC.
-
-  The five files in this zip replace files that NSD3Recomp already has.
+  Start NSD3Recomp and load a hero before you add D3RPC. If that does not work,
+  fix it first: D3RPC cannot make a broken install work.
 
 
-WHICH FILE
-  D3RPC-linux.zip     for NSD3Recomp that you build on Linux or macOS
-  D3RPC-windows.zip   for NSD3Recomp that you build on Windows
-  Both hold the same five files: the code talks through a named pipe on Windows
-  and through a socket on Linux, so one set of files serves both. Take the zip
-  that matches the system you build on.
-
-
-INSTALL - FIVE STEPS
-  1. Download the zip for your system from the newest release, or from the
-     release/ folder of the repository:
-       https://github.com/AbyssalEntity/D3RPC/releases
+INSTALL
+  1. Download D3RPC-linux.zip or D3RPC-windows.zip from
+     https://github.com/AbyssalEntity/D3RPC/releases (both hold the same files).
   2. Unpack it. You get one folder, D3RPC, with README.txt, MANIFEST.txt,
      settings and src.
   3. Copy the src folder onto your NSD3Recomp folder.
        Windows: "Replace the files in the destination".
        macOS: Merge, then Replace.
        Linux: merge and replace.
-     The folders have the same layout, so only the files in FILES below change.
-     Nothing else in your NSD3Recomp folder is touched.
+     Only five files change; nothing else in your NSD3Recomp folder is touched.
   4. Build NSD3Recomp again, the way you built it before. If your setup is
-     already finished, this is only the build step: not the long setup again.
+     already finished, this is only the build step.
   5. Add the four lines of settings/mods.txt to <data folder>/saves/mods.txt.
      Keep the lines that are already there.
 
-  Then: start the game, load a hero, enter a world, pick a difficulty. Wait 15
+  Then start the game, load a hero, enter a world, pick a difficulty. Wait 15
   seconds and open your own profile in Discord.
 
-  Everything on the Discord side is already done: the application
-  962491557716566056 holds every picture. You do not touch the developer page.
-
-
-FILES
-  src/recomp/src/mods/presence.cpp          what your profile says
-  src/recomp/src/host/discord.cpp           talks to the Discord program
-  src/recomp/src/host/presence_activity.h   the text rules and difficulty names
-  src/recomp/src/host/mod_settings.cpp      one rule for reading on/off settings
-  src/recomp/src/compat/d3_mod_settings.h   that rule, in the shared header
-  settings/mods.txt                         the four lines for saves/mods.txt
-  MANIFEST.txt                              each file's size and checksum
-
-  On an NSD3Recomp release older than the one this is built for, the drop also
-  carries the build wiring. The Windows drop can run on Linux with a compatibility layer, but
-  the presence cannot connect there: the Windows code opens a named pipe and the
-  Discord program on Linux listens on a socket.
+  The Discord side is already done: the application 962491557716566056 holds
+  every picture. You do not touch the developer page.
 
 
 SETTINGS
@@ -97,27 +63,39 @@ SETTINGS
 
 
 IF SOMETHING IS WRONG
-  - No presence at all: is the Discord program open and signed in? The game log
+  - No presence at all: is Discord open and signed in? The game log
     (<data folder>/logs/d3.log) must say "discord: connected". The line
-    "Discord isn't running (or has no IPC socket); trying again every 15
-    seconds" means the game cannot reach Discord.
+    "Discord isn't running (or has no IPC socket)" means the game cannot reach
+    Discord.
   - Windows zip on Linux: the game runs, but the presence cannot
-    connect, because a named pipe and a Linux socket do not meet. Use the Linux
-    zip, or add a bridge between the Windows pipe and the Linux Discord socket.
-  - The build fails after the drop: the five files must match your NSD3Recomp
-    source. Take the zip from the newest release, or run tools/sync.py on the
-    release you use.
-  - A quick check: tools/check.sh <data folder> prints the settings it finds, the
-    picture key each name needs, and the last discord: lines of the game log.
+    connect, because a Windows named pipe and a Linux socket do not meet. Use
+    the Linux zip.
+  - The build fails: the five files must match your NSD3Recomp source. Take the
+    zip from the newest release.
+  - A quick check: tools/check.sh <data folder> prints your settings, the
+    picture key each name needs, and the last discord: lines of the log.
+
+
+FILES (all five replace files NSD3Recomp already has)
+  src/recomp/src/mods/presence.cpp          what your profile says
+  src/recomp/src/host/discord.cpp           talks to the Discord program
+  src/recomp/src/host/presence_activity.h   the text rules and difficulty names
+  src/recomp/src/host/mod_settings.cpp      one rule for reading on/off settings
+  src/recomp/src/compat/d3_mod_settings.h   that rule, in the shared header
+  settings/mods.txt                         the four lines for saves/mods.txt
+  MANIFEST.txt                              each file's size and checksum
 
 
 PICTURES - ONLY FOR YOUR OWN DISCORD APPLICATION
-  The pictures are not in this zip. They are in D3RPC-assets.zip (at the top of
-  that zip, each under the key of its own file name), and you need them only if
-  you make your own application in Discord: upload each file under the key of
-  the same name (diff_normal, diff_torment1 ... diff_torment16, game, act1 ...
-  act5), set game-1024.jpg as the App Icon, then put its id in discord_app.
-  The voice-channel icon beside your name is that application's icon.
+  D3RPC-assets.zip holds the pictures, at the top of the zip, each under the key
+  of its own file name. Upload them in Discord, set game-1024.jpg as the App
+  Icon, then put your application's id in discord_app.
+
+
+MORE
+  https://github.com/AbyssalEntity/D3RPC/blob/main/docs/technical.md explains
+  the files, the keys sent to Discord, the mission-name guard and how the drop
+  follows new NSD3Recomp releases.
 
 
 LICENCE
