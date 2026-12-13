@@ -31,8 +31,9 @@ error texts is left out, so no error text can land on a profile.
 | [`D3RPC-windows-0.4.57-1.zip`](release/D3RPC-windows-0.4.57-1.zip) | NSD3Recomp that you build on Windows |
 | [`D3RPC-assets.zip`](release/D3RPC-assets.zip) | the pictures only, for your own Discord application |
 
-They are also inside the `v0.4.57-1` tag: the release page's source code holds the `release/`
-folder. The repository's workflow attaches them to every new release.
+These links point at the `release/` folder of the `v0.4.57-1` tag. This first release has
+no files attached to its page; use the links above. Every later release gets the same
+three files attached by the workflow.
 
 ## Before you install: the game must work first
 
@@ -44,10 +45,13 @@ work. Do this first, and check it:
    folder. Its zip holds the toolchain, so you need nothing else to build.
 2. **Your own copy of the game**, which NSD3Recomp needs for setup and for play:
    the PS4 folder `CUSA00242` (or `CUSA00243`, `CUSA00433`, `CUSA00434`), or the
-   Switch `.nup`. NSD3Recomp has no game files of its own.
+   Switch `.nup`. NSD3Recomp has no game files of its own. D3RPC was tested with the
+   PS4 copy.
 3. **A finished NSD3Recomp setup**: the release's own setup must have run once, so the
    folder `<data folder>/saves` exists. That folder is where the game reads
-   `mods.txt`.
+   `mods.txt`. `<data folder>` is `recompdata` beside the launcher
+   (`NSD3Recomp.exe` or `NSD3Recomp.sh`), unless you started the setup with
+   `--data=<folder>`; it holds `saves/` and `logs/`.
 4. **Free space**: about 40 GB for the setup, and the build on top of that.
 5. **The Discord program** running on the same
    computer, signed in to your account.
@@ -61,11 +65,11 @@ The five files D3RPC replaces all exist in every NSD3Recomp 0.4.57 source tree:
 
 ## Install
 
-1. **Download the zip for your system** from
-   [Releases](https://github.com/AbyssalEntity/D3RPC/releases), or from the
-   `release/` folder of this repository: `D3RPC-linux-0.4.57-1.zip` for Linux or
-   macOS, `D3RPC-windows-0.4.57-1.zip` for Windows. Both hold the same files; the name
-   only tells you which system it is for. `SHA256SUMS.txt` has their checksums.
+1. **Download the zip for your system** with the links in the `v0.4.57-1` release
+   notes, or from the `release/` folder of this repository:
+   `D3RPC-linux-0.4.57-1.zip` for Linux or macOS, `D3RPC-windows-0.4.57-1.zip` for
+   Windows. Both hold the same files; the name only tells you which system it is for.
+   `SHA256SUMS.txt` has their checksums.
 2. **Unpack the zip.** You get one folder, `D3RPC`, with `README.txt`,
    `MANIFEST.txt`, `settings` and `src`.
 3. **Copy the `src` folder onto your NSD3Recomp folder.** Windows: choose
@@ -112,20 +116,15 @@ value all mean off.
 `MANIFEST.txt` in the zip gives each file's size and SHA-256. Nothing else in your
 NSD3Recomp folder is written, and no save file is read or changed.
 
-## Which zip is which
-
-| File | Use |
-| --- | --- |
-| `D3RPC-linux-0.4.57-1.zip` | NSD3Recomp that you build on Linux or macOS |
-| `D3RPC-windows-0.4.57-1.zip` | NSD3Recomp that you build on Windows |
-| `D3RPC-assets.zip` | the pictures only. You need them only for your own Discord application |
+## About the files
 
 The two drop-in zips hold the same five files, so they have the same checksum. The
 code talks through a named pipe on Windows and through a socket on Linux, so one set
 of files serves both. The names tell you which system each zip is for.
 
 `D3RPC-assets.zip` is optional. The application `962491557716566056` already holds
-every picture, so you do not need it to use D3RPC.
+every picture, so you do not need it to use D3RPC. The pictures sit at the top of
+that zip, each under the key of its own file name.
 
 ## If it does not work
 
@@ -142,6 +141,9 @@ every picture, so you do not need it to use D3RPC.
 - **No difficulty in the menus.** That is right. Be in a world.
 - **The build fails after the drop.** The five files must match NSD3Recomp 0.4.57.
   Take the zip from this release, or run `tools/sync.py` against the release you use.
+- **A quick check of the settings and the log.** `./tools/check.sh <data folder>`
+  prints the settings it finds, the picture key each name needs, and the last
+  `discord:` lines of the game log.
 
 ## The pictures, for your own Discord application
 

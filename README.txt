@@ -28,7 +28,9 @@ BEFORE YOU START - THE GAME MUST WORK FIRST
     PS4 folder CUSA00242 (or CUSA00243, CUSA00433, CUSA00434), or the Switch
     .nup. NSD3Recomp has no game files of its own.
   - A finished NSD3Recomp setup, so that <data folder>/saves exists. The game
-    reads mods.txt from that folder.
+    reads mods.txt from that folder. <data folder> is "recompdata" beside the
+    launcher (NSD3Recomp.exe or NSD3Recomp.sh), unless the setup was started with
+    --data=<folder>. It holds saves/ and logs/.
   - About 40 GB free for the setup, plus the build.
   - The Discord program open and signed
     in on the same computer.
@@ -48,8 +50,9 @@ WHICH FILE
 
 
 INSTALL - FIVE STEPS
-  1. Download the zip for your system from
-       https://github.com/AbyssalEntity/D3RPC/releases
+  1. Download the zip for your system with the links in the v0.4.57-1 release
+     notes, or from the release/ folder of the repository:
+       https://github.com/AbyssalEntity/D3RPC
   2. Unpack it. You get one folder, D3RPC, with README.txt, MANIFEST.txt,
      settings and src.
   3. Copy the src folder onto your NSD3Recomp folder.
@@ -113,11 +116,14 @@ IF SOMETHING IS WRONG
   - The build fails after the drop: the five files must match NSD3Recomp
     0.4.57. Take the zip from this release, or run tools/sync.py on the release
     you use.
+  - A quick check: tools/check.sh <data folder> prints the settings it finds, the
+    picture key each name needs, and the last discord: lines of the game log.
 
 
 PICTURES - ONLY FOR YOUR OWN DISCORD APPLICATION
-  The pictures are not in this zip. They are in D3RPC-assets.zip, and you need
-  them only if you make your own application in Discord: upload each file under the key of
+  The pictures are not in this zip. They are in D3RPC-assets.zip (at the top of
+  that zip, each under the key of its own file name), and you need them only if
+  you make your own application in Discord: upload each file under the key of
   the same name (diff_normal, diff_torment1 ... diff_torment16, game, act1 ...
   act5), set game-1024.jpg as the App Icon, then put its id in discord_app.
   The voice-channel icon beside your name is that application's icon.

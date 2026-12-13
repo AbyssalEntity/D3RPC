@@ -35,15 +35,16 @@ cp -r "$root/src/recomp" "$dist/work/D3RPC/src/"
 # attached to the first release and do not change, so a clone without them still
 # makes the two drop-in zips.
 if compgen -G "$root/assets/diff_*.png" > /dev/null; then
-    cp -r "$root/assets" "$dist/work/D3RPC-assets"
-    (cd "$dist/work" && zip -qr "$dist/D3RPC-assets.zip" D3RPC-assets)
+    cp "$root"/assets/*.png "$root"/assets/*.jpg "$root/assets/README.txt" "$dist/work/D3RPC-assets/"
+    (cd "$dist/work/D3RPC-assets" && zip -qr "$dist/D3RPC-assets.zip" .)
 else
     echo "no pictures in assets/: D3RPC-assets.zip not built"
 fi
 
-(cd "$dist/work" && zip -qr "$dist/D3RPC-linux-$version.zip" D3RPC \
-    && zip -qr "$dist/D3RPC-windows-$version.zip" D3RPC)
+# One zip, two names: the files are the same, so the checksums are the same too.
+(cd "$dist/work" && zip -qr "$dist/D3RPC-linux-$version.zip" D3RPC)
+cp "$dist/D3RPC-linux-$version.zip" "$dist/D3RPC-windows-$version.zip"
 rm -rf "$dist/work"
 
-(cd "$dist" && sha256sum ./*.zip > SHA256SUMS.txt)
+(cd "$dist" && sha256sum *.zip > SHA256SUMS.txt)
 ls -lh "$dist"/*.zip | awk '{print $5, $9}'

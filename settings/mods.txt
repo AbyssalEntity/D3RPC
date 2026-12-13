@@ -1,5 +1,6 @@
 # D3RPC: these four lines go in <data folder>/saves/mods.txt
 # (the file the game makes on its first start; keep any lines already in it).
+# <data folder> is "recompdata" beside the launcher, unless the setup used --data.
 # On/off settings take 1 or 0; 0, off and false all turn one off.
 discord = 1
 discord_app = 962491557716566056
