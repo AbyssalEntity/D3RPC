@@ -27,20 +27,19 @@ error texts is left out, so no error text can land on a profile.
 
 | File | Use |
 | --- | --- |
-| [`D3RPC-linux-0.4.57-1.zip`](release/D3RPC-linux-0.4.57-1.zip) | NSD3Recomp that you build on Linux or macOS |
-| [`D3RPC-windows-0.4.57-1.zip`](release/D3RPC-windows-0.4.57-1.zip) | NSD3Recomp that you build on Windows |
+| [`D3RPC-linux.zip`](release/D3RPC-linux.zip) | NSD3Recomp that you build on Linux or macOS |
+| [`D3RPC-windows.zip`](release/D3RPC-windows.zip) | NSD3Recomp that you build on Windows |
 | [`D3RPC-assets.zip`](release/D3RPC-assets.zip) | the pictures only, for your own Discord application |
 
-These links point at the `release/` folder of the `v0.4.57-1` tag. This first release has
-no files attached to its page; use the links above. Every later release gets the same
-three files attached by the workflow.
+These links point at the `release/` folder of this repository. The same files are on
+the [releases page](https://github.com/AbyssalEntity/D3RPC/releases).
 
 ## Before you install: the game must work first
 
 D3RPC is a small change to NSD3Recomp's source. It cannot make a broken install
 work. Do this first, and check it:
 
-1. **NSD3Recomp 0.4.57**, from its
+1. **NSD3Recomp**, from its
    release files, unpacked into a
    folder. Its zip holds the toolchain, so you need nothing else to build.
 2. **Your own copy of the game**, which NSD3Recomp needs for setup and for play:
@@ -59,17 +58,16 @@ work. Do this first, and check it:
 Check before you start: start NSD3Recomp and load a hero. If that does not work,
 D3RPC will not work either. Fix NSD3Recomp first.
 
-The five files D3RPC replaces all exist in every NSD3Recomp 0.4.57 source tree:
+The five files D3RPC replaces already exist in the NSD3Recomp source tree:
 `src/host/discord.cpp`, `src/host/presence_activity.h`, `src/host/mod_settings.cpp`,
 `src/mods/presence.cpp` and `src/compat/d3_mod_settings.h`.
 
 ## Install
 
-1. **Download the zip for your system** with the links in the `v0.4.57-1` release
-   notes, or from the `release/` folder of this repository:
-   `D3RPC-linux-0.4.57-1.zip` for Linux or macOS, `D3RPC-windows-0.4.57-1.zip` for
-   Windows. Both hold the same files; the name only tells you which system it is for.
-   `SHA256SUMS.txt` has their checksums.
+1. **Download the zip for your system** from the [releases page](https://github.com/AbyssalEntity/D3RPC/releases),
+   or from the `release/` folder of this repository: `D3RPC-linux.zip` for Linux or
+   macOS, `D3RPC-windows.zip` for Windows. Both hold the same files; the name only
+   tells you which system it is for. `SHA256SUMS.txt` has their checksums.
 2. **Unpack the zip.** You get one folder, `D3RPC`, with `README.txt`,
    `MANIFEST.txt`, `settings` and `src`.
 3. **Copy the `src` folder onto your NSD3Recomp folder.** Windows: choose
@@ -84,9 +82,6 @@ The five files D3RPC replaces all exist in every NSD3Recomp 0.4.57 source tree:
    15 seconds.
 7. **Open your own profile in Discord.** It shows the area and act, your class, level
    and Paragon, the bar, the large picture and the difficulty medallion.
-
-In the menus there is no difficulty, so the small picture is empty there. That is by
-design; it appears in a world.
 
 ## Settings
 
@@ -136,11 +131,9 @@ that zip, each under the key of its own file name.
   connect: the Windows code opens a named pipe, and a Discord program on Linux listens
   on a socket. The two are not joined. Use the Linux zip instead, or add a bridge
   between the Windows pipe and the Linux Discord socket.
-- **No small picture.** The key on the Discord application must be exactly the file
-  name, for example `diff_torment6`. Press Ctrl+R in Discord to drop its picture cache.
-- **No difficulty in the menus.** That is right. Be in a world.
-- **The build fails after the drop.** The five files must match NSD3Recomp 0.4.57.
-  Take the zip from this release, or run `tools/sync.py` against the release you use.
+- **The build fails after the drop.** The five files must match your NSD3Recomp
+  source. Take the zip from the newest release, or run `tools/sync.py` against the
+  release you use.
 - **A quick check of the settings and the log.** `./tools/check.sh <data folder>`
   prints the settings it finds, the picture key each name needs, and the last
   `discord:` lines of the game log.
@@ -174,31 +167,9 @@ folders in `upstream/` and `decomp/`:
 
 ```sh
 python3 tools/sync.py --tree upstream     # writes src/recomp/
-./tests/run.sh ./src/recomp               # 142 checks
-./tools/package.sh                        # dist/D3RPC-linux-<version>.zip and the rest
+./tests/run.sh ./src/recomp               # the text and settings tests
+./tools/package.sh                        # dist/D3RPC-linux.zip and the rest
 ```
-
-## Tests
-
-`tests/run.sh` runs 142 checks: line length and cut points (including multi-byte
-characters and text cut mid-character), the mission-name guard (30 cases), the
-difficulty names and hovers for every number from -1 to 20, and the on/off rule
-(`false`, `FALSE`, ` false `, `off`, `0`, `-`, empty, and near-misses such as
-`falsey`).
-
-**Proven on NSD3Recomp 0.4.57:**
-
-* **Linux build:** the drop was put on a clean 0.4.57 release and built with the
-  release's own toolchain (1864 targets, 14 minutes). The game started and connected
-  to a stand-in for Discord's socket, shook hands as application
-  `962491557716566056`, and sent
-  `{"cmd":"SET_ACTIVITY","args":{"activity":{"details":"In the menus","assets":{"large_image":"game"}}}}`.
-  In the menus there is no difficulty, so no small picture: that is by design. The
-  in-world lines were checked by the author on their own build.
-* **Windows build on Linux with a compatibility layer:** the setup, the build (51 minutes,
-  `d3.exe` 258 MB) and the game all worked; the title screen was drawn. The presence
-  could not connect, for the reason in "If it does not work". On a Windows system the
-  same code reaches Discord through the named pipe.
 
 ## Licence
 

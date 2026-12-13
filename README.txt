@@ -22,8 +22,7 @@ BEFORE YOU START - THE GAME MUST WORK FIRST
   D3RPC is a small change to NSD3Recomp's source. It cannot fix a broken game.
   Have all of this ready and working:
 
-  - NSD3Recomp 0.4.57, unpacked in a folder.
-    Its zip holds the toolchain you need to build.
+  - NSD3Recomp, unpacked in a folder. Its zip holds the toolchain you need to build.
   - Your own copy of the game, which NSD3Recomp needs for setup and play: the
     PS4 folder CUSA00242 (or CUSA00243, CUSA00433, CUSA00434), or the Switch
     .nup. NSD3Recomp has no game files of its own.
@@ -38,21 +37,21 @@ BEFORE YOU START - THE GAME MUST WORK FIRST
   Test it first: start NSD3Recomp and load a hero. If that fails, fix that
   before you add D3RPC.
 
-  The five files in this zip replace files that NSD3Recomp 0.4.57 already has.
+  The five files in this zip replace files that NSD3Recomp already has.
 
 
 WHICH FILE
-  D3RPC-linux-<version>.zip     for NSD3Recomp that you build on Linux or macOS
-  D3RPC-windows-<version>.zip   for NSD3Recomp that you build on Windows
+  D3RPC-linux.zip     for NSD3Recomp that you build on Linux or macOS
+  D3RPC-windows.zip   for NSD3Recomp that you build on Windows
   Both hold the same five files: the code talks through a named pipe on Windows
   and through a socket on Linux, so one set of files serves both. Take the zip
   that matches the system you build on.
 
 
 INSTALL - FIVE STEPS
-  1. Download the zip for your system with the links in the v0.4.57-1 release
-     notes, or from the release/ folder of the repository:
-       https://github.com/AbyssalEntity/D3RPC
+  1. Download the zip for your system from the newest release, or from the
+     release/ folder of the repository:
+       https://github.com/AbyssalEntity/D3RPC/releases
   2. Unpack it. You get one folder, D3RPC, with README.txt, MANIFEST.txt,
      settings and src.
   3. Copy the src folder onto your NSD3Recomp folder.
@@ -69,9 +68,6 @@ INSTALL - FIVE STEPS
   Then: start the game, load a hero, enter a world, pick a difficulty. Wait 15
   seconds and open your own profile in Discord.
 
-  In the menus there is no difficulty, so the small picture is empty there.
-  That is right. It appears in a world.
-
   Everything on the Discord side is already done: the application
   962491557716566056 holds every picture. You do not touch the developer page.
 
@@ -85,12 +81,10 @@ FILES
   settings/mods.txt                         the four lines for saves/mods.txt
   MANIFEST.txt                              each file's size and checksum
 
-  This zip is built for the NSD3Recomp release in VERSION. That release was
-  tested: the game built and started, and the presence was sent. The Windows
-  drop was also built and run on 0.4.57 on Linux with a compatibility layer: it runs, but the
-  presence cannot connect there, because the Windows code opens a named pipe
-  and the Discord program on Linux listens on a socket.
-  On an older release the drop also carries the build wiring.
+  On an NSD3Recomp release older than the one this is built for, the drop also
+  carries the build wiring. The Windows drop can run on Linux with a compatibility layer, but
+  the presence cannot connect there: the Windows code opens a named pipe and the
+  Discord program on Linux listens on a socket.
 
 
 SETTINGS
@@ -110,12 +104,9 @@ IF SOMETHING IS WRONG
   - Windows zip on Linux: the game runs, but the presence cannot
     connect, because a named pipe and a Linux socket do not meet. Use the Linux
     zip, or add a bridge between the Windows pipe and the Linux Discord socket.
-  - No small picture: the key on the app must be exactly the file name
-    (diff_torment6). Press Ctrl+R in Discord to drop its picture cache.
-  - No difficulty at all in the menus: that is right. Be in a world.
-  - The build fails after the drop: the five files must match NSD3Recomp
-    0.4.57. Take the zip from this release, or run tools/sync.py on the release
-    you use.
+  - The build fails after the drop: the five files must match your NSD3Recomp
+    source. Take the zip from the newest release, or run tools/sync.py on the
+    release you use.
   - A quick check: tools/check.sh <data folder> prints the settings it finds, the
     picture key each name needs, and the last discord: lines of the game log.
 
