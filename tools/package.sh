@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# D3RPC: builds the release files from this repo.
+#   dist/D3RPC-linux-<version>.zip   the drop-in (small), for a Linux or macOS build
+#   dist/D3RPC-windows-<version>.zip the same drop-in, for a Windows build
+#   dist/D3RPC-assets.zip            the pictures, for someone making their own app
+#
+# The two drop-ins hold the same files: the code speaks the named pipe on Windows
+# and the socket on Linux, so one set of files serves both. The names only tell the
+# player which system the zip is for.
+#
+#   ./tools/package.sh [output folder]
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/.." && pwd)
+dist=${1:-$root/dist}
+version=$(tr -d '[:space:]' < "$root/VERSION")
+
+rm -rf "$dist"
+mkdir -p "$dist/work/D3RPC/src" "$dist/work/D3RPC/settings" "$dist/work/D3RPC-assets"
+
+# The drop-in.
+cp "$root/README.txt" "$root/VERSION" "$dist/work/D3RPC/"
+cp "$root/settings/mods.txt" "$dist/work/D3RPC/settings/"
+cp -r "$root/src/recomp" "$dist/work/D3RPC/src/"
+{
+    printf 'D3RPC %s for NSD3Recomp\n\n' "$version"
+    printf '%-46s %9s  %s\n' "path" "bytes" "sha256 (first 16)"
+    (cd "$dist/work/D3RPC" && find src -type f | sort | while read -r f; do
+        printf '%-46s %9s  %s\n' "$f" "$(stat -c%s "$f")" "$(sha256sum "$f" | cut -c1-16)"
+    done)
+} > "$dist/work/D3RPC/MANIFEST.txt"
+
+# The pictures, on their own. Only when the pictures are in the tree: they are
+# attached to the first release and do not change, so a clone without them still
+# makes the two drop-in zips.
+if compgen -G "$root/assets/diff_*.png" > /dev/null; then
+    cp -r "$root/assets" "$dist/work/D3RPC-assets"
+    (cd "$dist/work" && zip -qr "$dist/D3RPC-assets.zip" D3RPC-assets)
+else
+    echo "no pictures in assets/: D3RPC-assets.zip not built"
+fi
+
+(cd "$dist/work" && zip -qr "$dist/D3RPC-linux-$version.zip" D3RPC \
+    && zip -qr "$dist/D3RPC-windows-$version.zip" D3RPC)
+rm -rf "$dist/work"
+
+(cd "$dist" && sha256sum ./*.zip > SHA256SUMS.txt)
+ls -lh "$dist"/*.zip | awk '{print $5, $9}'
