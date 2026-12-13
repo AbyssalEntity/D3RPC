@@ -23,6 +23,16 @@ All 20 difficulties have their own medallion, cut from the game's own screen. Th
 mission hover is guarded: a quest name that is empty, broken, or one of the game's
 error texts is left out, so no error text can land on a profile.
 
+## Download
+
+| File | Use |
+| --- | --- |
+| [`D3RPC-linux-0.4.57-1.zip`](release/D3RPC-linux-0.4.57-1.zip) | NSD3Recomp that you build on Linux or macOS |
+| [`D3RPC-windows-0.4.57-1.zip`](release/D3RPC-windows-0.4.57-1.zip) | NSD3Recomp that you build on Windows |
+| [`D3RPC-assets.zip`](release/D3RPC-assets.zip) | the pictures only, for your own Discord application |
+
+The same files are on the [release page](https://github.com/AbyssalEntity/D3RPC/releases).
+
 ## Before you install: the game must work first
 
 D3RPC is a small change to NSD3Recomp's source. It cannot make a broken install
@@ -51,9 +61,10 @@ The five files D3RPC replaces all exist in every NSD3Recomp 0.4.57 source tree:
 ## Install
 
 1. **Download the zip for your system** from
-   [Releases](https://github.com/AbyssalEntity/D3RPC/releases):
-   `D3RPC-linux-0.4.57-1.zip` for Linux or macOS, `D3RPC-windows-0.4.57-1.zip` for
-   Windows. Both hold the same files; the name only tells you which system it is for.
+   [Releases](https://github.com/AbyssalEntity/D3RPC/releases), or from the
+   `release/` folder of this repository: `D3RPC-linux-0.4.57-1.zip` for Linux or
+   macOS, `D3RPC-windows-0.4.57-1.zip` for Windows. Both hold the same files; the name
+   only tells you which system it is for. `SHA256SUMS.txt` has their checksums.
 2. **Unpack the zip.** You get one folder, `D3RPC`, with `README.txt`,
    `MANIFEST.txt`, `settings` and `src`.
 3. **Copy the `src` folder onto your NSD3Recomp folder.** Windows: choose
