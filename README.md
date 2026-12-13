@@ -31,7 +31,8 @@ error texts is left out, so no error text can land on a profile.
 | [`D3RPC-windows-0.4.57-1.zip`](release/D3RPC-windows-0.4.57-1.zip) | NSD3Recomp that you build on Windows |
 | [`D3RPC-assets.zip`](release/D3RPC-assets.zip) | the pictures only, for your own Discord application |
 
-The same files are on the [release page](https://github.com/AbyssalEntity/D3RPC/releases).
+They are also inside the `v0.4.57-1` tag: the release page's source code holds the `release/`
+folder. The repository's workflow attaches them to every new release.
 
 ## Before you install: the game must work first
 
