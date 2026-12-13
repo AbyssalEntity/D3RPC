@@ -238,12 +238,15 @@ def main():
             sys.exit(f"Missing in this repo: mods/{rel}")
         written[rel] = load(src)
 
+    edits_state = {}
     for rel in SHARED:
         up = tree / rel
         if not up.is_file():
-            print(f"  {rel:<34} not in the tree: skipped")
+            edits_state[rel] = "skipped: not in that tree"
+            print(f"  {rel:<34} {edits_state[rel]}")
             continue
         text, state = EDITS[rel](load(up))
+        edits_state[rel] = state
         print(f"  {rel:<34} {state}")
         if text != load(up) or state == "already":
             # Ship it only when we changed it; 'already' costs nothing and is not shipped.
@@ -251,6 +254,16 @@ def main():
                 written[rel] = text
             else:
                 print(f"  {'':<34} left as NSD3Recomp has it")
+
+    # The Discord mod must never leave the drop by accident. A tree we cannot edit is a
+    # stop, not a warning: without this the release would ship without the presence.
+    lost = [rel for rel, state in edits_state.items() if state.startswith("skipped")]
+    if lost:
+        print("\nFAILED: the Discord edits could not be made in that tree:")
+        for rel in lost:
+            print("  " + rel + ": " + edits_state[rel])
+        print("Upstream changed the lines this mod hangs on. Fix tools/sync.py first.")
+        return 1
 
     missing = check_symbols(tree)
     if missing:

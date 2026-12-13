@@ -6,6 +6,11 @@ name: Follow NSD3Recomp
 
 on:
   workflow_dispatch:
+    inputs:
+      force:
+        description: 'Publish even when NSD3Recomp has nothing new'
+        type: boolean
+        default: false
   schedule:
     - cron: '23 4 * * *'
 
@@ -57,7 +62,11 @@ jobs:
           cur=$(tr -d '[:space:]' < VERSION)
           curbase=${cur%-*}
           curnum=${cur##*-}
-          if git diff --quiet -- src/recomp src/windows && [ "$base" = "$curbase" ]; then
+          if [ "${{ inputs.force }}" = "true" ]; then
+            echo "Started by hand with force: publish."
+            echo "changed=yes" >> "$GITHUB_OUTPUT"
+            echo "version=$base-$((curnum + 1))" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet -- src/recomp src/windows && [ "$base" = "$curbase" ]; then
             echo "Nothing changed for $tag."
             echo "changed=no" >> "$GITHUB_OUTPUT"
             echo "version=$cur" >> "$GITHUB_OUTPUT"

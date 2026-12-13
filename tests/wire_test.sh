@@ -20,7 +20,9 @@ g++ -std=c++17 -Wall \
 mkdir -p "$work/xdg"
 python3 "$here/fake-discord.py" --dir "$work/xdg" --seconds 8 > "$work/fake.log" 2>&1 &
 fake=$!
-trap 'kill "$fake" 2>/dev/null; rm -rf "$work"' EXIT
+# The stand-in stops by itself after its seconds, so the kill often finds no process.
+# `|| true` keeps that from turning a pass into a failed exit status.
+trap 'kill "$fake" 2>/dev/null || true; rm -rf "$work"' EXIT
 sleep 1
 XDG_RUNTIME_DIR="$work/xdg" "$work/wire_test" "$lang" > /dev/null
 sleep 1
