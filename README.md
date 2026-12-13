@@ -7,14 +7,27 @@ It changes what Discord shows on your profile while the game runs. Nothing else:
 items, no cheats, no levels, no settings, no save files. With Discord closed, the game
 plays as before.
 
+In the story it shows the place you are in:
+
 ```
 The Forsaken Nave · Act 1
 Necro · LVL 16 · Paragon 12
-[ 36 of 100 ]                 <- experience in this level, or 2 of 4 players in a party
+[ 36 of 100 ]                 <- experience in this level
 
 large picture  the game icon          hover: the mission here (bounty, or the quest)
 small picture  the difficulty's art    hover: Torment VI
 ```
+
+In a rift it shows the rift, because that is what you are doing:
+
+```
+Greater Rift 87
+Necro · LVL 70 · Paragon 812 · HC
+[ 63 of 100 ]                 <- the rift's progress; in a party, 2 of 4 players
+```
+
+The bar is one number: the players in a party, else the rift's progress, else this
+level's experience. At 70 alone it is empty, because the Paragon bar barely moves.
 
 All 20 difficulties have their own medallion, cut from the game's own screen.
 
@@ -39,14 +52,15 @@ first: D3RPC cannot make a broken install work.
 ## Install
 
 1. **Download the zip for your system**: [`D3RPC-linux.zip`](release/D3RPC-linux.zip)
-   for Linux or macOS, or [`D3RPC-windows.zip`](release/D3RPC-windows.zip) for
-   Windows. Both hold the same files. They are also on the
+   for Linux, or [`D3RPC-windows.zip`](release/D3RPC-windows.zip) for
+   Windows. Each holds the Discord code for its own system; the other four files are
+   the same. They are also on the
    [releases page](https://github.com/AbyssalEntity/D3RPC/releases);
    [`SHA256SUMS.txt`](release/SHA256SUMS.txt) has the checksums.
 2. **Unpack it.** You get one folder, `D3RPC`, with `README.txt`, `MANIFEST.txt`,
    `settings`, `src` and `tools`.
 3. **Copy the `src` folder onto your NSD3Recomp folder.** Windows: "Replace the files
-   in the destination". Linux or macOS: merge, then replace. Only five files change;
+   in the destination". Linux: merge, then replace. Only five files change;
    nothing else in your NSD3Recomp folder is touched.
 4. **Build NSD3Recomp again**, the way you built it before. If your setup is finished,
    this is only the build step.

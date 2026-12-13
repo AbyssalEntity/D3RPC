@@ -118,6 +118,44 @@ static inline bool D3PresenceNameUsable(const char * szName)
     return true;
 }
 
+// The bar's number from a progress in percent, in steps of three: 0, 3, 6 ... 99, 100. Discord
+// is told only when the card changes, and the experience bar moves with every kill, so a step
+// keeps the connection quiet; a jump of more than three shows at once. Rounded down, so one
+// value never makes the bar step up and back on the same number.
+static inline int D3PresenceProgressStep(int nPercent)
+{
+    if (nPercent <= 0)
+    {
+        return 0;
+    }
+    if (nPercent >= 100)
+    {
+        return 100;
+    }
+    return (nPercent / 3) * 3;
+}
+
+// The first line in a rift: "Greater Rift 87" when the rift has a tier, "Nephalem Rift" when it
+// does not. A tier the game cannot explain (outside 1 to 150) leaves the words without a number.
+static inline void D3PresenceRiftLine(char * szOut, size_t cbOut, bool bGreater, int nTier)
+{
+    if (!szOut || !cbOut)
+    {
+        return;
+    }
+    if (!bGreater)
+    {
+        snprintf(szOut, cbOut, "Nephalem Rift");
+        return;
+    }
+    if (nTier >= 1 && nTier <= 150)
+    {
+        snprintf(szOut, cbOut, "Greater Rift %d", nTier);
+        return;
+    }
+    snprintf(szOut, cbOut, "Greater Rift");
+}
+
 // The difficulty as the game's own picker names it. It is the handicap level (X/Common/GameSwig.h's
 // HC_NORMAL to HC_TORMENT_16), not the old Normal/Nightmare/Hell/Inferno level.
 static inline const char * D3PresenceDifficulty(int nHandicap)

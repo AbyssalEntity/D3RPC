@@ -7,9 +7,14 @@ WHAT IT IS
   closed, the game plays as before.
 
   On your profile it shows:
-  line 1          the area and its act            The Forsaken Nave · Act 1
-  line 2          class, level, Paragon           Necro · LVL 16 · Paragon 12
-  bar under them  experience in this level (36 of 100), or the players (2 of 4)
+  line 1          where you are. In the story: the area and its act, the place you
+                  are in (The Forsaken Nave · Act 1). In a rift: the rift
+                  (Greater Rift 87, Nephalem Rift).
+  line 2          who you are: class, level, Paragon, and HC for a Hardcore hero
+                  (Necro · LVL 16 · Paragon 12)
+  bar under them  one number: the players in a party (2 of 4), else the rift's
+                  progress (63 of 100), else this level's experience (36 of 100).
+                  At 70 with no party and no rift there is no bar.
   large picture   the game icon; hover it for the mission here (bounty or quest)
   small picture   the difficulty's medallion; hover it for "Torment VI"
 
@@ -33,12 +38,12 @@ WHAT YOU NEED
 
 INSTALL
   1. Download D3RPC-linux.zip or D3RPC-windows.zip from
-     https://github.com/AbyssalEntity/D3RPC/releases (both hold the same files).
+     https://github.com/AbyssalEntity/D3RPC/releases. Take the one for the
+     system you build on: each holds that system's Discord code.
   2. Unpack it. You get one folder, D3RPC, with README.txt, MANIFEST.txt,
      settings, src and tools.
   3. Copy the src folder onto your NSD3Recomp folder.
        Windows: "Replace the files in the destination".
-       macOS: Merge, then Replace.
        Linux: merge and replace.
      Only five files change; nothing else in your NSD3Recomp folder is touched.
   4. Build NSD3Recomp again, the way you built it before. If your setup is
@@ -106,7 +111,7 @@ FILES (all five replace files NSD3Recomp already has)
   tools/settings.sh                         changes the settings in a terminal
   MANIFEST.txt                              each file's size and checksum
 
-  The three tools are shell scripts: they run on Linux and macOS. On Windows,
+  The three tools are shell scripts: they run on Linux. On Windows,
   read them for the file paths, or change the settings by hand.
 
 

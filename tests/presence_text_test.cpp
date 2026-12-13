@@ -258,6 +258,56 @@ int main()
         Check(szWhat, szName);
     }
 
+    // The bar: a step of three, rounded down, and never outside 0 to 100.
+    struct StepCase { int nIn, nWant; };
+    const StepCase kSteps[] = {
+        {-5, 0},  {0, 0},  {1, 0},  {2, 0},  {3, 3},  {4, 3},  {5, 3},  {6, 6},
+        {62, 60}, {98, 96}, {99, 99}, {100, 100}, {101, 100}, {1000, 100},
+    };
+    for (const StepCase & c : kSteps)
+    {
+        const int nGot = D3PresenceProgressStep(c.nIn);
+        s_nChecks++;
+        char szWhat[48];
+        snprintf(szWhat, sizeof szWhat, "bar step, %d%%", c.nIn);
+        if (nGot == c.nWant)
+        {
+            printf("ok   %-34s %d of 100\n", szWhat, nGot);
+        }
+        else
+        {
+            s_nFailed++;
+            printf("FAIL %-34s %d of 100, wanted %d\n", szWhat, nGot, c.nWant);
+        }
+    }
+
+    // The first line in a rift: the tier, or the words alone when there is no tier to show.
+    struct RiftCase { bool bGreater; int nTier; const char * szWant; };
+    const RiftCase kRifts[] = {
+        {false, 0, "Nephalem Rift"},   {false, 87, "Nephalem Rift"},
+        {true, 87, "Greater Rift 87"}, {true, 1, "Greater Rift 1"},
+        {true, 150, "Greater Rift 150"}, {true, 0, "Greater Rift"},
+        {true, 151, "Greater Rift"},   {true, -1, "Greater Rift"},
+    };
+    for (const RiftCase & c : kRifts)
+    {
+        char szLine[64] = "";
+        D3PresenceRiftLine(szLine, sizeof szLine, c.bGreater, c.nTier);
+        s_nChecks++;
+        char szWhat[48];
+        snprintf(szWhat, sizeof szWhat, "%s, tier %d", c.bGreater ? "greater" : "nephalem", c.nTier);
+        if (strcmp(szLine, c.szWant) == 0)
+        {
+            printf("ok   %-34s \"%s\"\n", szWhat, szLine);
+        }
+        else
+        {
+            s_nFailed++;
+            printf("FAIL %-34s \"%s\", wanted \"%s\"\n", szWhat, szLine, c.szWant);
+        }
+        Check(szWhat, szLine);
+    }
+
     // The mission hover: real names show, error and placeholder texts do not.
     CheckName("NULL name", NULL, false);
     CheckName("empty name", "", false);

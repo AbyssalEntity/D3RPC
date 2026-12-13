@@ -1,53 +1,86 @@
 #!/usr/bin/env bash
 # D3RPC: builds the release files from this repo.
-#   dist/D3RPC-linux.zip             the drop-in (small), for a Linux or macOS build
-#   dist/D3RPC-windows.zip           the same drop-in, for a Windows build
+#   dist/D3RPC-linux.zip             the drop-in for a Linux build
+#   dist/D3RPC-windows.zip           the drop-in for a Windows build
 #   dist/D3RPC-assets.zip            the pictures, for someone making their own app
 #
-# The two drop-ins hold the same files: the code speaks the named pipe on Windows
-# and the socket on Linux, so one set of files serves both. The names only tell the
-# player which system the zip is for.
+# The two drop-ins hold the same files but one: the Discord code. Linux takes
+# src/recomp/src/host/discord.cpp (a Unix socket); Windows takes src/windows/host/discord.cpp
+# (the named pipe, with the Windows fixes explained in src/windows/README.txt). Each zip is
+# built on its own, so the two have their own checksum.
 #
 #   ./tools/package.sh [output folder]
+#   PYTHON=python ./tools/package.sh         another Python 3, if python3 is not on PATH
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 dist=${1:-$root/dist}
+python=${PYTHON:-python3}
+
+linux_discord="$root/src/recomp/src/host/discord.cpp"
+windows_discord="$root/src/windows/host/discord.cpp"
+[ -f "$linux_discord" ] || { echo "No $linux_discord"; exit 2; }
+[ -f "$windows_discord" ] || { echo "No $windows_discord"; exit 2; }
 
 rm -rf "$dist"
-mkdir -p "$dist/work/D3RPC/src" "$dist/work/D3RPC/settings" "$dist/work/D3RPC-assets"
+mkdir -p "$dist/work"
 
-# The drop-in.
-cp "$root/README.txt" "$root/VERSION" "$dist/work/D3RPC/"
-cp "$root/settings/mods.txt" "$dist/work/D3RPC/settings/"
-cp -r "$root/src/recomp" "$dist/work/D3RPC/src/"
-# The tools a player runs: they find the data folder and read or change the settings.
-mkdir -p "$dist/work/D3RPC/tools"
-cp "$root/tools/check.sh" "$root/tools/find-data.sh" "$root/tools/settings.sh" "$dist/work/D3RPC/tools/"
-chmod +x "$dist/work/D3RPC/tools/"*.sh
+# One drop-in: the same files for both systems, then the system's own Discord code.
+#   stage_drop <folder> <system> <discord.cpp>
+stage_drop()
 {
-    printf 'D3RPC for NSD3Recomp\n\n'
-    printf '%-46s %9s  %s\n' "path" "bytes" "sha256 (first 16)"
-    (cd "$dist/work/D3RPC" && find src tools -type f | sort | while read -r f; do
-        printf '%-46s %9s  %s\n' "$f" "$(stat -c%s "$f")" "$(sha256sum "$f" | cut -c1-16)"
-    done)
-} > "$dist/work/D3RPC/MANIFEST.txt"
+    local out=$1 system=$2 discord=$3
+    mkdir -p "$out/settings" "$out/tools" "$out/src/recomp"
+
+    cp "$root/README.txt" "$root/VERSION" "$out/"
+    cp "$root/settings/mods.txt" "$out/settings/"
+    cp -r "$root/src/recomp/src" "$out/src/recomp/"
+    cp "$discord" "$out/src/recomp/src/host/discord.cpp"
+    # The tools a player runs: they find the data folder and read or change the settings.
+    cp "$root/tools/check.sh" "$root/tools/find-data.sh" "$root/tools/settings.sh" "$out/tools/"
+    chmod +x "$out/tools/"*.sh
+
+    {
+        printf 'D3RPC for NSD3Recomp\n\n'
+        printf 'This drop is for %s: src/recomp/src/host/discord.cpp is the %s Discord code.\n\n' \
+            "$system" "$system"
+        printf '%-46s %9s  %s\n' "path" "bytes" "sha256 (first 16)"
+        (cd "$out" && find src tools -type f | sort | while read -r f; do
+            printf '%-46s %9s  %s\n' "$f" "$(stat -c%s "$f")" "$(sha256sum "$f" | cut -c1-16)"
+        done)
+    } > "$out/MANIFEST.txt"
+}
 
 # The pictures, on their own. Only when the pictures are in the tree: they are
 # attached to the first release and do not change, so a clone without them still
 # makes the two drop-in zips.
 if compgen -G "$root/assets/diff_*.png" > /dev/null; then
+    mkdir -p "$dist/work/D3RPC-assets"
     cp "$root"/assets/*.png "$root"/assets/*.jpg "$root/assets/README.txt" "$dist/work/D3RPC-assets/"
-    (cd "$dist/work/D3RPC-assets" && zip -qr "$dist/D3RPC-assets.zip" .)
+fi
+
+: > "$dist/SHA256SUMS.txt"
+
+# Both zips hold one folder called D3RPC (README.txt says so), so the folder is staged,
+# zipped and made again for the other system.
+stage_drop "$dist/work/D3RPC" "Linux" "$linux_discord"
+"$python" "$here/make-zip.py" "$dist/work/D3RPC" "$dist/D3RPC-linux.zip" >> "$dist/SHA256SUMS.txt"
+rm -rf "$dist/work/D3RPC"
+
+stage_drop "$dist/work/D3RPC" "Windows" "$windows_discord"
+"$python" "$here/make-zip.py" "$dist/work/D3RPC" "$dist/D3RPC-windows.zip" >> "$dist/SHA256SUMS.txt"
+rm -rf "$dist/work/D3RPC"
+
+if [ -d "$dist/work/D3RPC-assets" ]; then
+    "$python" "$here/make-zip.py" "$dist/work/D3RPC-assets" "$dist/D3RPC-assets.zip" >> "$dist/SHA256SUMS.txt"
 else
     echo "no pictures in assets/: D3RPC-assets.zip not built"
 fi
 
-# One zip, two names: the files are the same, so the checksums are the same too.
-(cd "$dist/work" && zip -qr "$dist/D3RPC-linux.zip" D3RPC)
-cp "$dist/D3RPC-linux.zip" "$dist/D3RPC-windows.zip"
 rm -rf "$dist/work"
 
-(cd "$dist" && sha256sum *.zip > SHA256SUMS.txt)
-ls -lh "$dist"/*.zip | awk '{print $5, $9}'
+echo "== the zips"
+ls -lh "$dist"/*.zip 2>/dev/null | awk '{print $5, $9}'
+echo
+cat "$dist/SHA256SUMS.txt"

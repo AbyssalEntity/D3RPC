@@ -1,0 +1,568 @@
+// Discord presence: what the player is doing, on their Discord profile (setting discord, on by
+// default; src/mods/presence.cpp works out the text). Only with Discord's desktop program
+// running on this computer: this talks to it over its local IPC socket (a named pipe on
+// Windows, \\.\pipe\discord-ipc-N; a Unix socket elsewhere, discord-ipc-N in
+// XDG_RUNTIME_DIR, TMPDIR or /tmp, or Flatpak's and Snap's folders in them). Nothing goes over
+// the network from here, and nothing happens when Discord isn't running.
+//
+// Discord shows a presence under an application made in its developer portal: its id is the
+// setting discord_app (the build's -DD3_MOD_DISCORD_APP=<id>). Without one, nothing is sent.
+// Its art is uploaded to that application's Rich Presence, Art Assets, and named here: the
+// setting discord_image for the large picture (the game icon, or act1 to act5 and rift when
+// discord_act_images is on), and the difficulty's picture ("diff_torment6" and so on, from
+// src/mods/presence.cpp) for the small one. A name with no such picture is left to Discord,
+// which then shows the application's own icon. The large picture's hover is the mission here
+// (empty: no hover); the small one's is the difficulty's name ("Torment VI").
+//
+// The protocol: frames of a little-endian opcode and length, then JSON. Opcode 0 is the
+// handshake ({"v":1,"client_id":...}), answered by a READY frame; opcode 1 a command,
+// SET_ACTIVITY here, each answered by a frame of its own. A thread of its own connects, sends
+// the newest presence when it changes, and tries again every 15 seconds while Discord is closed.
+#include "presence_activity.h"
+#include "../compat/d3_mod_settings.h"
+
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <string>
+#include <thread>
+
+#if defined(__ANDROID__) || defined(D3_IOS) || defined(D3_HEADLESS_HOST) || defined(D3_DEDICATED_PROBE)
+#define D3_NO_DISCORD 1
+#endif
+
+#ifndef D3_NO_DISCORD
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/select.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <sys/un.h>
+#include <unistd.h>
+#endif
+#endif
+
+namespace {
+
+#ifndef D3_NO_DISCORD
+
+// The presence thread is detached, so it can still be inside wait_for when the game quits.
+// These two are made once and never destroyed: a static destroyed under that thread would
+// crash at exit. The program ends soon after, so what stays is of no use to anyone.
+std::mutex & g_mutex = *new std::mutex;
+std::condition_variable & g_wake = *new std::condition_variable;
+std::string g_wanted;      // the newest presence, as SET_ACTIVITY's activity (or "null")
+bool g_started;
+std::atomic<long long> g_since{0};  // when the game started, Unix seconds: Discord shows the time played
+
+std::string Escape(const char * s)
+{
+    std::string out;
+    for (; s && *s; s++)
+    {
+        const unsigned char c = static_cast<unsigned char>(*s);
+        if (c == '"' || c == '\\')
+        {
+            out += '\\';
+            out += static_cast<char>(c);
+        }
+        else if (c < 0x20)
+        {
+            char hex[8];
+            snprintf(hex, sizeof hex, "\\u%04x", c);
+            out += hex;
+        }
+        else
+        {
+            out += static_cast<char>(c);
+        }
+    }
+    return out;
+}
+
+#ifdef _WIN32
+// The first pipe index to try. A test moves it off 0, where a Discord the player runs would
+// answer first and never be seen by the stand-in (tests: -DD3_DISCORD_PIPE_FIRST=5).
+#ifndef D3_DISCORD_PIPE_FIRST
+#define D3_DISCORD_PIPE_FIRST 0
+#endif
+
+using Connection = HANDLE;
+const Connection kNone = INVALID_HANDLE_VALUE;
+
+// One event for the overlapped send and read. Only the presence thread holds the connection,
+// so one event is enough. It is made once and never closed, as the connection is the last
+// thing the program uses it for.
+HANDLE IoEvent()
+{
+    static HANDLE s_event = CreateEventW(NULL, TRUE, FALSE, NULL);
+    return s_event;
+}
+
+// Waits for one overlapped operation, at most <ms> milliseconds.
+bool WaitForIo(Connection c, OVERLAPPED & ov, DWORD ms)
+{
+    if (WaitForSingleObject(ov.hEvent, ms) == WAIT_OBJECT_0)
+    {
+        return true;
+    }
+    CancelIoEx(c, &ov);   // a Discord that stopped answering: this frame is lost, not waited for
+    return false;
+}
+
+Connection Open()
+{
+    // Discord that is starting leaves its pipe busy for a moment. Wait for it, rather than the
+    // whole retry loop, which is fifteen seconds.
+    const ULONGLONG deadline = GetTickCount64() + 2000;
+    for (int i = D3_DISCORD_PIPE_FIRST; i < D3_DISCORD_PIPE_FIRST + 10; i++)
+    {
+        wchar_t name[64];
+        swprintf(name, 64, L"\\\\.\\pipe\\discord-ipc-%d", i);
+        for (;;)
+        {
+            HANDLE h = CreateFileW(name, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING,
+                                   FILE_FLAG_OVERLAPPED, NULL);
+            if (h != INVALID_HANDLE_VALUE)
+            {
+                return h;
+            }
+            if (GetLastError() != ERROR_PIPE_BUSY || GetTickCount64() > deadline ||
+                !WaitNamedPipeW(name, 200))
+            {
+                break;
+            }
+        }
+    }
+    return kNone;
+}
+
+bool WriteAll(Connection c, const void * data, size_t n)
+{
+    // A pipe write waits forever, as a pipe read does. Overlapped, with the same five seconds
+    // as the read, so a Discord that stops reading cannot hold the presence thread.
+    const char * p = static_cast<const char *>(data);
+    while (n)
+    {
+        OVERLAPPED ov{};
+        ov.hEvent = IoEvent();
+        ResetEvent(ov.hEvent);
+        if (!WriteFile(c, p, static_cast<DWORD>(n), NULL, &ov) && GetLastError() != ERROR_IO_PENDING)
+        {
+            return false;
+        }
+        if (!WaitForIo(c, ov, 5000))
+        {
+            return false;
+        }
+        DWORD sent = 0;
+        if (!GetOverlappedResult(c, &ov, &sent, FALSE) || sent == 0)
+        {
+            return false;
+        }
+        p += sent;
+        n -= sent;
+    }
+    return true;
+}
+
+bool ReadAll(Connection c, void * data, size_t n)
+{
+    // A whole frame has five seconds, as the socket reads have on the other systems.
+    char * p = static_cast<char *>(data);
+    const ULONGLONG deadline = GetTickCount64() + 5000;
+    while (n)
+    {
+        OVERLAPPED ov{};
+        ov.hEvent = IoEvent();
+        ResetEvent(ov.hEvent);
+        if (!ReadFile(c, p, static_cast<DWORD>(n), NULL, &ov) && GetLastError() != ERROR_IO_PENDING)
+        {
+            return false;   // the pipe closed
+        }
+        const ULONGLONG now = GetTickCount64();
+        if (now >= deadline || !WaitForIo(c, ov, static_cast<DWORD>(deadline - now)))
+        {
+            return false;
+        }
+        DWORD got = 0;
+        if (!GetOverlappedResult(c, &ov, &got, FALSE) || got == 0)
+        {
+            return false;
+        }
+        p += got;
+        n -= got;
+    }
+    return true;
+}
+
+void Close(Connection c)
+{
+    CloseHandle(c);
+}
+#else
+using Connection = int;
+const Connection kNone = -1;
+
+Connection Open()
+{
+    const char * vars[] = {"XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"};
+    std::string dirs[5];
+    int count = 0;
+    for (const char * var : vars)
+    {
+        const char * dir = getenv(var);
+        if (dir && *dir)
+        {
+            dirs[count++] = dir;
+        }
+    }
+    dirs[count++] = "/tmp";
+    const char * subs[] = {"", "/app/com.discordapp.Discord", "/snap.discord"};
+    for (int d = 0; d < count; d++)
+    {
+        for (const char * sub : subs)
+        {
+            for (int i = 0; i < 10; i++)
+            {
+                sockaddr_un address;
+                memset(&address, 0, sizeof address);
+                address.sun_family = AF_UNIX;
+                int n = snprintf(address.sun_path, sizeof address.sun_path, "%s%s/discord-ipc-%d", dirs[d].c_str(), sub, i);
+                if (n <= 0 || n >= static_cast<int>(sizeof address.sun_path))
+                {
+                    continue;
+                }
+                int s = socket(AF_UNIX, SOCK_STREAM, 0);
+                if (s < 0)
+                {
+                    return kNone;
+                }
+#ifdef SO_NOSIGPIPE
+                int one = 1;
+                setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+#endif
+                // A connect waits in the socket's queue: Discord that is busy must not hang this
+                // thread, so the socket waits two seconds for it and no more.
+                const int flags = fcntl(s, F_GETFL, 0);
+                bool connected = false;
+                if (flags >= 0 && fcntl(s, F_SETFL, flags | O_NONBLOCK) == 0)
+                {
+                    const int nResult = connect(s, reinterpret_cast<sockaddr *>(&address), sizeof address);
+                    if (nResult == 0)
+                    {
+                        connected = true;
+                    }
+                    else if (errno == EINPROGRESS || errno == EALREADY)
+                    {
+                        fd_set write;
+                        FD_ZERO(&write);
+                        FD_SET(s, &write);
+                        struct timeval wait;
+                        wait.tv_sec = 2;
+                        wait.tv_usec = 0;
+                        connected = select(s + 1, NULL, &write, NULL, &wait) > 0;
+                    }
+                    fcntl(s, F_SETFL, flags);   // a waiting socket again, with the timeouts below
+                }
+                if (connected)
+                {
+                    // A client that stops answering must not hang this thread: a send or a read
+                    // gives up after five seconds, as a closed connection does, and the loop
+                    // connects again.
+                    struct timeval tv;
+                    tv.tv_sec = 5;
+                    tv.tv_usec = 0;
+                    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+                    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+                    return s;
+                }
+                close(s);
+            }
+        }
+    }
+    return kNone;
+}
+
+bool WriteAll(Connection c, const void * data, size_t n)
+{
+    const char * p = static_cast<const char *>(data);
+    while (n)
+    {
+#ifdef MSG_NOSIGNAL
+        ssize_t sent = send(c, p, n, MSG_NOSIGNAL);
+#else
+        ssize_t sent = send(c, p, n, 0);
+#endif
+        if (sent <= 0)
+        {
+            return false;
+        }
+        p += sent;
+        n -= static_cast<size_t>(sent);
+    }
+    return true;
+}
+
+bool ReadAll(Connection c, void * data, size_t n)
+{
+    char * p = static_cast<char *>(data);
+    while (n)
+    {
+        ssize_t got = recv(c, p, n, 0);
+        if (got <= 0)
+        {
+            return false;
+        }
+        p += got;
+        n -= static_cast<size_t>(got);
+    }
+    return true;
+}
+
+void Close(Connection c)
+{
+    close(c);
+}
+#endif
+
+bool Send(Connection c, uint32_t op, const std::string & json)
+{
+    unsigned char head[8];
+    const uint32_t n = static_cast<uint32_t>(json.size());
+    for (int i = 0; i < 4; i++)
+    {
+        head[i] = static_cast<unsigned char>(op >> (8 * i));
+        head[4 + i] = static_cast<unsigned char>(n >> (8 * i));
+    }
+    return WriteAll(c, head, 8) && WriteAll(c, json.data(), json.size());
+}
+
+// One frame back. Its text is only looked at for an error, which is logged.
+bool Receive(Connection c, uint32_t & op, std::string & json)
+{
+    unsigned char head[8];
+    if (!ReadAll(c, head, 8))
+    {
+        return false;
+    }
+    op = head[0] | head[1] << 8 | head[2] << 16 | static_cast<uint32_t>(head[3]) << 24;
+    const uint32_t n = head[4] | head[5] << 8 | head[6] << 16 | static_cast<uint32_t>(head[7]) << 24;
+    if (n > (1u << 20))
+    {
+        return false;
+    }
+    json.assign(n, '\0');
+    return n == 0 || ReadAll(c, &json[0], n);
+}
+
+void Run(std::string app)
+{
+    Connection c = kNone;
+    std::string sent;
+    int nonce = 0;
+    bool told = false;
+    auto lastSent = std::chrono::steady_clock::now() - std::chrono::seconds(15);
+    for (;;)
+    {
+        std::string wanted;
+        {
+            std::unique_lock<std::mutex> lock(g_mutex);
+            g_wake.wait_for(lock, std::chrono::seconds(15), [&] { return g_wanted != sent; });
+            wanted = g_wanted;
+        }
+        if (c == kNone)
+        {
+            if (wanted == "null")
+            {
+                sent = wanted;   // nothing to show and nothing connected: nothing to do
+                continue;
+            }
+            c = Open();
+            if (c == kNone)
+            {
+                if (!told)
+                {
+                    fputs("discord: Discord isn't running (or has no IPC socket); trying again every 15 seconds\n", stderr);
+                    told = true;
+                }
+                std::unique_lock<std::mutex> lock(g_mutex);
+                g_wake.wait_for(lock, std::chrono::seconds(15));
+                continue;
+            }
+            uint32_t op = 0;
+            std::string reply;
+            if (!Send(c, 0, "{\"v\":1,\"client_id\":\"" + Escape(app.c_str()) + "\"}") || !Receive(c, op, reply)
+                || op != 1)
+            {
+                fprintf(stderr, "discord: Discord did not answer the handshake in 5 seconds (or refused it): %s\n",
+                        reply.c_str());
+                Close(c);
+                c = kNone;
+                std::unique_lock<std::mutex> lock(g_mutex);
+                g_wake.wait_for(lock, std::chrono::seconds(15));
+                continue;
+            }
+            fputs("discord: connected\n", stderr);
+            told = false;
+            sent.clear();
+        }
+        if (wanted == sent)
+        {
+            continue;
+        }
+#ifdef _WIN32
+        const unsigned pid = static_cast<unsigned>(GetCurrentProcessId());
+#else
+        const unsigned pid = static_cast<unsigned>(getpid());
+#endif
+        char head[96];
+        snprintf(head, sizeof head, "{\"cmd\":\"SET_ACTIVITY\",\"nonce\":\"%d\",\"args\":{\"pid\":%u,\"activity\":", ++nonce,
+                 pid);
+        // Discord takes about five updates in twenty seconds; one every fifteen cannot be refused.
+        const auto due = lastSent + std::chrono::seconds(15);
+        if (std::chrono::steady_clock::now() < due)
+        {
+            std::this_thread::sleep_until(due);
+        }
+        lastSent = std::chrono::steady_clock::now();
+        uint32_t op = 0;
+        std::string reply;
+        if (!Send(c, 1, head + wanted + "}}") || !Receive(c, op, reply))
+        {
+            // A closed connection, or one that stopped answering for five seconds: either way
+            // this update is dropped, never waited for, and the loop connects again.
+            fputs("discord: the connection closed or Discord stopped answering; this update is "
+                  "dropped, trying again in 15 seconds\n",
+                  stderr);
+            Close(c);
+            c = kNone;
+            sent.clear();   // sent again once connected again
+            continue;
+        }
+        if (reply.find("\"evt\":\"ERROR\"") != std::string::npos)
+        {
+            fprintf(stderr, "discord: %s\n", reply.c_str());
+            sent.clear();   // not sent after all: try it again after the pause
+            continue;
+        }
+        sent = wanted;
+    }
+}
+
+#endif  // D3_NO_DISCORD
+
+}  // namespace
+
+// details: the first line (NULL: show nothing); state: the second; party: a number of partyMax
+// (the hero's experience percent when alone, the players in the game when not; partyMax 0 shows
+// nothing). Cheap: the text is handed to the presence thread, which sends it when it changes.
+extern "C" void d3_presence(const D3PresenceActivity * ptActivity)
+{
+#ifdef D3_NO_DISCORD
+    (void)ptActivity;
+#else
+    const char * details = ptActivity ? ptActivity->szDetails : NULL;
+    const char * state = ptActivity ? ptActivity->szState : NULL;
+    const int party = ptActivity ? ptActivity->nParty : 0;
+    const int partyMax = ptActivity ? ptActivity->nPartyMax : 0;
+    const char * largeImage = ptActivity ? ptActivity->szLargeImage : NULL;
+    const char * largeText = ptActivity ? ptActivity->szLargeText : NULL;
+    const char * smallImage = ptActivity ? ptActivity->szSmallImage : NULL;
+    const char * smallText = ptActivity ? ptActivity->szSmallText : NULL;
+    std::string app = d3_mod_str("discord_app");
+    if (app.empty())
+    {
+        return;
+    }
+    for (char ch : app)
+    {
+        if (ch < '0' || ch > '9')
+        {
+            static bool s_told;
+            if (!s_told)
+            {
+                fprintf(stderr, "discord: discord_app \"%s\" isn't an application id (a number)\n", app.c_str());
+                s_told = true;
+            }
+            return;
+        }
+    }
+    if (!g_since)
+    {
+        g_since = static_cast<long long>(time(NULL));   // only this caller's thread writes it
+    }
+    std::string activity = "null";
+    if (details)
+    {
+        activity = "{\"details\":\"" + Escape(details) + "\"";
+        if (state && *state)
+        {
+            activity += ",\"state\":\"" + Escape(state) + "\"";
+        }
+        if (partyMax > 0 && party >= 0 && partyMax >= party)   // (0 of 100 shows too: 0% XP)
+        {
+            // The id makes clients show the numbers as a party of that size.
+            activity += ",\"party\":{\"id\":\"d3\",\"size\":[" + std::to_string(party) + "," + std::to_string(partyMax) + "]}";
+        }
+        // The pictures, by the names they were uploaded under (Rich Presence, Art Assets).
+        std::string assets;
+        // The mod names the large picture when it has one for where the hero is (the keys act1 to
+        // act5 and rift); the setting discord_image is the one for everywhere else.
+        const char * image = largeImage && *largeImage ? largeImage : d3_mod_str("discord_image");
+        if (*image)
+        {
+            assets += "\"large_image\":\"" + Escape(image) + "\"";
+            if (largeText && *largeText)   // the mission there is one: no hover otherwise
+            {
+                assets += ",\"large_text\":\"" + Escape(largeText) + "\"";
+            }
+        }
+        if (smallImage && *smallImage)
+        {
+            if (!assets.empty())
+            {
+                assets += ',';
+            }
+            assets += "\"small_image\":\"" + Escape(smallImage) + "\"";
+            if (smallText && *smallText)
+            {
+                assets += ",\"small_text\":\"" + Escape(smallText) + "\"";
+            }
+        }
+        if (!assets.empty())
+        {
+            activity += ",\"assets\":{" + assets + "}";
+        }
+        activity += ",\"timestamps\":{\"start\":" + std::to_string(g_since.load()) + "}}";
+    }
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_started)
+    {
+        if (activity == "null")
+        {
+            return;
+        }
+        g_started = true;
+        std::thread(Run, app).detach();
+    }
+    if (activity != g_wanted)
+    {
+        g_wanted = activity;
+        g_wake.notify_all();
+    }
+#endif
+}

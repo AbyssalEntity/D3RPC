@@ -10,14 +10,20 @@ so the zips merge into an NSD3Recomp source tree.
 
 | Path | What it does |
 | --- | --- |
-| `src/host/discord.cpp` | the connection to Discord: a named pipe on Windows, a socket on Linux and macOS |
+| `src/host/discord.cpp` | the connection to Discord: a named pipe on Windows, a socket on Linux |
 | `src/host/presence_activity.h` | the text rules, the difficulty names and their keys, the mission-name guard |
 | `src/mods/presence.cpp` | reads the area, act, class, level, Paragon, experience, party and difficulty from the game |
 | `src/host/mod_settings.cpp` | the settings reader: one rule for on and off |
 | `src/compat/d3_mod_settings.h` | that rule in the header the game shares |
 
-`MANIFEST.txt` in each zip gives every file's size and SHA-256. No other file in your
-NSD3Recomp folder is written, and no save file is read or changed.
+The Windows zip holds a second copy of `src/host/discord.cpp`: it is
+`src/windows/host/discord.cpp` in this repository, the same protocol with the Windows-only
+fixes (`src/windows/README.txt` explains each one). `tools/package.sh` puts it in place of
+the first one when it builds the Windows zip.
+
+`MANIFEST.txt` in each zip gives every file's size and SHA-256, and names the system the
+zip is for. No other file in your NSD3Recomp folder is written, and no save file is read
+or changed.
 
 ## What goes to Discord
 
@@ -25,16 +31,29 @@ D3RPC sets the activity of the application in `discord_app`:
 
 | Field | Value |
 | --- | --- |
-| `details` | the area and its act, for example `The Forsaken Nave · Act 1` |
-| `state` | class, level and Paragon, for example `Necro · LVL 16 · Paragon 12` |
+| `details` | where the player is: the area and its act, for example `The Forsaken Nave · Act 1`; in a rift `Greater Rift 87`, `Nephalem Rift` or `Challenge Rift`; in the menus `In the menus`, and `Idle in the menus` after five minutes there |
+| `state` | class, level, Paragon and the Hardcore mark, for example `Necro · LVL 16 · Paragon 12 · HC` |
 | `assets.large_image` | `game`, or `act1`..`act5` or `rift` when `discord_act_images = 1` |
 | `assets.large_text` | the mission here: the bounty, or the quest |
 | `assets.small_image` | `diff_normal`, `diff_hard`, `diff_expert`, `diff_master`, `diff_torment1` .. `diff_torment16` |
 | `assets.small_text` | the difficulty's name, for example `Torment VI`, in `discord_language`'s words, or `diff_name_<key>` when the player set one |
 | `timestamps.start` | the time the game started |
 
-`state` carries the bar: the experience in this level (`36 of 100`), or the players in
-a party (`2 of 4`).
+The bar is one number, and the first of these that fits wins:
+
+| In the game | The bar |
+| --- | --- |
+| a party of two or more | the players, `2 of 4` |
+| in a rift, alone | the rift's progress, `63 of 100` |
+| below 70, alone | this level's experience, `36 of 100` |
+| at 70, alone | nothing: the Paragon bar moves too slowly to see |
+
+A progress is rounded down to a step of three (`0`, `3`, `6` ... `99`, `100`), because
+the host is told only when the activity changes and the bar would otherwise follow
+every kill. A jump of more than three shows at once. A party count is exact.
+
+`Idle in the menus` needs five minutes in the menus. A loaded hero never shows it,
+however long the player stands still: there the first line stays the place it is in.
 
 In the menus there is no difficulty, so `small_image` and `small_text` are left out.
 They appear in a world.
@@ -116,16 +135,19 @@ folders in `upstream/` and `decomp/`:
 python3 tools/sync.py --tree upstream     # writes src/recomp/
 ./tests/run.sh ./src/recomp               # the text and settings tests
 ./tools/compile-check.sh                  # compiles the Discord code (needs a compiler)
-./tools/package.sh                        # dist/D3RPC-linux.zip and the rest
+./tools/package.sh                        # dist/D3RPC-linux.zip, -windows.zip, -assets.zip
 ```
 
-`tools/package.sh` builds one drop-in zip and copies it, so the Linux and Windows
-zips have the same checksum. The workflow then copies the new zips into `release/`
-and attaches them to the release.
+`tools/package.sh` builds the two drop-in zips one at a time. They hold the same files
+but one: the Discord code is `src/recomp/src/host/discord.cpp` for Linux (a socket)
+and `src/windows/host/discord.cpp` for Windows (the named pipe, with the Windows
+fixes `src/windows/README.txt` lists). So the two zips have different checksums, and
+each one fits the system it names. The workflow then copies the new zips into
+`release/` and attaches them to the release.
 
 ## Tests
 
-`tests/run.sh` runs 180 checks: line length and cut points (including multi-byte
+`tests/run.sh` runs 210 checks: line length and cut points (including multi-byte
 characters and text cut mid-character), the mission-name guard, the difficulty names
 and hovers for every number from -1 to 20, those names in ten languages, and the on/off
 rule.

@@ -18,6 +18,7 @@ import os
 import socket
 import struct
 import sys
+import threading
 import time
 
 
@@ -80,18 +81,24 @@ def main():
     server.settimeout(1.0)
     end = time.time() + args.seconds
     print("listening on " + path, flush=True)
-    while time.time() < end:
-        try:
-            conn, _ = server.accept()
-        except socket.timeout:
-            continue
-        print("connection", flush=True)
+
+    # Each connection is answered on its own thread: a client that opens a second one (the game
+    # does while it looks for Discord) must not be left waiting behind the first.
+    def serve(conn):
         try:
             answer(conn, args.stall)
         except OSError:
             pass
         finally:
             conn.close()
+
+    while time.time() < end:
+        try:
+            conn, _ = server.accept()
+        except socket.timeout:
+            continue
+        print("connection", flush=True)
+        threading.Thread(target=serve, args=(conn,), daemon=True).start()
     server.close()
     os.unlink(path)
 
