@@ -41,6 +41,14 @@ jobs:
       - name: test the text and the settings rule
         run: ./tests/run.sh ./src/recomp
 
+      - name: windows headers for the compile check
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq g++-mingw-w64-x86-64
+
+      - name: compile check
+        run: ./tools/compile-check.sh
+
       - name: is there anything new
         id: ver
         run: |

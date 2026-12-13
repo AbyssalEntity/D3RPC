@@ -78,8 +78,9 @@ cannot change it.
 * it writes only the files that differ, so the drop stays small.
 
 `.github/workflows/update.yml` runs every morning: it takes the newest NSD3Recomp
-release tag, syncs against it, runs the tests, and publishes a new release when
-`src/recomp` changed. Nothing is published when nothing changed.
+release tag, syncs against it, runs the tests, compiles the Discord code for Linux
+and Windows, and publishes a new release when `src/recomp` changed. Nothing is
+published when nothing changed, and a broken edit stops at the compile check.
 
 Run the same steps yourself. First prepare clean NSD3Recomp and game decomp source
 folders in `upstream/` and `decomp/`:
@@ -87,6 +88,7 @@ folders in `upstream/` and `decomp/`:
 ```sh
 python3 tools/sync.py --tree upstream     # writes src/recomp/
 ./tests/run.sh ./src/recomp               # the text and settings tests
+./tools/compile-check.sh                  # compiles the Discord code (needs a compiler)
 ./tools/package.sh                        # dist/D3RPC-linux.zip and the rest
 ```
 
