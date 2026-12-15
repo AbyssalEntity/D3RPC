@@ -24,6 +24,7 @@ fi
 python3 - "$root" "$work/dist" <<'PY'
 import hashlib
 import os
+import re
 import sys
 import zipfile
 
@@ -71,6 +72,8 @@ if "src/host/discord.cpp" not in drop_files:
 
 want_version = read(os.path.join(root, "VERSION"))
 want_readme = read(os.path.join(root, "README.txt"))
+want_license = read(os.path.join(root, "LICENSE"))
+want_notice = read(os.path.join(root, "NOTICE.txt"))
 want_settings = read(os.path.join(root, "settings", "mods.txt"))
 zip_names = []
 for name, system, discord_source in (
@@ -89,9 +92,9 @@ for name, system, discord_source in (
         names = sorted(n for n in z.namelist() if not n.endswith("/"))
         zip_names.append(names)
         held = {n: z.read(n) for n in names}
-    for need in ("MANIFEST.txt", "README.txt", "VERSION", "settings/mods.txt",
-                 "tools/check.sh", "tools/find-data.sh", "tools/settings.sh",
-                 "tools/doctor.sh"):
+    for need in ("MANIFEST.txt", "README.txt", "LICENSE", "NOTICE.txt", "VERSION",
+                 "settings/mods.txt", "tools/check.sh", "tools/find-data.sh",
+                 "tools/settings.sh", "tools/doctor.sh"):
         if PREFIX + need not in held:
             problems.append("%s lacks %s" % (name, need))
     listed = set()
@@ -107,6 +110,10 @@ for name, system, discord_source in (
         problems.append("%s has the wrong VERSION" % name)
     if held.get(PREFIX + "README.txt") != want_readme:
         problems.append("%s has the wrong README.txt" % name)
+    if held.get(PREFIX + "LICENSE") != want_license:
+        problems.append("%s has the wrong LICENSE" % name)
+    if held.get(PREFIX + "NOTICE.txt") != want_notice:
+        problems.append("%s has the wrong NOTICE.txt" % name)
     if held.get(PREFIX + "settings/mods.txt") != want_settings:
         problems.append("%s has the wrong settings/mods.txt" % name)
     want_discord = read(discord_source)
@@ -115,21 +122,35 @@ for name, system, discord_source in (
     manifest = held.get(PREFIX + "MANIFEST.txt", b"").decode("utf-8", "replace")
     if ("for %s:" % system) not in manifest:
         problems.append("%s MANIFEST.txt does not name %s" % (name, system))
+    listed_manifest = set()
     for line in manifest.splitlines():
-        parts = line.split()
-        if len(parts) == 3 and parts[0].startswith(("src/", "tools/")):
-            rel, size, short = parts
-            data = held.get(PREFIX + rel)
-            if data is None:
-                problems.append("%s MANIFEST.txt lists a missing file: %s" % (name, rel))
-            elif len(data) != int(size) or sha256(data)[:16] != short:
-                problems.append("%s MANIFEST.txt is wrong for %s" % (name, rel))
+        m = re.match(r"^(\S+)\s+(\d+)\s+([0-9a-f]{16})$", line)
+        if not m:
+            continue
+        rel, size, short = m.groups()
+        listed_manifest.add(rel)
+        data = held.get(PREFIX + rel)
+        if data is None:
+            problems.append("%s MANIFEST.txt lists a missing file: %s" % (name, rel))
+        elif len(data) != int(size) or sha256(data)[:16] != short:
+            problems.append("%s MANIFEST.txt is wrong for %s" % (name, rel))
+    expected_manifest = set()
+    for entry in held:
+        if entry.startswith(PREFIX) and entry != PREFIX + "MANIFEST.txt":
+            expected_manifest.add(entry[len(PREFIX):])
+    if listed_manifest != expected_manifest:
+        missing = sorted(expected_manifest - listed_manifest)
+        extra = sorted(listed_manifest - expected_manifest)
+        if missing:
+            problems.append("%s MANIFEST.txt omits: %s" % (name, ", ".join(missing)))
+        if extra:
+            problems.append("%s MANIFEST.txt has extra: %s" % (name, ", ".join(extra)))
 if len(zip_names) == 2 and zip_names[0] != zip_names[1]:
     problems.append("the Linux and Windows zips hold different file names")
 
 assets_dir = os.path.join(root, "assets")
 assets_zip = os.path.join(dist, "D3RPC-assets.zip")
-want_assets = ["README.txt", "game.webp", "game-1024.webp", "difficulty-sheet.webp"]
+want_assets = ["README.txt", "NOTICE.txt", "game.webp", "game-1024.webp", "difficulty-sheet.webp"]
 want_assets += ["act%d.webp" % i for i in range(1, 6)]
 want_assets += ["diff_%s.webp" % name for name in ("normal", "hard", "expert", "master")]
 want_assets += ["diff_torment%d.webp" % i for i in range(1, 17)]
@@ -157,6 +178,8 @@ if os.path.isfile(assets_zip):
             problems.append("D3RPC-assets.zip holds an old picture: %s" % n)
     if held.get("D3RPC-assets/README.txt") != read(os.path.join(assets_dir, "README.txt")):
         problems.append("D3RPC-assets.zip has the wrong README.txt")
+    if held.get("D3RPC-assets/NOTICE.txt") != read(os.path.join(root, "NOTICE.txt")):
+        problems.append("D3RPC-assets.zip has the wrong NOTICE.txt")
     for n in want_assets:
         if not n.endswith(".webp"):
             continue
