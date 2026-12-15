@@ -4,6 +4,7 @@
 #   dist/D3RPC-windows.zip           the drop-in for a Windows build
 #   dist/D3RPC-assets.zip            the pictures, for someone making their own app
 #
+# Both drop-ins also hold LICENSE and NOTICE.txt; the assets zip holds NOTICE.txt.
 # The two drop-ins hold the same files but one: the Discord code. Linux takes
 # src/recomp/src/host/discord.cpp (a Unix socket); Windows takes src/windows/host/discord.cpp
 # (the named pipe, with the Windows fixes explained in src/windows/README.txt). Each zip is
@@ -33,7 +34,7 @@ stage_drop()
     local out=$1 system=$2 discord=$3
     mkdir -p "$out/settings" "$out/tools" "$out/src/recomp"
 
-    cp "$root/README.txt" "$root/VERSION" "$out/"
+    cp "$root/README.txt" "$root/VERSION" "$root/LICENSE" "$root/NOTICE.txt" "$out/"
     cp "$root/settings/mods.txt" "$out/settings/"
     # The whole generated drop tree: src/ holds the payload, and a sync with an older
     # NSD3Recomp also writes CMakeLists.txt and cmake/DecompSources.cmake edits.
@@ -49,7 +50,8 @@ stage_drop()
         printf 'This drop is for %s: src/recomp/src/host/discord.cpp is the %s Discord code.\n\n' \
             "$system" "$system"
         printf '%-46s %9s  %s\n' "path" "bytes" "sha256 (first 16)"
-        (cd "$out" && find src tools -type f | sort | while read -r f; do
+        (cd "$out" && find . -type f ! -name MANIFEST.txt -printf '%P\n' \
+            | LC_ALL=C sort | while IFS= read -r f; do
             printf '%-46s %9s  %s\n' "$f" "$(stat -c%s "$f")" "$(sha256sum "$f" | cut -c1-16)"
         done)
     } > "$out/MANIFEST.txt"
@@ -59,7 +61,7 @@ stage_drop()
 # without them still makes the two drop-in zips.
 if compgen -G "$root/assets/diff_*.webp" > /dev/null; then
     mkdir -p "$dist/work/D3RPC-assets"
-    cp "$root"/assets/*.webp "$root/assets/README.txt" "$dist/work/D3RPC-assets/"
+    cp "$root"/assets/*.webp "$root/assets/README.txt" "$root/NOTICE.txt" "$dist/work/D3RPC-assets/"
 fi
 
 : > "$dist/SHA256SUMS.txt"
