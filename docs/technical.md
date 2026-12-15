@@ -3,16 +3,21 @@
 This page is for readers who want the detail. The [README](../README.md) has what you
 need to install it.
 
-## The five files
+## The seven files
 
-D3RPC replaces five files that NSD3Recomp already has. The folder layout is the same,
-so the zips merge into an NSD3Recomp source tree.
+D3RPC replaces four files that NSD3Recomp already has, and adds three headers. The
+folder layout is the same, so the zips merge into an NSD3Recomp source tree. On an older
+NSD3Recomp without the Discord hooks, `tools/sync.py` also writes the small build-file
+edits (`CMakeLists.txt`, `cmake/DecompSources.cmake`, `src/mods/dev.cpp`), and the zip
+holds those too.
 
 | Path | What it does |
 | --- | --- |
-| `src/host/discord.cpp` | the connection to Discord: a named pipe on Windows, a socket on Linux |
+| `src/host/discord.cpp` | the connection to Discord: a named pipe on Windows, a socket on Linux; it also starts the sheet's send |
 | `src/host/presence_activity.h` | the text rules, the difficulty names and their keys, the mission-name guard |
-| `src/mods/presence.cpp` | reads the area, act, class, level, Paragon, experience, party and difficulty from the game |
+| `src/mods/presence.cpp` | reads the area, act, class, level, Paragon, experience, party and difficulty from the game; builds the sheet |
+| `src/host/sheet_json.h` | the sheet the bot's endpoint takes: the hero, four numbers and the 13 items, with its own test |
+| `src/host/sheet_post.h` | the sheet's send: Discord's user id, the newest sheet, the HTTPS POST with the key |
 | `src/host/mod_settings.cpp` | the settings reader: one rule for on and off |
 | `src/compat/d3_mod_settings.h` | that rule in the header the game shares |
 
@@ -38,6 +43,7 @@ D3RPC sets the activity of the application in `discord_app`:
 | `assets.small_image` | `diff_normal`, `diff_hard`, `diff_expert`, `diff_master`, `diff_torment1` .. `diff_torment16` |
 | `assets.small_text` | the difficulty's name, for example `Torment VI`, in `discord_language`'s words, or `diff_name_<key>` when the player set one |
 | `timestamps.start` | the time the game started |
+| `buttons` | up to two links under the activity, from `discord_button1` and `discord_button2` |
 
 The bar is one number, and the first of these that fits wins:
 
@@ -57,6 +63,51 @@ however long the player stands still: there the first line stays the place it is
 
 In the menus there is no difficulty, so `small_image` and `small_text` are left out.
 They appear in a world.
+
+## Buttons on the card
+
+`discord_button1` and `discord_button2` each read `Label | https://url`. The
+host checks the label (1 to 32 bytes, no control bytes) and the URL (https
+only, 9 to 512 bytes, no spaces, control bytes, quotes or backslashes), escapes
+both, and puts up to two `{"label":...,"url":...}` objects in `buttons`. An
+empty setting adds nothing. A wrong setting adds no button and writes one
+`discord:` line to the log. The buttons are links: the card cannot run
+anything on the computer.
+
+Button 2 is the useful one: put the server invite there. The board shows with
+`/board` once the bot is in the server, so it needs no button. Button 1 takes
+a second link when there is one.
+
+## The sheet for the bot
+
+A Discord presence has no field for gear or stats, so the mod can also post a sheet to
+the D3RPC board bot. `src/mods/presence.cpp` builds it at most every ten seconds, only
+while a hero is loaded, and only when `sheet_url` and `sheet_key` are both set. It holds
+the Discord user id from the READY frame (`sheet_post.h` reads it from Discord's answer),
+the hero's name (`PlayerGetHeroName`), the character screen's Damage, Toughness and
+Healing (`GetDPSValue`, `GetEHPValue`, `GetHealingValue`), the hero's main attribute,
+and the 13 equipped items with their slots (`cgtPlayerInventorySlotsEquippedOnly`, then
+`ACDInventoryGetItemInSlot` and `ItemGetDisplayName`). No item stats, affixes or tooltips
+are read; nothing comes from a save file.
+
+The host thread posts the JSON when it changes, and again every 60 to 90 seconds so the
+bot, which keeps a sheet for five minutes, still has a live one. The request is `POST <sheet_url>`
+with `X-Sheet-Key` and `Content-Type: application/json`; the response's status is all
+that is read. A failure or a 5xx gets one more try five seconds later, because a free
+FadeHost address sleeps when idle and its first request can be slow. The first success,
+and the first failure, each write one `sheet:` line to the game log; a repeated failure
+stays quiet until it works again.
+
+With no `sheet_url`, no `sheet_key` or no Discord user id, `d3_sheet(NULL)` clears the
+sheet and nothing is built or sent. The user id comes from the Discord program, so the
+sheet also needs `discord = 1` and Discord running; without it, one `sheet:` line says
+the sheet waits. A menus screen clears it too, so `/info` does not show the gear of a
+hero that is no longer loaded.
+
+The network code adds no link library or build edit. On Linux, `sheet_post.h` loads
+the system TLS library with `dlopen` and checks the certificate and the host name; a
+system without it logs one line and sends nothing. On Windows it loads the system HTTP
+library. The address must be `https://` or `http://`; the public bot is HTTPS.
 
 ## The mission-name guard
 
@@ -116,7 +167,7 @@ cannot change it.
 
 `tools/sync.py` builds the drop from an NSD3Recomp source tree:
 
-* it puts our files over NSD3Recomp's copies;
+* it puts our seven files over NSD3Recomp's copies;
 * it makes the small edits an older tree still needs, and skips an edit the tree
   already has;
 * it checks that every game function our files name is still in that tree, so a
@@ -125,16 +176,28 @@ cannot change it.
 
 `.github/workflows/update.yml` runs every morning: it takes the newest NSD3Recomp
 release tag, syncs against it, runs the tests, compiles the Discord code for Linux
-and Windows, and publishes a new release when `src/recomp` changed. Nothing is
-published when nothing changed, and a broken edit stops at the compile check.
+and Windows (the Windows compiler is required there), checks both release zips, and
+publishes a new release when NSD3Recomp is new or `src/recomp` / `src/windows`
+changed. A new NSD3Recomp release starts at `<version>-1`; another release for the
+same NSD3Recomp adds one to the last number. Nothing is published when nothing
+changed, and a broken edit stops at the compile or package check. A change to the
+docs, settings or tools alone does not start a release; run the workflow by hand
+with force for that. If a run commits the new files but the release is missing or
+incomplete, the next run publishes those files again.
+
+Each release is titled `D3RPC build <version> for NSD3Recomp <tag>`. Its notes say
+which NSD3Recomp version it goes with, how to use the zip, and a short changes list.
+The full install steps stay in `README.txt` and `README.md`.
 
 Run the same steps yourself. First prepare clean NSD3Recomp and game decomp source
 folders in `upstream/` and `decomp/`:
 
 ```sh
 python3 tools/sync.py --tree upstream     # writes src/recomp/
-./tests/run.sh ./src/recomp               # the text and settings tests
+./tests/run.sh ./src/recomp               # the text, settings and sheet tests
+./tests/sheet_send_test.sh                # the sheet's HTTPS send, with no bot needed
 ./tools/compile-check.sh                  # compiles the Discord code (needs a compiler)
+./tests/package_test.sh                   # builds both zips and checks them
 ./tools/package.sh                        # dist/D3RPC-linux.zip, -windows.zip, -assets.zip
 ```
 
@@ -147,10 +210,25 @@ each one fits the system it names. The workflow then copies the new zips into
 
 ## Tests
 
-`tests/run.sh` runs 210 checks: line length and cut points (including multi-byte
+`tests/run.sh` runs 249 checks: line length and cut points (including multi-byte
 characters and text cut mid-character), the mission-name guard, the difficulty names
 and hovers for every number from -1 to 20, those names in ten languages, and the on/off
-rule.
+rule. The sheet test builds the exact JSON the bot's endpoint takes, a full set of
+thirteen items, escaped and broken names, numbers over the bot's limit, and the end of
+the buffer.
+
+`tests/sheet_send_test.sh` sends that sheet through the real host code to a local HTTPS
+server with a certificate for `localhost`: one request, with the key and the 13-item
+body; then the same client with only the address, and with only the key, sends nothing.
+It also checks the address parser, the status reader and the READY user id. The wire
+test (`tests/wire_test.sh`) also checks that the user id from the stand-in Discord's
+READY frame reaches the sheet code, that both button settings arrive as `buttons` in
+order, that button 2 alone arrives as one button, and that a button URL that is not
+https adds no button.
+
+`tests/package_test.sh` builds the Linux and Windows zips in a temporary folder and
+checks that each holds its own system's `discord.cpp` and every file of the drop, with
+correct manifests and `SHA256SUMS.txt`.
 
 `tools/find-data.sh` prints the data folder it found, so `tools/check.sh` and
 `tools/settings.sh` work with no path. `tools/settings.sh` changes the settings from a

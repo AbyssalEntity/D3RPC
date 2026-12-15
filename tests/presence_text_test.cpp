@@ -5,9 +5,8 @@
 // write "off", including "false" in any case and with spaces around it.
 //
 //   g++ -std=c++17 -Wall
-//       -I work/nsd3/squashfs-root/src/recomp/src/host
-//       -I work/nsd3/squashfs-root/src/recomp/src/compat
-//       work/tests/presence_text_test.cpp -o /tmp/presence_text_test && /tmp/presence_text_test
+//       -I src/recomp/src/host -I src/recomp/src/compat
+//       tests/presence_text_test.cpp -o /tmp/presence_text_test && /tmp/presence_text_test
 #include "d3_mod_settings.h"
 #include "presence_activity.h"
 

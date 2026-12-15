@@ -21,6 +21,8 @@ import sys
 PAYLOAD = [
     "src/host/discord.cpp",
     "src/host/presence_activity.h",
+    "src/host/sheet_json.h",
+    "src/host/sheet_post.h",
     "src/mods/presence.cpp",
 ]
 
@@ -42,6 +44,14 @@ SYMBOLS = [
     "ShouldUseAltLevels", "GetExperienceNext", "GetAltExperienceNext",
     "MAX_PLAYERS", "SNO_NONE", "D3ModDevToolsUpdate", "d3_mod_on", "d3_mod_str",
     "PLAYER_CLASS_NECROMANCER", "ATTRIBUTE_LEVEL", "ATTRIBUTE_ALT_LEVEL",
+    # The sheet (src/host/sheet_json.h, src/host/sheet_post.h, src/mods/presence.cpp).
+    "PlayerGetHeroName", "ACDIsDualWielding", "ACDInventoryGetItemInSlot",
+    "cgtPlayerInventorySlotsEquippedOnly", "InventoryLocation", "ACDID", "ItemGetDisplayName",
+    "GetDPSValue", "GetEHPValue", "GetHealingValue", "AttributesGetFloat",
+    "ATTRIBUTE_PRIMARY_DAMAGE_ATTRIBUTE", "ATTRIBUTE_STRENGTH_TOTAL",
+    "ATTRIBUTE_DEXTERITY_TOTAL", "ATTRIBUTE_INTELLIGENCE_TOTAL",
+    "PRIMARY_DAMAGE_ATTRIBUTE_STRENGTH", "PRIMARY_DAMAGE_ATTRIBUTE_DEXTERITY",
+    "PRIMARY_DAMAGE_ATTRIBUTE_INTELLIGENCE",
 ]
 
 DISCORD_BLOCK = """
@@ -159,15 +169,54 @@ def edit_header(t):
     return t, "skipped: no #pragma once"
 
 
-def edit_mod_settings(t):
-    if "d3_mod_text_on(s);" in t:
+def redact_log_values(t):
+    """Keep sheet_key out of the game log: a log gets shared in a support message."""
+    changed = False
+    patterns = [
+        (r'( *)fprintf\(stderr, "mods: %s %s\\n", kv\.first\.c_str\(\), kv\.second\.c_str\(\)\);',
+         lambda ind: (
+             ind + '// The key is not written to the log: a log gets shared in a support message.\n' +
+             ind + 'fprintf(stderr, "mods: %s %s\\n", kv.first.c_str(),\n' +
+             ind + '        kv.first == "sheet_key" ? "(hidden)" : kv.second.c_str());')),
+        (r'( *)fprintf\(stderr, "mods: %s set to \\"%s\\"\\n", name, value\);',
+         lambda ind: (
+             ind + 'fprintf(stderr, "mods: %s set to \\"%s\\"\\n", name,\n' +
+             ind + '        strcmp(name, "sheet_key") == 0 ? "(hidden)" : value);')),
+        (r'( *)fprintf\(stderr, "mods: %s %s \(from the command line, for this run only\)\\n", name, value\);',
+         lambda ind: (
+             ind + 'fprintf(stderr, "mods: %s %s (from the command line, for this run only)\\n", name,\n' +
+             ind + '        strcmp(name, "sheet_key") == 0 ? "(hidden)" : value);')),
+    ]
+    for pattern, make in patterns:
+        m = re.search(pattern, t)
+        if m:
+            t = t[: m.start()] + make(m.group(1)) + t[m.end():]
+            changed = True
+    if changed:
+        return t, "edited"
+    if 'kv.first == "sheet_key"' in t and t.count('(hidden)') >= 3:
         return t, "already"
-    if IS_ON_OLD in t:
-        return t.replace(IS_ON_OLD, IS_ON_NEW, 1), "edited"
-    m = re.search(r"int IsOn\(const char \* s\)\n\{[^}]*\}", t)
-    if m:
-        return t[: m.start()] + IS_ON_NEW + t[m.end():], "edited"
-    return t, "skipped: no IsOn()"
+    return t, "skipped: the settings log lines changed; sheet_key must stay out of the log"
+
+
+def edit_mod_settings(t):
+    status = "already"
+    if "d3_mod_text_on(s);" not in t:
+        if IS_ON_OLD in t:
+            t = t.replace(IS_ON_OLD, IS_ON_NEW, 1)
+            status = "edited"
+        else:
+            m = re.search(r"int IsOn\(const char \* s\)\n\{[^}]*\}", t)
+            if not m:
+                return t, "skipped: no IsOn()"
+            t = t[: m.start()] + IS_ON_NEW + t[m.end():]
+            status = "edited"
+    t, log_state = redact_log_values(t)
+    if log_state == "edited":
+        status = "edited"
+    elif log_state.startswith("skipped"):
+        return t, log_state
+    return t, status
 
 
 EDITS = {

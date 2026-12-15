@@ -1,8 +1,8 @@
 name: Follow NSD3Recomp
 
-# Every morning, take the newest NSD3Recomp release, rebuild the drop-in from its
-# source, test it, and publish a release if anything changed. Run it by hand from the
-# Actions tab too.
+# Every morning, take the newest NSD3Recomp release, sync the drop-in from its
+# source, test it for Linux and Windows, and publish a release when NSD3Recomp
+# is new or the drop changed. Run it by hand from the Actions tab too.
 
 on:
   workflow_dispatch:
@@ -17,15 +17,16 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: follow-nsd3recomp
+  cancel-in-progress: false
+
 jobs:
   sync:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.x'
 
       - name: newest NSD3Recomp release tag
         id: up
@@ -38,67 +39,153 @@ jobs:
           echo "Upstream: $tag"
 
       - name: get that source
-        run: git clone --depth 1 --branch "${{ steps.up.outputs.tag }}" NSD3Recomp upstream
+        run: git clone --depth 1 --branch "${{ steps.up.outputs.tag }}" NSD3Recomp "$RUNNER_TEMP/upstream"
 
       - name: build the drop-in from it
-        run: python3 tools/sync.py --tree upstream
+        run: python3 tools/sync.py --tree "$RUNNER_TEMP/upstream"
 
       - name: test the text and the settings rule
         run: ./tests/run.sh ./src/recomp
+
+      - name: test the sheet's send
+        run: ./tests/sheet_send_test.sh ./src/recomp
 
       - name: windows headers for the compile check
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq g++-mingw-w64-x86-64
 
-      - name: compile check
+      - name: compile check for Linux and Windows
+        env:
+          D3RPC_REQUIRE_WINDOWS: '1'
         run: ./tools/compile-check.sh
+
+      - name: package check for Linux and Windows
+        run: ./tests/package_test.sh
 
       - name: is there anything new
         id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           tag="${{ steps.up.outputs.tag }}"
           base=${tag#v}
           cur=$(tr -d '[:space:]' < VERSION)
-          curbase=${cur%-*}
-          curnum=${cur##*-}
-          if [ "${{ inputs.force }}" = "true" ]; then
-            echo "Started by hand with force: publish."
-            echo "changed=yes" >> "$GITHUB_OUTPUT"
-            echo "version=$base-$((curnum + 1))" >> "$GITHUB_OUTPUT"
-          elif git diff --quiet -- src/recomp src/windows && [ "$base" = "$curbase" ]; then
-            echo "Nothing changed for $tag."
-            echo "changed=no" >> "$GITHUB_OUTPUT"
-            echo "version=$cur" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=yes" >> "$GITHUB_OUTPUT"
-            echo "version=$base-$((curnum + 1))" >> "$GITHUB_OUTPUT"
+          case "$cur" in
+            *-*) curbase=${cur%-*}; curnum=${cur##*-} ;;
+            *)   curbase=$cur; curnum=0 ;;
+          esac
+          new=no
+          publish=no
+          upstream_changed=no
+          assets=no
+          if compgen -G "assets/diff_*.png" >/dev/null; then
+            assets=yes
           fi
+          version=$cur
+          if [ "$base" != "$curbase" ]; then
+            echo "NSD3Recomp is new: $curbase -> $base."
+            new=yes
+            publish=yes
+            upstream_changed=yes
+            version=$base-1
+          elif [ "${{ inputs.force }}" = "true" ]; then
+            echo "Started by hand with force: publish."
+            new=yes
+            publish=yes
+            version=$base-$((curnum + 1))
+          elif [ -n "$(git status --porcelain --untracked-files=all -- src/recomp src/windows)" ]; then
+            echo "The drop changed for $tag."
+            new=yes
+            publish=yes
+            version=$base-$((curnum + 1))
+          else
+            echo "No source change for $tag."
+            # A run that committed but failed to publish leaves the release missing,
+            # short of a file, or with its old title. Publish it again next run.
+            info=$(gh release view "v$cur" --json name,assets --jq '.name, (.assets[].name)' 2>/dev/null || true)
+            want_title="D3RPC build $cur for NSD3Recomp $tag"
+            missing=""
+            [ "$(printf '%s\n' "$info" | sed -n 1p)" = "$want_title" ] || missing=" title"
+            held=$(printf '%s\n' "$info" | sed 1d)
+            need=$(printf '%s\n' D3RPC-linux.zip D3RPC-windows.zip SHA256SUMS.txt)
+            if [ "$assets" = "yes" ]; then
+              need=$(printf '%s\nD3RPC-assets.zip' "$need")
+            fi
+            while IFS= read -r name; do
+              printf '%s\n' "$held" | grep -qxF "$name" || missing="$missing $name"
+            done <<< "$need"
+            if [ -n "$missing" ]; then
+              echo "Release v$cur is not complete:$missing. Publish it again."
+              publish=yes
+            else
+              echo "Release v$cur is complete. Nothing to publish."
+            fi
+          fi
+          {
+            echo "new=$new"
+            echo "publish=$publish"
+            echo "upstream_changed=$upstream_changed"
+            echo "assets=$assets"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
 
       - name: package
-        if: steps.ver.outputs.changed == 'yes'
+        if: steps.ver.outputs.publish == 'yes'
         run: |
-          echo "${{ steps.ver.outputs.version }}" > VERSION
+          if [ "${{ steps.ver.outputs.new }}" = "yes" ]; then
+            echo "${{ steps.ver.outputs.version }}" > VERSION
+          fi
           ./tools/package.sh
           mkdir -p release
           rm -f release/*.zip release/SHA256SUMS.txt
           cp dist/*.zip dist/SHA256SUMS.txt release/
 
       - name: commit the new files
-        id: commit
-        if: steps.ver.outputs.changed == 'yes'
+        if: steps.ver.outputs.new == 'yes'
         run: |
           git config user.name "AbyssalEntity"
           git config user.email "138816044+AbyssalEntity@users.noreply.github.com"
-          git add -A
+          git add -A -- VERSION release src/recomp src/windows
           git commit -m "Sync with NSD3Recomp ${{ steps.up.outputs.tag }}"
-          git push
+          git push || { git pull --rebase --autostash && git push; }
 
       - name: publish
-        if: steps.ver.outputs.changed == 'yes'
+        if: steps.ver.outputs.publish == 'yes'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v${{ steps.ver.outputs.version }}" dist/*.zip dist/SHA256SUMS.txt \
-            --title "D3RPC ${{ steps.ver.outputs.version }} (NSD3Recomp ${{ steps.up.outputs.tag }})" \
-            --notes "These files only work with NSD3Recomp ${{ steps.up.outputs.tag }}. Take D3RPC-linux.zip or D3RPC-windows.zip (each holds the Discord code for its own system), drag the src folder from the zip onto your NSD3Recomp folder, replace the files it asks about, then build as usual. The five files replace ones that NSD3Recomp already has; nothing else changes. The pictures are in the separate assets zip; you only need those for your own Discord application. See README.txt in the zip."
+          version="${{ steps.ver.outputs.version }}"
+          upstream="${{ steps.up.outputs.tag }}"
+          tag="v$version"
+          title="D3RPC build $version for NSD3Recomp $upstream"
+          notes="$RUNNER_TEMP/release-notes.md"
+          line="This release is the D3RPC drop-in for NSD3Recomp $upstream. Take D3RPC-linux.zip or D3RPC-windows.zip, unpack it, copy \`src\` onto your NSD3Recomp folder, and build again. README.txt in the zip has the steps."
+          if [ "${{ steps.ver.outputs.assets }}" = "yes" ]; then
+            line="$line D3RPC-assets.zip is only for your own Discord app."
+          fi
+          {
+            echo "Build $version for NSD3Recomp $upstream."
+            echo
+            printf '%s\n\n' "$line"
+            echo "Changes:"
+            if [ "${{ steps.ver.outputs.new }}" = "yes" ]; then
+              if [ "${{ steps.ver.outputs.upstream_changed }}" = "yes" ]; then
+                echo "- Updated the drop for NSD3Recomp $upstream."
+              fi
+              files=$(git show --pretty=format: --name-only HEAD -- src/recomp src/windows | sed '/^$/d; s/^/- /')
+              if [ -n "$files" ]; then
+                printf '%s\n' "$files"
+              elif [ "${{ steps.ver.outputs.upstream_changed }}" = "no" ]; then
+                echo "- No source changes; rebuilt the package."
+              fi
+            else
+              echo "- Published the missing files for this version."
+            fi
+          } > "$notes"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/*.zip dist/SHA256SUMS.txt --clobber
+            gh release edit "$tag" --title "$title" --notes-file "$notes"
+          else
+            gh release create "$tag" dist/*.zip dist/SHA256SUMS.txt --title "$title" --notes-file "$notes"
+          fi

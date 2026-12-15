@@ -2,7 +2,7 @@
 # D3RPC: find the game's data folder (the one that holds saves/ and logs/).
 #
 #   ./tools/find-data.sh                 search the likely places
-#   ./tools/find-data.sh /path/to/games      search these folders instead
+#   ./tools/find-data.sh /path/to/games  search these folders instead
 #   D3_DATA=/path ./tools/find-data.sh   this path wins, no search
 #
 # It prints the folder it picked. Exit 0: found. Exit 1: not found.

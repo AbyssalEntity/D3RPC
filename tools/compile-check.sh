@@ -1,52 +1,87 @@
 #!/usr/bin/env bash
 # D3RPC: a compile check of the part of the drop that does not need the game's own
 # headers. It catches a broken edit in the Discord code on Linux and, when a Windows
-# cross compiler is there, on Windows too.
+# cross compiler is there, on Windows too. It fails if no C++ compiler is present.
 #
 # The other two files (presence.cpp, mod_settings.cpp) include the game's headers, so
-# they only compile inside a full NSD3Recomp tree.
+# they only compile inside a full NSD3Recomp tree. sheet_post.h's network code is compiled
+# for real by tests/sheet_send_test.sh on Linux and by the Windows build.
 #
 #   ./tools/compile-check.sh [repo root, default: the one above this folder]
+#   D3RPC_REQUIRE_WINDOWS=1 ./tools/compile-check.sh   fail, do not skip, without a Windows compiler
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "${1:-$here/..}" && pwd)
 src="$root/src/recomp/src"
 bad=0
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
 
 if [ ! -f "$src/host/discord.cpp" ] || [ ! -f "$src/host/presence_activity.h" ]; then
     echo "compile-check: no drop in $src"
     exit 2
 fi
 
-say_ok()   { echo "ok    $1"; }
-say_fail() { echo "FAIL  $1"; shift; "$@" 2>&1 | sed -n '1,25p'; bad=1; }
+say_ok() { echo "ok    $1"; }
 
-# 1. The header on its own.
-for cxx in ${CXX:-g++} clang++; do
-    command -v "$cxx" >/dev/null 2>&1 || continue
-    printf '#include "presence_activity.h"\n' > /tmp/d3rpc_cc_tu.cpp
-    if "$cxx" -std=c++17 -Wall -fsyntax-only -I"$src/host" /tmp/d3rpc_cc_tu.cpp 2>/tmp/d3rpc_cc.log; then
-        say_ok "presence_activity.h ($cxx)"
-    else
-        echo "FAIL  presence_activity.h ($cxx)"; sed -n '1,25p' /tmp/d3rpc_cc.log; bad=1
+# 0. The settings log must not print sheet_key: a game log gets shared in a support message.
+leak=0
+for pattern in \
+    'fprintf(stderr, "mods: %s %s\n", kv.first.c_str(), kv.second.c_str());' \
+    'fprintf(stderr, "mods: %s set to \"%s\"\n", name, value);' \
+    'fprintf(stderr, "mods: %s %s (from the command line, for this run only)\n", name, value);'
+do
+    if grep -qF "$pattern" "$src/host/mod_settings.cpp"; then
+        leak=1
     fi
-    rm -f /tmp/d3rpc_cc_tu.cpp /tmp/d3rpc_cc.log
-    break
+done
+if [ "$leak" -eq 1 ]; then
+    echo "FAIL  mod_settings.cpp would print every setting, sheet_key included, to the log"
+    bad=1
+else
+    say_ok "mod_settings.cpp keeps sheet_key out of the log"
+fi
+
+# One header, on its own, with the given compiler.
+check_header() { # <header> <label> <compiler and flags...>
+    local header=$1 label=$2
+    shift 2
+    printf '#include "%s"\n' "$header" > "$work/tu.cpp"
+    if "$@" -std=c++17 -Wall -fsyntax-only -I"$src/host" "$work/tu.cpp" 2>"$work/cc.log"; then
+        say_ok "$header ($label)"
+    else
+        echo "FAIL  $header ($label)"
+        sed -n '1,25p' "$work/cc.log"
+        bad=1
+    fi
+}
+
+# 1 and 2. The Linux compiler, the headers and the Discord code for this system.
+cxx=""
+for candidate in ${CXX:-g++} clang++; do
+    if command -v "$candidate" >/dev/null 2>&1; then
+        cxx=$candidate
+        break
+    fi
 done
 
-# 2. The Discord code for this system (Linux).
-for cxx in ${CXX:-g++} clang++; do
-    command -v "$cxx" >/dev/null 2>&1 || continue
+if [ -z "$cxx" ]; then
+    echo "FAIL  no C++ compiler found on PATH (tried ${CXX:-g++} and clang++)"
+    bad=1
+else
+    for header in presence_activity.h sheet_json.h sheet_post.h; do
+        check_header "$header" "$cxx" "$cxx"
+    done
     if "$cxx" -std=c++17 -Wall -Wextra -fsyntax-only -I"$src/host" -I"$src/compat" \
-            "$src/host/discord.cpp" 2>/tmp/d3rpc_cc.log; then
+            "$src/host/discord.cpp" 2>"$work/cc.log"; then
         say_ok "discord.cpp, this system ($cxx)"
     else
-        echo "FAIL  discord.cpp, this system ($cxx)"; sed -n '1,25p' /tmp/d3rpc_cc.log; bad=1
+        echo "FAIL  discord.cpp, this system ($cxx)"
+        sed -n '1,25p' "$work/cc.log"
+        bad=1
     fi
-    rm -f /tmp/d3rpc_cc.log
-    break
-done
+fi
 
 # 3. The Discord code for Windows, when a cross compiler can find windows.h.
 # That is src/windows/host/discord.cpp, the file the Windows zip holds; the shared one is
@@ -67,15 +102,26 @@ elif command -v clang++ >/dev/null 2>&1 && \
 fi
 
 if [ -z "$win_cc" ]; then
-    echo "skip  $win_name: no cross compiler with windows.h here"
+    if [ "${D3RPC_REQUIRE_WINDOWS:-0}" = "1" ]; then
+        echo "FAIL  $win_name: no cross compiler with windows.h here"
+        bad=1
+    else
+        echo "skip  $win_name: no cross compiler with windows.h here"
+    fi
 else
     if $win_cc -std=c++17 -Wall -Wextra -fsyntax-only \
-            -I"$src/host" -I"$src/compat" "$win_src" 2>/tmp/d3rpc_cc.log; then
+            -I"$src/host" -I"$src/compat" "$win_src" 2>"$work/cc.log"; then
         say_ok "$win_name ($win_cc)"
     else
-        echo "FAIL  $win_name ($win_cc)"; sed -n '1,25p' /tmp/d3rpc_cc.log; bad=1
+        echo "FAIL  $win_name ($win_cc)"
+        sed -n '1,25p' "$work/cc.log"
+        bad=1
     fi
-    rm -f /tmp/d3rpc_cc.log
+    # The headers the Windows build uses. sheet_post.h holds the WinHTTP code, so a
+    # Windows compiler must see it too, not only the Linux one.
+    for header in presence_activity.h sheet_json.h sheet_post.h; do
+        check_header "$header" "Windows, $win_cc" $win_cc
+    done
 fi
 
 [ "$bad" -eq 0 ] && echo "compile-check: all good"

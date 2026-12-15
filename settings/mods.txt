@@ -6,3 +6,20 @@ discord = 1
 discord_app = 962491557716566056
 discord_image = game
 discord_act_images = 0
+
+# The sheet for the D3RPC board bot: with both lines set, the game posts the
+# loaded hero's name, four numbers and 13 item names to the bot, and /info shows
+# them. Leave both out (or empty) and nothing leaves the computer for it.
+# sheet_url is the bot's web address with /sheet at the end; sheet_key is the
+# same long word as BOARD_SHEET_KEY on the bot.
+#sheet_url = https://<bot-host>/sheet
+#sheet_key = <BOARD_SHEET_KEY>
+
+# Optional buttons on the Discord profile card, at most two. Each line is
+# "Label | https://url": the label is 1 to 32 characters, the URL starts with
+# https:// and is at most 512 characters. A wrong line adds no button, and the
+# game log says so once. Leave a line out or empty for none.
+# Button 2 is the useful one, for example the server invite. The board shows
+# with /board once the bot is in the server, so it needs no button. Button 1
+# takes a second link if you want one.
+#discord_button2 = Join the server | https://your-link.example

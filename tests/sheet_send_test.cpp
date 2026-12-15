@@ -1,0 +1,129 @@
+// The sheet's send without the game: src/host/sheet_post.h posts one sheet to a local HTTPS
+// server, and nothing at all when sheet_url or sheet_key is not set. The shell script
+// (tests/sheet_send_test.sh) starts the server and reads what arrived; --parse only checks the
+// address parser, the status reader and the READY user id.
+//
+//   ./tests/sheet_send_test.sh
+#include "sheet_post.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <chrono>
+#include <thread>
+
+// The settings that sheet_post.h asks for. The shell script sets the two it tests in the
+// environment, as mods.txt would.
+extern "C" const char * d3_mod_str(const char * name)
+{
+    if (strcmp(name, "discord_app") == 0 || strcmp(name, "discord_image") == 0)
+    {
+        return "";   // no presence thread, so the test talks to nothing but the stand-in server
+    }
+    if (strcmp(name, "sheet_url") == 0)
+    {
+        return getenv("TEST_SHEET_URL") ? getenv("TEST_SHEET_URL") : "";
+    }
+    if (strcmp(name, "sheet_key") == 0)
+    {
+        return getenv("TEST_SHEET_KEY") ? getenv("TEST_SHEET_KEY") : "";
+    }
+    return "";
+}
+
+static int s_bad;
+
+static void Check(bool bOk, const char * szWhat)
+{
+    if (!bOk)
+    {
+        printf("FAIL: %s\n", szWhat);
+        s_bad++;
+    }
+}
+
+static void ParseChecks()
+{
+    using d3_sheet_host::ParseUrl;
+    char szWhy[160];
+    d3_sheet_host::ParsedUrl t;
+    Check(ParseUrl("https://abc.fadehost.app/sheet", t, szWhy, sizeof szWhy) && t.bHttps &&
+              t.nPort == 443 && strcmp(t.szHost, "abc.fadehost.app") == 0 &&
+              strcmp(t.szPath, "/sheet") == 0,
+          "an https address");
+    Check(ParseUrl("http://127.0.0.1:8080/sheet", t, szWhy, sizeof szWhy) && !t.bHttps &&
+              t.nPort == 8080 && strcmp(t.szPath, "/sheet") == 0,
+          "an http address with a port");
+    Check(ParseUrl("https://abc.fadehost.app", t, szWhy, sizeof szWhy) && t.nPort == 443 &&
+              strcmp(t.szPath, "/") == 0,
+          "an address with no path");
+    Check(!ParseUrl("ftp://abc/sheet", t, szWhy, sizeof szWhy), "a wrong scheme");
+    Check(!ParseUrl("https://abc/sheet?x=1", t, szWhy, sizeof szWhy), "a query");
+    Check(!ParseUrl("https://abc:0/sheet", t, szWhy, sizeof szWhy), "port 0");
+    Check(!ParseUrl("https://abc:70000/sheet", t, szWhy, sizeof szWhy), "a port over 65535");
+    Check(!ParseUrl("https://user@abc/sheet", t, szWhy, sizeof szWhy), "a user name");
+    Check(d3_sheet_host::StatusOf("HTTP/1.1 200 OK\r\n", 17) == 200, "status 200");
+    Check(d3_sheet_host::StatusOf("HTTP/1.1 403 Forbidden\r\n", 24) == 403, "status 403");
+    Check(d3_sheet_host::StatusOf("HTTP/1.1 20", 11) == 0, "a status with two digits");
+    Check(d3_sheet_host::StatusOf("nonsense", 8) == 0, "no status at all");
+
+    d3_sheet_host::RememberUser("{\"cmd\":\"DISPATCH\",\"data\":{\"v\":1,\"user\":{\"id\":\"246810121416182022\","
+                                "\"username\":\"x\"}},\"evt\":\"READY\"}");
+    char szUser[24] = "";
+    Check(d3_discord_user_id(szUser, sizeof szUser) == 18 &&
+              strcmp(szUser, "246810121416182022") == 0,
+          "the user id from a READY frame");
+    d3_sheet_host::RememberUser("{\"data\":{\"user\":{\"id\":\"not-a-number\"}}}");
+    Check(d3_discord_user_id(szUser, sizeof szUser) == 18 &&
+              strcmp(szUser, "246810121416182022") == 0,
+          "a bad READY frame keeps the old user id");
+}
+
+int main(int argc, char ** argv)
+{
+    if (argc > 1 && strcmp(argv[1], "--parse") == 0)
+    {
+        ParseChecks();
+        if (s_bad)
+        {
+            return 1;
+        }
+        printf("sheet send test: the parser, the status reader and the READY user id are good\n");
+        return 0;
+    }
+
+    static const char * const kSlots[D3_SHEET_SLOTS] = {
+        "Head", "Torso", "Right Hand", "Left Hand", "Hands", "Waist", "Feet",
+        "Shoulders", "Legs", "Bracers", "Left Finger", "Right Finger", "Neck",
+    };
+    static const char * const kNames[D3_SHEET_SLOTS] = {
+        "Skull Grasp", "Immortal King's Stature", "Little Rogue", "The Slanderer", "Tasker and Theo",
+        "The Witching Hour", "Ice Climbers", "Pauldrons of the Wastes", "Depth Diggers", "Strongarm Bracers",
+        "Convention of Elements", "Unity", "Hellfire Amulet",
+    };
+    D3Sheet tSheet = {};
+    tSheet.szUser = "246810121416182022";
+    tSheet.szHero = "Sonya";
+    tSheet.uDamage = 123456;
+    tSheet.uToughness = 7890;
+    tSheet.uHealing = 4321;
+    tSheet.uMainStat = 999;
+    tSheet.nItems = D3_SHEET_SLOTS;
+    for (int i = 0; i < D3_SHEET_SLOTS; i++)
+    {
+        tSheet.tItems[i].szSlot = kSlots[i];
+        tSheet.tItems[i].szName = kNames[i];
+    }
+    char szJson[D3_SHEET_MAX];
+    if (D3SheetBuildJson(szJson, sizeof szJson, tSheet) == 0)
+    {
+        printf("FAIL: the test's own sheet did not build\n");
+        return 1;
+    }
+    d3_sheet(szJson);
+    const char * szWait = getenv("TEST_SHEET_WAIT");
+    const int nSeconds = szWait && *szWait ? atoi(szWait) : 2;
+    std::this_thread::sleep_for(std::chrono::seconds(nSeconds));
+    return 0;
+}

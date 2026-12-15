@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# Checks what tools/package.sh builds: both system zips, their files, manifests
+# and checksums. It builds in a temporary folder; dist/ and release/ are untouched.
+#
+#   ./tests/package_test.sh [root, default: this repo]
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "${1:-$here/..}" && pwd)
+if [ ! -f "$root/src/recomp/src/host/presence_activity.h" ] || [ ! -f "$root/src/windows/host/discord.cpp" ]; then
+    echo "package test: no drop in $root"
+    exit 2
+fi
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+if ! "$root/tools/package.sh" "$work/dist" > "$work/package.log" 2>&1; then
+    cat "$work/package.log"
+    echo "FAIL: tools/package.sh failed"
+    exit 1
+fi
+
+python3 - "$root" "$work/dist" <<'PY'
+import hashlib
+import os
+import sys
+import zipfile
+
+root, dist = sys.argv[1], sys.argv[2]
+problems = []
+PREFIX = "D3RPC/"
+
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def read(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+sums = {}
+with open(os.path.join(dist, "SHA256SUMS.txt"), encoding="utf-8") as f:
+    for line in f:
+        line = line.strip()
+        if line:
+            digest, name = line.split(None, 1)
+            sums[name.strip()] = digest
+for name, digest in sums.items():
+    path = os.path.join(dist, name)
+    if not os.path.isfile(path):
+        problems.append("SHA256SUMS.txt names a missing file: %s" % name)
+    elif sha256(read(path)) != digest:
+        problems.append("SHA256SUMS.txt is wrong for %s" % name)
+
+# Every file in the generated drop tree must be in both zips.
+recomp = os.path.join(root, "src", "recomp")
+drop_files = []
+for base, dirs, files in os.walk(recomp):
+    dirs.sort()
+    files.sort()
+    for fn in files:
+        rel = os.path.relpath(os.path.join(base, fn), recomp).replace(os.sep, "/")
+        if rel != "MANIFEST.txt":
+            drop_files.append(rel)
+drop_files.sort()
+if "src/host/discord.cpp" not in drop_files:
+    problems.append("src/recomp has no src/host/discord.cpp")
+
+want_version = read(os.path.join(root, "VERSION"))
+want_readme = read(os.path.join(root, "README.txt"))
+want_settings = read(os.path.join(root, "settings", "mods.txt"))
+zip_names = []
+for name, system, discord_source in (
+        ("D3RPC-linux.zip", "Linux", os.path.join(root, "src", "recomp", "src", "host", "discord.cpp")),
+        ("D3RPC-windows.zip", "Windows", os.path.join(root, "src", "windows", "host", "discord.cpp"))):
+    path = os.path.join(dist, name)
+    if not os.path.isfile(path):
+        problems.append("%s is missing" % name)
+        continue
+    if name not in sums:
+        problems.append("%s is not in SHA256SUMS.txt" % name)
+    with zipfile.ZipFile(path) as z:
+        bad = z.testzip()
+        if bad:
+            problems.append("%s has a bad entry: %s" % (name, bad))
+        names = sorted(n for n in z.namelist() if not n.endswith("/"))
+        zip_names.append(names)
+        held = {n: z.read(n) for n in names}
+    for need in ("MANIFEST.txt", "README.txt", "VERSION", "settings/mods.txt",
+                 "tools/check.sh", "tools/find-data.sh", "tools/settings.sh"):
+        if PREFIX + need not in held:
+            problems.append("%s lacks %s" % (name, need))
+    listed = set()
+    for rel in drop_files:
+        entry = PREFIX + "src/recomp/" + rel
+        listed.add(entry)
+        if entry not in held:
+            problems.append("%s lacks src/recomp/%s" % (name, rel))
+    for entry in held:
+        if entry.startswith(PREFIX + "src/recomp/") and entry not in listed:
+            problems.append("%s has an extra file under src/recomp: %s" % (name, entry[len(PREFIX):]))
+    if held.get(PREFIX + "VERSION") != want_version:
+        problems.append("%s has the wrong VERSION" % name)
+    if held.get(PREFIX + "README.txt") != want_readme:
+        problems.append("%s has the wrong README.txt" % name)
+    if held.get(PREFIX + "settings/mods.txt") != want_settings:
+        problems.append("%s has the wrong settings/mods.txt" % name)
+    want_discord = read(discord_source)
+    if held.get(PREFIX + "src/recomp/src/host/discord.cpp") != want_discord:
+        problems.append("%s does not hold the %s discord.cpp" % (name, system))
+    manifest = held.get(PREFIX + "MANIFEST.txt", b"").decode("utf-8", "replace")
+    if ("for %s:" % system) not in manifest:
+        problems.append("%s MANIFEST.txt does not name %s" % (name, system))
+    for line in manifest.splitlines():
+        parts = line.split()
+        if len(parts) == 3 and parts[0].startswith(("src/", "tools/")):
+            rel, size, short = parts
+            data = held.get(PREFIX + rel)
+            if data is None:
+                problems.append("%s MANIFEST.txt lists a missing file: %s" % (name, rel))
+            elif len(data) != int(size) or sha256(data)[:16] != short:
+                problems.append("%s MANIFEST.txt is wrong for %s" % (name, rel))
+if len(zip_names) == 2 and zip_names[0] != zip_names[1]:
+    problems.append("the Linux and Windows zips hold different file names")
+if "D3RPC-assets.zip" in sums and not os.path.isfile(os.path.join(dist, "D3RPC-assets.zip")):
+    problems.append("D3RPC-assets.zip is listed but missing")
+
+if problems:
+    print("FAIL: " + "; ".join(problems))
+    sys.exit(1)
+print("package test: ok, Linux and Windows zips, manifests and checksums")
+PY

@@ -19,16 +19,23 @@
 //
 // D3ModDevToolsUpdate (src/mods/dev.cpp), on the UI's thread once per input update, calls
 // D3ModPresenceUpdate. It looks at most every two seconds and hands the text to the host,
-// whose own thread sends it to Discord when it changes. Nothing is read from the save or sent
-// anywhere but to the Discord program on this computer.
+// whose own thread sends it to Discord when it changes. The sheet (src/host/sheet_json.h) is
+// built here too, at most every ten seconds; the host posts it to the bot's endpoint when
+// sheet_url and sheet_key are both set (src/host/sheet_post.h). With either empty, nothing
+// leaves the computer for it. Nothing is read from the save.
 #include "../host/presence_activity.h"
+#include "../host/sheet_json.h"
 #include "X/Client/CGame.h"
 #include "X/Client/CPlayer.h"
 #include "X/Common/ActorCommonData.h"
+#include "X/Common/ActorInventory.h"
 #include "X/Common/Attributes/FastAttribute.h"
 #include "X/Common/Definitions/GlobalDefinition.h"
+#include "X/Common/Definitions/HeroDefinition.h"
 #include "X/Common/Definitions/LevelAreaDefinition.h"
 #include "X/Common/Game.h"
+#include "X/Common/Items.h"
+#include "X/Common/ItemsSwig.h"
 #include "X/Common/Player.h"
 #include "X/Common/Quests/Quests.h"
 
@@ -54,6 +61,9 @@ namespace NephalemRift { BOOL IsTieredRiftActive(); int32 GetActiveTieredRiftLev
 
 // X/Common/Player.cpp: a hero that dies once and stays dead. It never changes for a hero.
 BOOL PlayerIsHardcore(const Player * ptPlayer);
+
+// X/Common/Player.cpp: the hero's name, as the character screen shows it.
+CRefString PlayerGetHeroName(const Player & tPlayer);
 
 // X/Common/Quests/Quests.cpp: the bounty in this area, the quest the campaign is on, and the name
 // the game shows for either.
@@ -127,6 +137,109 @@ int sRiftPercent()
     return nPercent < 0 ? 0 : nPercent > 100 ? 100 : nPercent;
 }
 
+// The sheet's slot labels, in cgtPlayerInventorySlotsEquippedOnly's order (X/Common/ActorInventory.cpp).
+const char * const kSheetSlots[D3_SHEET_SLOTS] = {
+    "Head", "Torso", "Right Hand", "Left Hand", "Hands", "Waist", "Feet",
+    "Shoulders", "Legs", "Bracers", "Left Finger", "Right Finger", "Neck",
+};
+
+// A number as the bot takes it: whole, not negative, and 0 for anything too big for it.
+uint64 sSheetNumber(float flValue)
+{
+    if (!(flValue > 0.0f) || flValue >= (float)D3_SHEET_NUMBER_MAX)
+    {
+        return 0;
+    }
+    return (uint64)(flValue + 0.5f);
+}
+
+// The sheet /info shows: the hero's name, the four character-screen numbers and the 13 equipped
+// items. Built at most every ten seconds and handed to the host (src/host/sheet_post.h), which
+// posts it to the bot when sheet_url and sheet_key are both set. No item tooltip, affix or
+// stat is read: only the names.
+void sUpdateSheet(ActorCommonData & tACD, const Player * ptPlayer)
+{
+    static double s_flNext;
+    const double flNow = sNow();
+    if (flNow < s_flNext)
+    {
+        return;
+    }
+    s_flNext = flNow + 10.0;
+    const char * szUrl = d3_mod_str("sheet_url");
+    const char * szKey = d3_mod_str("sheet_key");
+    if (!szUrl || !*szUrl || !szKey || !*szKey)
+    {
+        d3_sheet(NULL);   // no address or no key: nothing is built and nothing is sent
+        return;
+    }
+    char szUser[24] = "";
+    if (d3_discord_user_id(szUser, sizeof szUser) == 0)
+    {
+        static bool s_toldNoUser;
+        if (!s_toldNoUser)
+        {
+            fprintf(stderr, "sheet: no Discord user id yet (is the Discord program running?); the sheet waits\n");
+            s_toldNoUser = true;
+        }
+        d3_sheet(NULL);   // Discord has not said who the player is yet
+        return;
+    }
+    D3Sheet tSheet = {};
+    tSheet.szUser = szUser;
+    CRefString sHero;
+    if (ptPlayer)
+    {
+        sHero = PlayerGetHeroName(*ptPlayer);
+        tSheet.szHero = sHero.str();
+    }
+    const BOOL bDualWield = ACDIsDualWielding(tACD, TRUE);
+    tSheet.uDamage = sSheetNumber(tACD.GetDPSValue(bDualWield));
+    tSheet.uToughness = sSheetNumber(tACD.GetEHPValue());
+    tSheet.uHealing = sSheetNumber(tACD.GetHealingValue(bDualWield, NULL));
+    float flMain = 0.0f;
+    const int nPrimary = tACD.AttributesGetInt(FastAttribKey(ATTRIBUTE_PRIMARY_DAMAGE_ATTRIBUTE));
+    if (nPrimary == PRIMARY_DAMAGE_ATTRIBUTE_STRENGTH)
+    {
+        flMain = tACD.AttributesGetFloat(FastAttribKey(ATTRIBUTE_STRENGTH_TOTAL));
+    }
+    else if (nPrimary == PRIMARY_DAMAGE_ATTRIBUTE_DEXTERITY)
+    {
+        flMain = tACD.AttributesGetFloat(FastAttribKey(ATTRIBUTE_DEXTERITY_TOTAL));
+    }
+    else if (nPrimary == PRIMARY_DAMAGE_ATTRIBUTE_INTELLIGENCE)
+    {
+        flMain = tACD.AttributesGetFloat(FastAttribKey(ATTRIBUTE_INTELLIGENCE_TOTAL));
+    }
+    tSheet.uMainStat = sSheetNumber(flMain);
+    CRefString arItems[D3_SHEET_SLOTS];   // the names stay alive until the sheet is built
+    InventoryLocation tLoc = {};
+    tLoc.idACDContainer = tACD.id;
+    tLoc.pt.Set(0, 0);
+    int nItems = 0;
+    for (int i = 0; i < D3_SHEET_SLOTS; i++)
+    {
+        tLoc.eSlot = cgtPlayerInventorySlotsEquippedOnly[i];
+        ActorCommonData * ptItem = ACDTryToGet(ACDInventoryGetItemInSlot(tLoc));
+        if (!ptItem)
+        {
+            continue;   // an empty slot
+        }
+        arItems[nItems] = ItemGetDisplayName(*ptItem, FALSE, FALSE, FALSE, TRUE);
+        tSheet.tItems[nItems].szSlot = kSheetSlots[i];
+        tSheet.tItems[nItems].szName = arItems[nItems].str();
+        nItems++;
+    }
+    tSheet.nItems = nItems;
+    char szJson[D3_SHEET_MAX];
+    if (D3SheetBuildJson(szJson, sizeof szJson, tSheet) == 0)
+    {
+        d3_sheet(NULL);   // never half a sheet
+        return;
+    }
+    d3_sheet(szJson);
+}
+
 }  // namespace
 
 void D3ModPresenceUpdate()
@@ -142,6 +255,7 @@ void D3ModPresenceUpdate()
     if (!d3_mod_on("discord"))
     {
         d3_presence(NULL);
+        d3_sheet(NULL);   // the sheet belongs to the Discord feature
         return;
     }
     ActorCommonData * ptACD = CGameIsValid() ? ACDTryToGet(LocalPlayerACDGet()) : NULL;
@@ -156,6 +270,7 @@ void D3ModPresenceUpdate()
         }
         const bool bIdle = flNow - s_flMenusSince >= 300.0;
         const D3PresenceActivity tMenus = {bIdle ? "Idle in the menus" : "In the menus", "", 0, 0, NULL, NULL, NULL, NULL};
+        d3_sheet(NULL);   // no hero loaded: no gear to show
         d3_presence(&tMenus);
         return;
     }
@@ -246,6 +361,7 @@ void D3ModPresenceUpdate()
     {
         D3PresenceAddPart(szWho, sizeof szWho, "HC");
     }
+    sUpdateSheet(*ptACD, ptPlayer);
 
     // The large picture's hover: the mission here (the bounty), else the campaign's quest. In
     // adventure mode with no bounty in this area there is nothing, so the picture has no hover.

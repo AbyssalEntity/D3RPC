@@ -35,7 +35,9 @@ stage_drop()
 
     cp "$root/README.txt" "$root/VERSION" "$out/"
     cp "$root/settings/mods.txt" "$out/settings/"
-    cp -r "$root/src/recomp/src" "$out/src/recomp/"
+    # The whole generated drop tree: src/ holds the payload, and a sync with an older
+    # NSD3Recomp also writes CMakeLists.txt and cmake/DecompSources.cmake edits.
+    cp -r "$root/src/recomp/." "$out/src/recomp/"
     cp "$discord" "$out/src/recomp/src/host/discord.cpp"
     # The tools a player runs: they find the data folder and read or change the settings.
     cp "$root/tools/check.sh" "$root/tools/find-data.sh" "$root/tools/settings.sh" "$out/tools/"
@@ -52,9 +54,8 @@ stage_drop()
     } > "$out/MANIFEST.txt"
 }
 
-# The pictures, on their own. Only when the pictures are in the tree: they are
-# attached to the first release and do not change, so a clone without them still
-# makes the two drop-in zips.
+# The pictures, on their own. Only when the pictures are in the tree, so a clone
+# without them still makes the two drop-in zips.
 if compgen -G "$root/assets/diff_*.png" > /dev/null; then
     mkdir -p "$dist/work/D3RPC-assets"
     cp "$root"/assets/*.png "$root"/assets/*.jpg "$root/assets/README.txt" "$dist/work/D3RPC-assets/"

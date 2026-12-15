@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # D3RPC: what the game asks Discord to show, and the picture key each name needs.
 # Compare the key names with Rich Presence -> Art Assets on the Discord developer page.
-# Also prints the last discord lines of the game's log.
+# Also prints the last discord and sheet lines of the game's log.
 #
 #   ./check.sh /path/to/data [path to the NSD3Recomp folder]
 #
-# With the second path it also lists the five files and their short checksums, so you
+# With the second path it also lists the seven files and their short checksums, so you
 # can compare them with MANIFEST.txt in the zip, and it says whether the Discord
 # program is open.
 set -euo pipefail
@@ -31,17 +31,26 @@ if [ ! -f "$mods" ]; then
     exit 1
 fi
 
-get() { awk -F'[[:space:]]*=[[:space:]]*' -v k="$1" '$1==k{print $2}' "$mods"; }
+get() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$mods" | tail -1; }
 
 app=$(get discord_app)
 image=$(get discord_image)
 acts=$(get discord_act_images)
 on=$(get discord)
+sheet_url=$(get sheet_url)
+sheet_key=$(get sheet_key)
 
 echo "discord            ${on:-(not set: the presence is off)}"
 echo "discord_app        ${app:-(not set: nothing is sent)}"
 echo "discord_image      ${image:-(not set: no large picture)}"
 echo "discord_act_images ${acts:-0}   (1: act1..act5 take over the large picture)"
+if [ -n "$sheet_key" ]; then
+    echo "sheet_url          ${sheet_url:-(not set: the sheet is off)}"
+    echo "sheet_key          (set, ${#sheet_key} bytes)"
+else
+    echo "sheet_url          ${sheet_url:-(not set: the sheet is off)}"
+    echo "sheet_key          (not set: the sheet is off)"
+fi
 echo
 echo "Keys the game asks for, and the file to upload under each:"
 if [ -n "$image" ]; then
@@ -56,18 +65,21 @@ done
 printf '  %-16s %s\n' "act1 .. act5" "$assets/act1.jpg .. act5.jpg   (only with discord_act_images = 1)"
 echo
 if [ -f "$log" ]; then
-    echo "Last discord lines in $log:"
-    grep -i 'discord' "$log" | tail -6 || echo "  (none yet)"
+    echo "Last discord and sheet lines in $log:"
+    # An old log may hold the key itself; never print it back.
+    grep -i -e 'discord' -e 'sheet' "$log" \
+        | sed -E 's/(mods:[[:space:]]+sheet_key[[:space:]]+).*/\1(hidden)/I' \
+        | tail -6 || echo "  (none yet)"
 else
     echo "No $log yet. Start the game."
 fi
 
 if [ -n "$recomp" ]; then
     echo
-    echo "The five files in $recomp:"
+    echo "The seven files in $recomp:"
     missing=0
-    for f in src/host/discord.cpp src/host/presence_activity.h \
-             src/host/mod_settings.cpp src/mods/presence.cpp \
+    for f in src/host/discord.cpp src/host/presence_activity.h src/host/sheet_json.h \
+             src/host/sheet_post.h src/host/mod_settings.cpp src/mods/presence.cpp \
              src/compat/d3_mod_settings.h; do
         p="$recomp/src/recomp/$f"
         if [ -f "$p" ]; then
@@ -108,6 +120,13 @@ case "${on:-}" in
     '') state="not set in $mods" ;;
     *) state="off ($on)" ;;
 esac
+
+echo
+if [ -n "$sheet_url" ] && [ -n "$sheet_key" ]; then
+    echo "Sheet: on ($sheet_url). The log must say \"sheet: posted the sheet (HTTP 200)\"."
+else
+    echo "Sheet: off (needs sheet_url and sheet_key in mods.txt)."
+fi
 
 echo
 echo "RESULT: discord $state."

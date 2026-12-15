@@ -51,7 +51,7 @@ def answer(conn, stall):
         if op == 0:
             conn.sendall(frame(1, json.dumps({
                 "cmd": "DISPATCH", "evt": "READY", "nonce": None,
-                "data": {"v": 1, "config": {}, "user": {"id": "0", "username": "fake"}},
+                "data": {"v": 1, "config": {}, "user": {"id": "246810121416182022", "username": "fake"}},
             })))
             print("handshake", flush=True)
         elif op == 1:

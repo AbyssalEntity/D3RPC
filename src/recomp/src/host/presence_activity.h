@@ -1,5 +1,5 @@
 // What the game hands to the Discord host (src/host/discord.cpp), and the text helpers both use.
-// Kept free of game types, so that work/tests/presence_text_test.cpp can test it on its own.
+// Kept free of game types, so that tests/presence_text_test.cpp can test it on its own.
 #ifndef D3_PRESENCE_ACTIVITY_H
 #define D3_PRESENCE_ACTIVITY_H
 
@@ -95,6 +95,17 @@ static inline bool D3PresenceNameUsable(const char * szName)
         if ((*p & 0xFE) == 0xC0)
         {
             return false;   // 0xC0 and 0xC1 only start overlong pairs, which are not valid UTF-8
+        }
+        if (nLen > 1)
+        {
+            // A decoder rejects these too: an overlong form, a surrogate half, or a point past
+            // U+10FFFF. A text with one is not sent, so the JSON and the profile stay valid.
+            const unsigned char c1 = p[1];
+            if ((*p == 0xE0 && c1 < 0xA0) || (*p == 0xED && c1 >= 0xA0) ||
+                (*p == 0xF0 && c1 < 0x90) || (*p == 0xF4 && c1 > 0x8F) || *p > 0xF4)
+            {
+                return false;
+            }
         }
         for (size_t i = 1; i < nLen; i++)
         {

@@ -3,7 +3,8 @@
 // running on this computer: this talks to it over its local IPC socket (a named pipe on
 // Windows, \\.\pipe\discord-ipc-N; a Unix socket elsewhere, discord-ipc-N in
 // XDG_RUNTIME_DIR, TMPDIR or /tmp, or Flatpak's and Snap's folders in them). Nothing goes over
-// the network from here, and nothing happens when Discord isn't running.
+// the network from here except the sheet, and only when the player sets both sheet_url and
+// sheet_key for their bot (src/host/sheet_post.h). Nothing happens when Discord isn't running.
 //
 // Discord shows a presence under an application made in its developer portal: its id is the
 // setting discord_app (the build's -DD3_MOD_DISCORD_APP=<id>). Without one, nothing is sent.
@@ -20,6 +21,7 @@
 // the newest presence when it changes, and tries again every 15 seconds while Discord is closed.
 #include "presence_activity.h"
 #include "../compat/d3_mod_settings.h"
+#include "sheet_post.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -67,6 +69,59 @@ std::condition_variable & g_wake = *new std::condition_variable;
 std::string g_wanted;      // the newest presence, as SET_ACTIVITY's activity (or "null")
 bool g_started;
 std::atomic<long long> g_since{0};  // when the game started, Unix seconds: Discord shows the time played
+
+std::string Escape(const char * s);
+
+std::string ButtonJson(const char * sSetting, const char * sName, bool * bTold)
+{
+    const std::string text = sSetting ? sSetting : "";
+    if (text.empty())
+    {
+        return "";
+    }
+    auto trim = [](std::string s) {
+        const char * ws = " \t\r\n";
+        const size_t a = s.find_first_not_of(ws);
+        if (a == std::string::npos)
+        {
+            return std::string();
+        }
+        const size_t b = s.find_last_not_of(ws);
+        return s.substr(a, b - a + 1);
+    };
+    const size_t bar = text.find('|');
+    const std::string label = bar == std::string::npos ? std::string() : trim(text.substr(0, bar));
+    const std::string url = bar == std::string::npos ? std::string() : trim(text.substr(bar + 1));
+    bool ok = !label.empty() && label.size() <= 32 && url.size() > 8 && url.size() <= 512 &&
+              url.compare(0, 8, "https://") == 0;
+    for (size_t i = 0; ok && i < label.size(); i++)
+    {
+        const unsigned char c = static_cast<unsigned char>(label[i]);
+        if (c < 0x20 || c == 0x7f)
+        {
+            ok = false;
+        }
+    }
+    for (size_t i = 0; ok && i < url.size(); i++)
+    {
+        const unsigned char c = static_cast<unsigned char>(url[i]);
+        if (c <= 0x20 || c == 0x7f || c == '"' || c == '\\')
+        {
+            ok = false;
+        }
+    }
+    if (!ok)
+    {
+        if (!*bTold)
+        {
+            *bTold = true;
+            fprintf(stderr, "discord: %s must be \"Label | https://url\" (label 1..32 bytes, "
+                    "https URL at most 512 bytes); no button from it\n", sName);
+        }
+        return "";
+    }
+    return "{\"label\":\"" + Escape(label.c_str()) + "\",\"url\":\"" + Escape(url.c_str()) + "\"}";
+}
 
 std::string Escape(const char * s)
 {
@@ -416,6 +471,7 @@ void Run(std::string app)
                 g_wake.wait_for(lock, std::chrono::seconds(15));
                 continue;
             }
+            d3_sheet_host::RememberUser(reply.c_str());   // the READY frame holds the user id
             fputs("discord: connected\n", stderr);
             told = false;
             sent.clear();
@@ -547,7 +603,28 @@ extern "C" void d3_presence(const D3PresenceActivity * ptActivity)
         {
             activity += ",\"assets\":{" + assets + "}";
         }
-        activity += ",\"timestamps\":{\"start\":" + std::to_string(g_since.load()) + "}}";
+        activity += ",\"timestamps\":{\"start\":" + std::to_string(g_since.load()) + "}";
+        static bool s_toldButton1, s_toldButton2;
+        const std::string button1 = ButtonJson(d3_mod_str("discord_button1"), "discord_button1", &s_toldButton1);
+        const std::string button2 = ButtonJson(d3_mod_str("discord_button2"), "discord_button2", &s_toldButton2);
+        if (!button1.empty() || !button2.empty())
+        {
+            activity += ",\"buttons\":[";
+            if (!button1.empty())
+            {
+                activity += button1;
+            }
+            if (!button2.empty())
+            {
+                if (!button1.empty())
+                {
+                    activity += ',';
+                }
+                activity += button2;
+            }
+            activity += ']';
+        }
+        activity += '}';
     }
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_started)

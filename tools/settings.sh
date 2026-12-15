@@ -25,7 +25,7 @@ fi
 mods="$data/saves/mods.txt"
 [ -f "$mods" ] || { echo "No $mods. Start the game with D3RPC once; it makes the file."; exit 1; }
 
-get() { awk -F'[[:space:]]*=[[:space:]]*' -v k="$1" '$1==k{print $2}' "$mods" | tail -1; }
+get() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$mods" | tail -1; }
 
 set_value() {
     local name=$1 value=$2
