@@ -7,7 +7,10 @@ plays as before.
 
 WHAT IS IN THIS ZIP
   README.txt        this quick start
+  LICENSE           GNU GPL version 3 license text
+  NOTICE.txt        copyright and picture terms
   MANIFEST.txt      each file's size and checksum
+  VERSION           the D3RPC build version
   settings/mods.txt settings lines to add to the game
   src/              files to copy onto your NSD3Recomp folder
   tools/            helper scripts for Linux (check, doctor, settings, find-data)
@@ -32,6 +35,8 @@ FULL STEPS, SETTINGS AND HELP
   The tools in tools/ are Linux shell scripts. Windows helper tools are
   planned for a later release; on Windows, edit saves/mods.txt by hand.
 
-LICENCE
-  The game code here is NSD3Recomp's, GPL-3.0-or-later. The pictures come from
-  the owner's own copy of the game for their own profile. Do not sell them.
+LICENSE
+  The game code here is NSD3Recomp's, GPL-3.0-or-later; see LICENSE for the
+  full license text. The pictures are not covered by the GPL and come from
+  the owner's own copy of the game for their own profile. Do not sell them;
+  see NOTICE.txt for the picture terms.

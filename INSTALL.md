@@ -38,15 +38,17 @@ Download the files from the
 | `D3RPC-assets.zip` | pictures only; needed only for your own Discord application |
 | `SHA256SUMS.txt` | checksums for the other files |
 
-Check the checksums if you want to be sure the download is complete. On Linux, put
-the four files in one folder and run `sha256sum -c SHA256SUMS.txt`. On Windows, you
-can compare the output of `certutil -hashfile D3RPC-windows.zip SHA256` with the
-matching line in `SHA256SUMS.txt`.
+Each zip also holds `LICENSE` and `NOTICE.txt` (and `VERSION` in the drop-in
+zips). Check the checksums if you want to be sure the download is complete. On
+Linux, put the four files in one folder and run `sha256sum -c SHA256SUMS.txt`. On
+Windows, you can compare the output of `certutil -hashfile D3RPC-windows.zip SHA256`
+with the matching line in `SHA256SUMS.txt`.
 
 ## Install
 
 1. **Unpack the zip for your system.** You get one folder named `D3RPC`, with
-   `README.txt`, `MANIFEST.txt`, `settings`, `src` and `tools`.
+   `README.txt`, `LICENSE`, `NOTICE.txt`, `MANIFEST.txt`, `VERSION`, `settings`,
+   `src` and `tools`.
 2. **Copy the `src` folder onto your NSD3Recomp folder.** If the zip also holds a
    `CMakeLists.txt` or a `cmake` folder, copy those too. On Windows, choose
    "Replace the files in the destination". On Linux, merge and replace.
@@ -71,7 +73,7 @@ file as they are.
 
 | Line | Meaning |
 | --- | --- |
-| `discord = 1` | Presence on. `0`, `off` or `false` turns it off. |
+| `discord = 1` | Presence on. Empty, `0`, `-`, `off` or `false` turns it off (any letter case). |
 | `discord_app = 962491557716566056` | The Discord application the presence shows under. |
 | `discord_image = game` | The large picture's key. |
 | `discord_act_images = 0` | `1` shows the act's art (`act1`..`act5`) or `rift` instead. |
@@ -83,8 +85,8 @@ file as they are.
 | `discord_button1 = ... \| https://...` | Optional second card button. |
 
 The game reads `mods.txt` again within about a second, so a new value needs no
-restart. Spaces around a value are ignored. A value of `1` means on; `0`, `off`,
-`false`, `-` and an empty value mean off, in any letter case.
+restart. Spaces around a value are ignored. For on/off settings, empty, `0`, `-`,
+`off` and `false` mean off in any letter case; any other value means on.
 
 ### Difficulty name in your language
 
@@ -198,11 +200,14 @@ Then put your application's id in `discord_app` in `saves/mods.txt`. The icon be
 your name in a voice channel is that application's icon; the game cannot change it.
 See also [`assets/README.txt`](assets/README.txt).
 
-## Licence and more help
+## License and more help
 
-D3RPC changes NSD3Recomp's source, so it is **GPL-3.0-or-later**, the same licence.
-The pictures are cut from screens of the owner's own copy of the game for their own
-Discord profile. Do not sell them.
+D3RPC changes NSD3Recomp's source, so it is **GPL-3.0-or-later**, the same
+license. See [LICENSE](LICENSE) for the full text.
+
+The pictures are cut from screens of the owner's own copy of the game for their
+own Discord profile. They are not covered by the GPL; do not sell them. See
+[NOTICE.txt](NOTICE.txt) for the picture terms. Both files are in each zip.
 
 - [Project overview](README.md)
 - [Technical details](docs/technical.md)

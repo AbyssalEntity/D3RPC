@@ -62,8 +62,12 @@ releases, read [docs/technical.md](docs/technical.md).
 If something does not work, run `tools/doctor.sh` (a Linux shell script; skip it if you cannot run it on Windows) and read the
 [troubleshooting table](INSTALL.md#if-it-does-not-work).
 
-## Licence
+## License
 
-D3RPC changes NSD3Recomp's source, so it is **GPL-3.0-or-later**, the same licence.
-The pictures are cut from screens of the author's own copy of the game for their own
-Discord profile. Do not sell them.
+D3RPC changes NSD3Recomp's source, so it is **GPL-3.0-or-later**, the same
+license. See [LICENSE](LICENSE) for the full text.
+
+The pictures are cut from screens of the author's own copy of the game for their
+own Discord profile. They are not covered by the GPL; do not sell them. See
+[NOTICE.txt](NOTICE.txt) for the picture terms. Each release zip includes both
+files.
