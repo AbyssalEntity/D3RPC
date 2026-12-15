@@ -12,22 +12,17 @@ WHAT IS IN THIS ZIP
   src/              files to copy onto your NSD3Recomp folder
   tools/            helper scripts for Linux
 
-QUICK INSTALL
-  1. Take the zip for your system: D3RPC-linux.zip or D3RPC-windows.zip from
-     https://github.com/AbyssalEntity/D3RPC/releases
-  2. Unpack it and copy the src folder (and any CMakeLists.txt or cmake folder
-     in the zip) onto your NSD3Recomp folder. Replace the files it asks about.
-  3. Build NSD3Recomp again. If your setup is finished, this is only the build.
-  4. Add the lines from settings/mods.txt to <data folder>/saves/mods.txt.
-     Keep the lines already in that file. The sheet lines are optional.
-  5. Start the game, load a hero, enter a world and pick a difficulty. Wait
-     about 15 seconds, then open your own profile in Discord.
-
-  The Discord application 962491557716566056 already holds every picture.
-  You do not need to touch the Discord developer page.
+INSTALL IN SHORT
+  Take D3RPC-linux.zip or D3RPC-windows.zip from
+  https://github.com/AbyssalEntity/D3RPC/releases. Unpack it, copy src (and
+  any CMakeLists.txt or cmake folder) onto your NSD3Recomp folder, build
+  again, and add the lines from settings/mods.txt to
+  <data folder>/saves/mods.txt. Keep the lines already in that file. Start
+  the game, load a hero and enter a world. The Discord application
+  962491557716566056 already holds every picture.
 
 FULL STEPS, SETTINGS AND HELP
-  Full install steps, every setting, the optional bot sheet, buttons,
+  Installation, every setting, the optional bot sheet, buttons,
   troubleshooting and picture keys are in INSTALL.md:
   https://github.com/AbyssalEntity/D3RPC/blob/main/INSTALL.md
 

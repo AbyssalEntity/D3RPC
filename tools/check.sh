@@ -24,7 +24,14 @@ fi
 
 mods="$data/saves/mods.txt"
 log="$data/logs/d3.log"
-assets=$(cd "$(dirname "$0")/../assets" 2>/dev/null && pwd) || assets="assets"
+assets=$(cd "$(dirname "$0")/../assets" 2>/dev/null && pwd) || assets=""
+asset_file() {
+    if [ -n "$assets" ]; then
+        printf '%s/%s.webp' "$assets" "$1"
+    else
+        printf '%s.webp in D3RPC-assets.zip' "$1"
+    fi
+}
 
 if [ ! -f "$mods" ]; then
     echo "No $mods yet. Start the game once: it makes the file."
@@ -54,15 +61,20 @@ fi
 echo
 echo "Keys the game asks for, and the file to upload under each:"
 if [ -n "$image" ]; then
-    printf '  %-16s %s\n' "$image" "$assets/$image.webp"
+    printf '  %-16s %s\n' "$image" "$(asset_file "$image")"
 fi
 for d in normal hard expert master; do
-    printf '  %-16s %s\n' "diff_$d" "$assets/diff_$d.webp"
+    printf '  %-16s %s\n' "diff_$d" "$(asset_file "diff_$d")"
 done
 for i in $(seq 1 16); do
-    printf '  %-16s %s\n' "diff_torment$i" "$assets/diff_torment$i.webp"
+    printf '  %-16s %s\n' "diff_torment$i" "$(asset_file "diff_torment$i")"
 done
-printf '  %-16s %s\n' "act1 .. act5" "$assets/act1.webp .. act5.webp   (only with discord_act_images = 1)"
+if [ -n "$assets" ]; then
+    acts_hint="$assets/act1.webp .. act5.webp"
+else
+    acts_hint="act1.webp .. act5.webp in D3RPC-assets.zip"
+fi
+printf '  %-16s %s   (only with discord_act_images = 1)\n' "act1 .. act5" "$acts_hint"
 echo
 if [ -f "$log" ]; then
     echo "Last discord and sheet lines in $log:"
