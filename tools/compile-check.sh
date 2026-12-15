@@ -43,6 +43,14 @@ else
     say_ok "mod_settings.cpp keeps sheet_key out of the log"
 fi
 
+# 0b. presence.cpp must call the sheet-settings check that logs the one-time sheet-off line.
+if grep -qF "d3_sheet_enabled()" "$src/mods/presence.cpp"; then
+    say_ok "presence.cpp checks the sheet settings (sheet-off log path)"
+else
+    echo "FAIL  presence.cpp does not call d3_sheet_enabled() for the sheet-off log"
+    bad=1
+fi
+
 # One header, on its own, with the given compiler.
 check_header() { # <header> <label> <compiler and flags...>
     local header=$1 label=$2

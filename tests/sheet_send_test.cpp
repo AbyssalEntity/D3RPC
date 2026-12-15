@@ -93,6 +93,11 @@ int main(int argc, char ** argv)
         return 0;
     }
 
+    // The game calls this before it builds a sheet. Calling it twice checks that the
+    // "sheet is off" line is written once, not on every check.
+    d3_sheet_enabled();
+    d3_sheet_enabled();
+
     static const char * const kSlots[D3_SHEET_SLOTS] = {
         "Head", "Torso", "Right Hand", "Left Hand", "Hands", "Waist", "Feet",
         "Shoulders", "Legs", "Bracers", "Left Finger", "Right Finger", "Neck",

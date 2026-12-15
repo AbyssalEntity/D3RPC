@@ -95,11 +95,12 @@ later, because a free FadeHost address sleeps when idle and its first request ca
 slow. The first success, and the first failure, each write one `sheet:` line to the game
 log; a repeated failure stays quiet until it works again.
 
-With no `sheet_url`, no `sheet_key` or no Discord user id, `d3_sheet(NULL)` clears the
-sheet and nothing is built or sent. The user id comes from the Discord program, so the
-sheet also needs `discord = 1` and Discord running; without it, one `sheet:` line says
-the sheet waits. A menus screen clears it too, so `/player` does not show the gear of a
-hero that is no longer loaded.
+With no `sheet_url` or no `sheet_key`, the sheet is off: one `sheet:` line says
+`sheet: sheet is off (needs sheet_url and sheet_key in mods.txt)`, `d3_sheet(NULL)`
+clears the sheet, and nothing is built or sent. With no Discord user id, one `sheet:`
+line says the sheet waits. The user id comes from the Discord program, so the sheet
+also needs `discord = 1` and Discord running. A menus screen clears it too, so
+`/player` does not show the gear of a hero that is no longer loaded.
 
 The network code adds no link library or build edit. On Linux, `sheet_post.h` loads
 the system TLS library with `dlopen` and checks the certificate and the host name; a
@@ -139,6 +140,8 @@ so a Discord program that stops answering cannot hold it:
 * a send and a read each wait 5 seconds (Windows: `PeekNamedPipe` with the same limit);
 * a failed or late update is dropped, never queued, and the loop connects again after
   15 seconds;
+* an idle connection is checked every 15 seconds: EOF, an error, or a CLOSE frame
+  closes it and connects again without waiting for a new presence; a PING gets a PONG;
 * at most one `SET_ACTIVITY` goes every 15 seconds, well inside Discord's limit.
 
 `tests/fake-discord.py` is a stand-in Discord. `--stall` accepts the connection and
@@ -150,6 +153,9 @@ display and looks in `TMPDIR` next.
 
 `tests/wire_test.sh` sends one presence through the real host to that stand-in and reads
 the JSON back, so a picture key or a language's words can be checked without the game.
+It also checks the reconnect path: the stand-in closes the connection after one reply,
+or sends a CLOSE frame and keeps it open, and the host must reconnect and send the same
+presence again without a new one.
 
 ## Pictures for your own Discord application
 

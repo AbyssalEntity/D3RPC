@@ -3,7 +3,8 @@
 // picture keys, the difficulty's name in a language, and the optional buttons.
 //
 // The presence text is made the way src/mods/presence.cpp makes it. The settings are the
-// test's own: d3_mod_str is stubbed here (the real one needs the game's tree).
+// test's own: d3_mod_str is stubbed here (the real one needs the game's tree). WIRE_HOLD sets
+// how many seconds the test stays alive (default 3) so the reconnect test can watch it.
 //
 //   ./tests/wire_test.sh     builds this, runs tests/fake-discord.py, prints what arrived
 #include "presence_activity.h"
@@ -55,8 +56,11 @@ int main(int argc, char ** argv)
     D3PresenceActivity t = {"The Forsaken Nave", "Necro \xc2\xb7 LVL 16", 36, 100, "", "The Fallen Star",
                             D3PresenceDifficultyKey(nDifficulty), szDifficulty};
     d3_presence(&t);
-    // The host's thread connects and sends in the background: give it a moment.
-    std::this_thread::sleep_for(std::chrono::seconds(3));
+    // The host's thread connects and sends in the background: give it a moment (longer when
+    // WIRE_HOLD lets the reconnect test watch a closed connection).
+    const char * szHold = getenv("WIRE_HOLD");
+    const int nHold = szHold && *szHold ? atoi(szHold) : 3;
+    std::this_thread::sleep_for(std::chrono::seconds(nHold > 0 ? nHold : 1));
     char szUser[24] = "";
     d3_discord_user_id(szUser, sizeof szUser);
     printf("user: %s\n", szUser);

@@ -18,7 +18,8 @@
 // The protocol: frames of a little-endian opcode and length, then JSON. Opcode 0 is the
 // handshake ({"v":1,"client_id":...}), answered by a READY frame; opcode 1 a command,
 // SET_ACTIVITY here, each answered by a frame of its own. A thread of its own connects, sends
-// the newest presence when it changes, and tries again every 15 seconds while Discord is closed.
+// the newest presence when it changes, notices a closed connection every 15 seconds, and tries
+// again every 15 seconds while Discord is closed.
 #include "presence_activity.h"
 #include "../compat/d3_mod_settings.h"
 #include "sheet_post.h"
@@ -40,6 +41,18 @@
 #define D3_NO_DISCORD 1
 #endif
 
+// How often an unchanged presence checks that its Discord connection is still open. A test
+// build can set a smaller value.
+#ifndef D3_DISCORD_IDLE_SECONDS
+#define D3_DISCORD_IDLE_SECONDS 15
+#endif
+
+// The shortest gap between two SET_ACTIVITY frames: Discord allows about five in twenty
+// seconds. A test build can set a smaller value.
+#ifndef D3_DISCORD_SEND_SECONDS
+#define D3_DISCORD_SEND_SECONDS 15
+#endif
+
 #ifndef D3_NO_DISCORD
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -47,6 +60,7 @@
 #else
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -206,6 +220,18 @@ void Close(Connection c)
 {
     CloseHandle(c);
 }
+
+// True when the pipe is still open; bReadable says whether a frame is waiting.
+bool IdleWait(Connection c, bool & bReadable)
+{
+    DWORD available = 0;
+    if (!PeekNamedPipe(c, NULL, 0, NULL, &available, NULL))
+    {
+        return false;
+    }
+    bReadable = available > 0;
+    return true;
+}
 #else
 using Connection = int;
 const Connection kNone = -1;
@@ -330,6 +356,38 @@ void Close(Connection c)
 {
     close(c);
 }
+
+// True when the socket is still open; bReadable says whether a frame is waiting.
+bool IdleWait(Connection c, bool & bReadable)
+{
+    struct pollfd pfd;
+    pfd.fd = c;
+    pfd.events = POLLIN;
+    pfd.revents = 0;
+    for (;;)
+    {
+        const int result = poll(&pfd, 1, 0);
+        if (result < 0)
+        {
+            if (errno == EINTR)
+            {
+                continue;
+            }
+            return false;
+        }
+        if (result == 0)
+        {
+            bReadable = false;
+            return true;
+        }
+        if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL))
+        {
+            return false;
+        }
+        bReadable = (pfd.revents & POLLIN) != 0;
+        return true;
+    }
+}
 #endif
 
 bool Send(Connection c, uint32_t op, const std::string & json)
@@ -362,20 +420,58 @@ bool Receive(Connection c, uint32_t & op, std::string & json)
     return n == 0 || ReadAll(c, &json[0], n);
 }
 
+// An idle connection must still be usable: no EOF, no error, no CLOSE frame. Other frames
+// that arrive while idle are read and dropped; a PING gets its PONG.
+bool ConnectionAlive(Connection c)
+{
+    for (;;)
+    {
+        bool bReadable = false;
+        if (!IdleWait(c, bReadable))
+        {
+            return false;
+        }
+        if (!bReadable)
+        {
+            return true;
+        }
+        uint32_t op = 0;
+        std::string json;
+        if (!Receive(c, op, json) || op == 2)
+        {
+            return false;
+        }
+        if (op == 3 && !Send(c, 4, json))
+        {
+            return false;
+        }
+    }
+}
+
 void Run(std::string app)
 {
     Connection c = kNone;
     std::string sent;
     int nonce = 0;
     bool told = false;
-    auto lastSent = std::chrono::steady_clock::now() - std::chrono::seconds(15);
+    auto lastSent = std::chrono::steady_clock::now() - std::chrono::seconds(D3_DISCORD_SEND_SECONDS);
     for (;;)
     {
         std::string wanted;
         {
             std::unique_lock<std::mutex> lock(g_mutex);
-            g_wake.wait_for(lock, std::chrono::seconds(15), [&] { return g_wanted != sent; });
+            g_wake.wait_for(lock, std::chrono::seconds(D3_DISCORD_IDLE_SECONDS), [&] { return g_wanted != sent; });
             wanted = g_wanted;
+        }
+        if (c != kNone && wanted == sent && !ConnectionAlive(c))
+        {
+            // Discord closed the connection while the presence did not change. Reconnect now
+            // instead of waiting for the next presence: the card comes back by itself.
+            fputs("discord: the connection closed; reconnecting\n", stderr);
+            Close(c);
+            c = kNone;
+            sent.clear();
+            continue;
         }
         if (c == kNone)
         {
@@ -427,7 +523,7 @@ void Run(std::string app)
         snprintf(head, sizeof head, "{\"cmd\":\"SET_ACTIVITY\",\"nonce\":\"%d\",\"args\":{\"pid\":%lu,\"activity\":", ++nonce,
                  pid);
         // Discord takes about five updates in twenty seconds; one every fifteen cannot be refused.
-        const auto due = lastSent + std::chrono::seconds(15);
+        const auto due = lastSent + std::chrono::seconds(D3_DISCORD_SEND_SECONDS);
         if (std::chrono::steady_clock::now() < due)
         {
             std::this_thread::sleep_until(due);

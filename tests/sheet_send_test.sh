@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The sheet's send through the real host code (src/host/sheet_post.h) to a local HTTPS server
 # with a certificate for localhost: one signed POST when sheet_url and sheet_key are both set,
-# and no request at all when either is empty. The body must be the builder's JSON.
+# and no request at all when either is empty. The body must be the builder's JSON. When a
+# setting is missing, the sheet-off log line must appear exactly once.
 #
 #   ./tests/sheet_send_test.sh [root, default: this repo]
 set -euo pipefail
@@ -65,6 +66,21 @@ stop_server()
     kill "$server" 2>/dev/null || true
     wait "$server" 2>/dev/null || true
     server=
+}
+
+check_sheet_off()
+{
+    local log=$1 label=$2
+    if ! grep -Fqx "sheet: sheet is off (needs sheet_url and sheet_key in mods.txt)" "$log"; then
+        echo "FAIL: no sheet-off log line with $label"
+        sed -n '1,5p' "$log"
+        exit 1
+    fi
+    if [ "$(grep -c 'sheet is off' "$log" || true)" -ne 1 ]; then
+        echo "FAIL: the sheet-off log line repeats with $label"
+        sed -n '1,5p' "$log"
+        exit 1
+    fi
 }
 
 # 1. Address and key: one POST, with the key and the sheet.
@@ -147,22 +163,24 @@ fi
 start_server "$work/port2" "$work/log2"
 port=$(cat "$work/port2")
 TEST_SHEET_URL="https://localhost:$port/sheet" TEST_SHEET_KEY="" \
-    TEST_SHEET_WAIT=2 SSL_CERT_FILE="$work/cert.pem" "$work/sheet_send_test"
+    TEST_SHEET_WAIT=2 SSL_CERT_FILE="$work/cert.pem" "$work/sheet_send_test" 2> "$work/client2.log"
 stop_server
 if [ -s "$work/log2" ]; then
     echo "FAIL: a request went out with no sheet_key"
     exit 1
 fi
+check_sheet_off "$work/client2.log" "no sheet_key"
 
 # 3. Key but no address: nothing leaves the game.
 start_server "$work/port3" "$work/log3"
 port=$(cat "$work/port3")
 TEST_SHEET_URL="" TEST_SHEET_KEY="test-key-123" \
-    TEST_SHEET_WAIT=2 SSL_CERT_FILE="$work/cert.pem" "$work/sheet_send_test"
+    TEST_SHEET_WAIT=2 SSL_CERT_FILE="$work/cert.pem" "$work/sheet_send_test" 2> "$work/client3.log"
 stop_server
 if [ -s "$work/log3" ]; then
     echo "FAIL: a request went out with no sheet_url"
     exit 1
 fi
+check_sheet_off "$work/client3.log" "no sheet_url"
 
-echo "sheet send test: ok, nothing is sent without the address and the key"
+echo "sheet send test: ok, nothing is sent without the address and the key, and the log says the sheet is off"

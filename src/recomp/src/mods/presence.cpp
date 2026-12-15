@@ -21,8 +21,9 @@
 // D3ModPresenceUpdate. It looks at most every two seconds and hands the text to the host,
 // whose own thread sends it to Discord when it changes. The sheet (src/host/sheet_json.h) is
 // built here too, at most every ten seconds; the host posts it to the bot's endpoint when
-// sheet_url and sheet_key are both set (src/host/sheet_post.h). With either empty, nothing
-// leaves the computer for it. Nothing is read from the save.
+// sheet_url and sheet_key are both set (src/host/sheet_post.h). With either empty, one log
+// line says the sheet is off and nothing leaves the computer for it. Nothing is read from the
+// save.
 #include "../host/presence_activity.h"
 #include "../host/sheet_json.h"
 #include "X/Client/CGame.h"
@@ -166,11 +167,9 @@ void sUpdateSheet(ActorCommonData & tACD, const Player * ptPlayer)
         return;
     }
     s_flNext = flNow + 10.0;
-    const char * szUrl = d3_mod_str("sheet_url");
-    const char * szKey = d3_mod_str("sheet_key");
-    if (!szUrl || !*szUrl || !szKey || !*szKey)
+    if (!d3_sheet_enabled())
     {
-        d3_sheet(NULL);   // no address or no key: nothing is built and nothing is sent
+        d3_sheet(NULL);   // no address or no key: logged once, then nothing is built or sent
         return;
     }
     char szUser[24] = "";
