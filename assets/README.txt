@@ -25,5 +25,8 @@ TO USE THEM ON YOUR OWN APPLICATION
 
   difficulty-sheet.webp shows all 20 difficulty pictures together; it is not uploaded.
 
-The pictures are cut from screens of the owner's own copy of the game, for their own
-profile. Do not sell them.
+LICENSE AND OWNERSHIP
+  These pictures are not covered by the GPL. They are cut from screens of the
+  owner's own copy of the game, for their own profile and for anyone playing the
+  same game. Diablo III and its art are property of Blizzard Entertainment. Do
+  not sell the pictures. See NOTICE.txt in this zip (or at the repository root).
