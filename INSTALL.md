@@ -35,14 +35,15 @@ Download the files from the
 | --- | --- |
 | `D3RPC-linux.zip` | NSD3Recomp built on Linux |
 | `D3RPC-windows.zip` | NSD3Recomp built on Windows |
-| `D3RPC-assets.zip` | pictures only; needed only for your own Discord application |
+| `D3RPC-assets.zip` | pictures and their notice; needed only for your own Discord application |
 | `SHA256SUMS.txt` | checksums for the other files |
 
-Each zip also holds `LICENSE` and `NOTICE.txt` (and `VERSION` in the drop-in
-zips). Check the checksums if you want to be sure the download is complete. On
-Linux, put the four files in one folder and run `sha256sum -c SHA256SUMS.txt`. On
-Windows, you can compare the output of `certutil -hashfile D3RPC-windows.zip SHA256`
-with the matching line in `SHA256SUMS.txt`.
+Both drop-in zips also hold `LICENSE`, `NOTICE.txt` and `VERSION`;
+`D3RPC-assets.zip` holds `NOTICE.txt` with the pictures. Check the checksums if
+you want to be sure the download is complete. On Linux, put the four files in one
+folder and run `sha256sum -c SHA256SUMS.txt`. On Windows, you can compare the
+output of `certutil -hashfile D3RPC-windows.zip SHA256` with the matching line in
+`SHA256SUMS.txt`.
 
 ## Install
 
@@ -207,7 +208,8 @@ license. See [LICENSE](LICENSE) for the full text.
 
 The pictures are cut from screens of the owner's own copy of the game for their
 own Discord profile. They are not covered by the GPL; do not sell them. See
-[NOTICE.txt](NOTICE.txt) for the picture terms. Both files are in each zip.
+[NOTICE.txt](NOTICE.txt) for the picture terms. Both files are in the drop-in
+zips; the assets zip includes NOTICE.txt.
 
 - [Project overview](README.md)
 - [Technical details](docs/technical.md)

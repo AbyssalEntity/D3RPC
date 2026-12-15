@@ -69,5 +69,5 @@ license. See [LICENSE](LICENSE) for the full text.
 
 The pictures are cut from screens of the author's own copy of the game for their
 own Discord profile. They are not covered by the GPL; do not sell them. See
-[NOTICE.txt](NOTICE.txt) for the picture terms. Each release zip includes both
-files.
+[NOTICE.txt](NOTICE.txt) for the picture terms. Both drop-in zips include both
+files; the assets zip includes NOTICE.txt.
