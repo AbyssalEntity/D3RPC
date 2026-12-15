@@ -8,7 +8,7 @@ discord_image = game
 discord_act_images = 0
 
 # The sheet for the D3RPC board bot: with both lines set, the game posts the
-# loaded hero's name, four numbers and 13 item names to the bot, and /info shows
+# loaded hero's name, four numbers and 13 item names to the bot, and /player shows
 # them. Leave both out (or empty) and nothing leaves the computer for it.
 # sheet_url is the bot's web address with /sheet at the end; sheet_key is the
 # same long word as BOARD_SHEET_KEY on the bot.

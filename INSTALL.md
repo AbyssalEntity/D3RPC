@@ -101,7 +101,7 @@ To change one name only, add `diff_name_` and the picture's key after it:
 With `sheet_url` and `sheet_key` both set, the game posts the loaded hero's name, the
 character screen's Damage, Toughness and Healing, the main stat, and the names of
 the 13 equipped items to your bot. The request is `POST <sheet_url>` with the key in
-the `X-Sheet-Key` header. Discord's `/info` then shows them.
+the `X-Sheet-Key` header. Discord's `/player` then shows them.
 
 It posts when the sheet changes and again every 60 to 90 seconds. The bot keeps one
 for five minutes. With either line missing, nothing is built and nothing leaves the
@@ -159,7 +159,7 @@ Examples:
   connect: a Windows named pipe and a Linux socket do not meet. Use the Linux zip.
 - **The build fails.** The drop's files must match your NSD3Recomp source. Take the
   zip from the newest release.
-- **`/info` shows no gear.** Are `sheet_url` and `sheet_key` both set in `mods.txt`?
+- **`/player` shows no gear.** Are `sheet_url` and `sheet_key` both set in `mods.txt`?
   The game log must say `sheet: posted the sheet (HTTP 200)`. The line
   `the endpoint answered HTTP 403` means `sheet_key` is not the bot's
   `BOARD_SHEET_KEY`.

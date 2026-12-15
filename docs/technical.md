@@ -97,7 +97,7 @@ log; a repeated failure stays quiet until it works again.
 With no `sheet_url`, no `sheet_key` or no Discord user id, `d3_sheet(NULL)` clears the
 sheet and nothing is built or sent. The user id comes from the Discord program, so the
 sheet also needs `discord = 1` and Discord running; without it, one `sheet:` line says
-the sheet waits. A menus screen clears it too, so `/info` does not show the gear of a
+the sheet waits. A menus screen clears it too, so `/player` does not show the gear of a
 hero that is no longer loaded.
 
 The network code adds no link library or build edit. On Linux, `sheet_post.h` loads

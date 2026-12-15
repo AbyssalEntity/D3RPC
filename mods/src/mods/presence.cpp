@@ -153,7 +153,7 @@ uint64 sSheetNumber(float flValue)
     return (uint64)(flValue + 0.5f);
 }
 
-// The sheet /info shows: the hero's name, the four character-screen numbers and the 13 equipped
+// The sheet /player shows: the hero's name, the four character-screen numbers and the 13 equipped
 // items. Built at most every ten seconds and handed to the host (src/host/sheet_post.h), which
 // posts it to the bot when sheet_url and sheet_key are both set. No item tooltip, affix or
 // stat is read: only the names.
