@@ -90,7 +90,8 @@ for name, system, discord_source in (
         zip_names.append(names)
         held = {n: z.read(n) for n in names}
     for need in ("MANIFEST.txt", "README.txt", "VERSION", "settings/mods.txt",
-                 "tools/check.sh", "tools/find-data.sh", "tools/settings.sh"):
+                 "tools/check.sh", "tools/find-data.sh", "tools/settings.sh",
+                 "tools/doctor.sh"):
         if PREFIX + need not in held:
             problems.append("%s lacks %s" % (name, need))
     listed = set()

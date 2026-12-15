@@ -172,8 +172,14 @@ Automatic triggers can be added later when the checks are ready. It takes the ne
 NSD3Recomp release tag, syncs against it, runs the tests, compiles the Discord code for
 Linux and Windows (the Windows compiler is required there), checks both release zips,
 and publishes a release when NSD3Recomp is new or `src/recomp` / `src/windows` changed.
-A new NSD3Recomp release starts at `<version>-1`; another release for the same
-NSD3Recomp adds one to the last number. Nothing is published when nothing changed.
+Before publishing, a separate job checks the drop against the previous NSD3Recomp
+release in its own checkout: it syncs against that older source tree, runs the same
+text, sheet-send, Linux/Windows compile and package checks, and stops a release if
+they fail. If fewer than two upstream releases exist, that check is skipped. The release
+uses the newest NSD3Recomp release for naming and build output; the previous-release
+check uses the older tag as a gate, and nothing is published for that older release. A new NSD3Recomp release starts at
+`<version>-1`; another release for the same NSD3Recomp adds one to the last number.
+Nothing is published when nothing changed.
 
 The workflow builds the zips in `dist/` and attaches them to the GitHub release. It
 does not commit the built zips to `main`; it commits only `VERSION` and changed drop
@@ -197,6 +203,9 @@ python3 tools/sync.py --tree upstream     # writes src/recomp/
 ./tests/package_test.sh                   # builds both zips and checks them
 ./tools/package.sh                        # dist/D3RPC-linux.zip, -windows.zip, -assets.zip
 ```
+
+Repeat the same steps in a separate checkout with the previous NSD3Recomp release to
+run the compatibility check by hand.
 
 `tools/package.sh` builds the two drop-in zips one at a time. They hold the same files
 but one: the Discord code is `src/recomp/src/host/discord.cpp` for Linux (a socket)

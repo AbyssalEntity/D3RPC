@@ -1,0 +1,61 @@
+name: Build failed
+description: Report that the NSD3Recomp build failed after adding D3RPC.
+title: "[Build failed] "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Do **not** paste your Discord bot token or your
+        `sheet_key`. Remove them from logs and reports before posting.
+
+        Use the newest D3RPC release for your NSD3Recomp release. Include the
+        exact error lines and the steps you ran.
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Linux
+        - Windows
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: nsd3recomp
+    attributes:
+      label: NSD3Recomp release
+      placeholder: "example: v0.4.64"
+    validations:
+      required: true
+  - type: input
+    id: d3rpc
+    attributes:
+      label: D3RPC release
+      placeholder: "example: v0.4.64-1"
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Build command and steps
+      description: What you ran after copying the `src` folder.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Build error
+      description: The first error lines and any file names or missing symbols.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Doctor report (optional)
+      description: Output of `tools/doctor.sh` (Windows: `tools\doctor.cmd`) with secrets removed. Leave this field empty if you cannot run it.
+      render: shell
+    validations:
+      required: false

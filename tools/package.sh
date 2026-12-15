@@ -40,7 +40,8 @@ stage_drop()
     cp -r "$root/src/recomp/." "$out/src/recomp/"
     cp "$discord" "$out/src/recomp/src/host/discord.cpp"
     # The tools a player runs: they find the data folder and read or change the settings.
-    cp "$root/tools/check.sh" "$root/tools/find-data.sh" "$root/tools/settings.sh" "$out/tools/"
+    cp "$root/tools/check.sh" "$root/tools/find-data.sh" "$root/tools/settings.sh" \
+       "$root/tools/doctor.sh" "$out/tools/"
     chmod +x "$out/tools/"*.sh
 
     {

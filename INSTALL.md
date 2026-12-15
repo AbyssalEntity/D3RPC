@@ -121,9 +121,16 @@ run anything on the computer.
 Button 2 is the useful one: put the server invite there. The board shows with
 `/board` once the bot is in the server, so it needs no button.
 
+## Will this get me banned?
+
+No. D3RPC does not change saves, items, levels, game files or the game's network.
+It replaces four source files, adds three headers, and changes only the Discord
+card. Discord controls activity sharing; the mod cannot share a card for someone
+who has it off.
+
 ## Helper tools
 
-The zip holds three helper scripts in `tools/`. They are Linux shell scripts. On
+The zip holds four helper scripts in `tools/`. They are Linux shell scripts. On
 Windows, change `saves/mods.txt` by hand; Windows helper tools are planned for a
 later release.
 
@@ -132,6 +139,10 @@ later release.
   the Discord program is open. Give it the data folder as a path if it picks the
   wrong one. You can also give the NSD3Recomp folder as a second path to list the
   seven drop files and their short checksums.
+- **`tools/doctor.sh`** prints one support report: the data folder, settings with
+  `sheet_key` hidden, the last log lines, the Discord socket state, and the drop
+  files when you give the NSD3Recomp folder. Paste it in an issue; remove any bot
+  token or secret first.
 - **`tools/settings.sh`** shows a menu when run with no arguments. It also takes
   `list`, `get <name>`, `set <name>=<value>` and `unset <name>`. It keeps every other
   line of `mods.txt` as it is.
@@ -142,6 +153,8 @@ Examples:
 
 ```sh
 ./tools/check.sh
+./tools/doctor.sh
+./tools/doctor.sh /path/to/data /path/to/NSD3Recomp
 ./tools/find-data.sh
 ./tools/settings.sh list
 ./tools/settings.sh get discord
@@ -151,26 +164,18 @@ Examples:
 
 ## If it does not work
 
-- **No presence at all.** Is Discord open and signed in? The game log
-  (`<data folder>/logs/d3.log`) must say `discord: connected`. The line
-  `Discord isn't running (or has no IPC socket)` means the game cannot reach
-  Discord.
-- **The Windows zip on Linux.** The game runs, but the presence cannot
-  connect: a Windows named pipe and a Linux socket do not meet. Use the Linux zip.
-- **The build fails.** The drop's files must match your NSD3Recomp source. Take the
-  zip from the newest release.
-- **`/player` shows no gear.** Are `sheet_url` and `sheet_key` both set in `mods.txt`?
-  The game log must say `sheet: posted the sheet (HTTP 200)`. The line
-  `the endpoint answered HTTP 403` means `sheet_key` is not the bot's
-  `BOARD_SHEET_KEY`.
-- **The bot cannot see a card.** Discord hides activities from servers when activity
-  sharing is off. In Discord, open User Settings -> Activity Sharing, turn
-  "Share my activity" on, and use "Friends & All Servers" as the default. In a large
-  server, also check the server's Privacy Settings -> Activity Status.
-- **A button does not show.** Check that the line has `Label | https://url` with a
-  valid label and URL. A wrong line adds no button and the game log says so once.
-- **A quick check.** Run `./tools/check.sh`. For a data folder that it does not find,
-  run `./tools/find-data.sh` or give the path to `check.sh`.
+First run `./tools/doctor.sh` and read its `RESULT:` line. The report hides
+`sheet_key`; still remove any bot token or secret before you post it in an issue.
+
+| Symptom | Likely cause | Fix |
+| --- | --- | --- |
+| No presence at all | Discord is closed, not signed in, or the game cannot reach its socket | Open Discord, sign in, then start the game. The log must say `discord: connected`; `Discord isn't running (or has no IPC socket)` means there is no connection. |
+| The Windows zip on Linux | A Windows named pipe cannot reach a Linux Discord socket | Use `D3RPC-linux.zip`. |
+| The build fails | The drop files do not match your NSD3Recomp source | Use the zip from the newest release, copy its `src` folder again, and rebuild. |
+| `/player` shows no gear | `sheet_url` or `sheet_key` is missing or wrong, or the mod has no Discord user id | Set both sheet lines in `mods.txt`; the log must say `sheet: posted the sheet (HTTP 200)`. HTTP 403 means the key does not match the bot's `BOARD_SHEET_KEY`. |
+| The bot cannot see a card | Discord activity sharing is off for the server | In Discord, open User Settings -> Activity Sharing, turn on "Share my activity", and use "Friends & All Servers". In a large server, also check the server's Privacy Settings -> Activity Status. |
+| A button does not show | The line is not `Label \| https://url`, or the URL is not HTTPS | Fix the line in `mods.txt`; a wrong line adds no button and the log says so once. |
+| Need a report for an issue | You need one file with the facts | Run `./tools/doctor.sh` (add the data folder and NSD3Recomp folder when it cannot find them) and paste the report. Hide `sheet_key` and any bot token. |
 
 ## Pictures for your own Discord application
 

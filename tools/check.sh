@@ -38,7 +38,7 @@ if [ ! -f "$mods" ]; then
     exit 1
 fi
 
-get() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$mods" | tail -1; }
+get() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$mods" | tail -1 | tr -d '\r' | sed 's/[[:space:]]*$//'; }
 
 app=$(get discord_app)
 image=$(get discord_image)
@@ -127,10 +127,10 @@ else
     echo "Discord: not open. Start the Discord program, then start the game again."
 fi
 
-case "${on:-}" in
-    1|on|yes|true) state=on ;;
+case "$(printf '%s' "${on:-}" | tr '[:upper:]' '[:lower:]')" in
     '') state="not set in $mods" ;;
-    *) state="off ($on)" ;;
+    0|-|off|false) state="off ($on)" ;;
+    *) state=on ;;
 esac
 
 echo

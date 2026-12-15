@@ -53,11 +53,14 @@ Read **[INSTALL.md](INSTALL.md)** for the full steps:
 - difficulty names in your language
 - the optional sheet for the D3RPC board bot
 - buttons on the profile card
-- helper tools and troubleshooting
+- helper tools, the doctor report and troubleshooting
 - pictures for your own Discord application
 
 For how the drop works, the files it replaces and how it follows new NSD3Recomp
 releases, read [docs/technical.md](docs/technical.md).
+
+If something does not work, run `tools/doctor.sh` (a Linux shell script; skip it if you cannot run it on Windows) and read the
+[troubleshooting table](INSTALL.md#if-it-does-not-work).
 
 ## Licence
 

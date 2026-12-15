@@ -2,7 +2,8 @@ name: Follow NSD3Recomp
 
 # Take the newest NSD3Recomp release, sync the drop-in from its source, test it
 # for Linux and Windows, and publish a release when NSD3Recomp is new or the drop
-# changed. Run it by hand from the Actions tab until automatic checks are enabled.
+# changed. Also check the drop against the previous NSD3Recomp release. Run it by
+# hand from the Actions tab until automatic checks are enabled.
 
 on:
   workflow_dispatch:
@@ -20,24 +21,76 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  previous:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      newest: ${{ steps.up.outputs.newest }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: two newest NSD3Recomp release tags
+        id: up
+        run: |
+          tags=$(git ls-remote --tags --refs NSD3Recomp \
+                | awk '{print $2}' | sed 's|refs/tags/||' \
+                | grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -2)
+          newest=$(printf '%s\n' "$tags" | tail -1)
+          previous=$(printf '%s\n' "$tags" | head -1)
+          if [ -z "$newest" ]; then echo "No release tag found"; exit 1; fi
+          if [ "$newest" = "$previous" ]; then
+            echo "Fewer than two NSD3Recomp releases; previous-release check skipped."
+            previous=""
+          fi
+          echo "newest=$newest" >> "$GITHUB_OUTPUT"
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          echo "Previous: ${previous:-none}"
+
+      - name: get previous source
+        if: steps.up.outputs.previous != ''
+        run: git clone --depth 1 --branch "${{ steps.up.outputs.previous }}" NSD3Recomp "$RUNNER_TEMP/upstream-previous"
+
+      - name: build the drop-in from the previous release
+        if: steps.up.outputs.previous != ''
+        run: python3 tools/sync.py --tree "$RUNNER_TEMP/upstream-previous"
+
+      - name: test the previous release's text and settings rule
+        if: steps.up.outputs.previous != ''
+        run: ./tests/run.sh ./src/recomp
+
+      - name: test the previous release's sheet send
+        if: steps.up.outputs.previous != ''
+        run: ./tests/sheet_send_test.sh ./src/recomp
+
+      - name: windows headers for the previous-release compile check
+        if: steps.up.outputs.previous != ''
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq g++-mingw-w64-x86-64
+
+      - name: compile check for the previous release
+        if: steps.up.outputs.previous != ''
+        env:
+          D3RPC_REQUIRE_WINDOWS: '1'
+        run: ./tools/compile-check.sh
+
+      - name: package check for the previous release
+        if: steps.up.outputs.previous != ''
+        run: ./tests/package_test.sh
+
   sync:
+    needs: previous
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
-      - name: newest NSD3Recomp release tag
-        id: up
-        run: |
-          tag=$(git ls-remote --tags --refs NSD3Recomp \
-                | awk '{print $2}' | sed 's|refs/tags/||' \
-                | grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
-          if [ -z "$tag" ]; then echo "No release tag found"; exit 1; fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "Upstream: $tag"
-
       - name: get that source
-        run: git clone --depth 1 --branch "${{ steps.up.outputs.tag }}" NSD3Recomp "$RUNNER_TEMP/upstream"
+        run: |
+          echo "Upstream: ${{ needs.previous.outputs.newest }}"
+          git clone --depth 1 --branch "${{ needs.previous.outputs.newest }}" NSD3Recomp "$RUNNER_TEMP/upstream"
 
       - name: build the drop-in from it
         run: python3 tools/sync.py --tree "$RUNNER_TEMP/upstream"
@@ -66,7 +119,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="${{ steps.up.outputs.tag }}"
+          tag="${{ needs.previous.outputs.newest }}"
           base=${tag#v}
           cur=$(tr -d '[:space:]' < VERSION)
           case "$cur" in
@@ -142,7 +195,7 @@ jobs:
           git config user.name "AbyssalEntity"
           git config user.email "138816044+AbyssalEntity@users.noreply.github.com"
           git add -A -- VERSION src/recomp src/windows
-          git commit -m "Sync with NSD3Recomp ${{ steps.up.outputs.tag }}"
+          git commit -m "Sync with NSD3Recomp ${{ needs.previous.outputs.newest }}"
           git push || { git pull --rebase --autostash && git push; }
 
       - name: publish
@@ -151,7 +204,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${{ steps.ver.outputs.version }}"
-          upstream="${{ steps.up.outputs.tag }}"
+          upstream="${{ needs.previous.outputs.newest }}"
           tag="v$version"
           title="D3RPC build $version for NSD3Recomp $upstream"
           notes="$RUNNER_TEMP/release-notes.md"

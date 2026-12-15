@@ -10,7 +10,7 @@ WHAT IS IN THIS ZIP
   MANIFEST.txt      each file's size and checksum
   settings/mods.txt settings lines to add to the game
   src/              files to copy onto your NSD3Recomp folder
-  tools/            helper scripts for Linux
+  tools/            helper scripts for Linux (check, doctor, settings, find-data)
 
 INSTALL IN SHORT
   Take D3RPC-linux.zip or D3RPC-windows.zip from
@@ -25,6 +25,9 @@ FULL STEPS, SETTINGS AND HELP
   Installation, every setting, the optional bot sheet, buttons,
   troubleshooting and picture keys are in INSTALL.md:
   https://github.com/AbyssalEntity/D3RPC/blob/main/INSTALL.md
+
+  If something does not work, run tools/doctor.sh (a Linux shell script; skip it if you cannot run it on Windows) and paste its report in an issue.
+  It hides sheet_key; remove any bot token or secret first.
 
   The tools in tools/ are Linux shell scripts. Windows helper tools are
   planned for a later release; on Windows, edit saves/mods.txt by hand.

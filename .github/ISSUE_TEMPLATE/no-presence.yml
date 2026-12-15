@@ -1,0 +1,62 @@
+name: No presence or missing card
+description: Report that Discord does not show D3RPC while the game runs.
+title: "[No presence] "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Do **not** paste your Discord bot token or your
+        `sheet_key`. Remove them from logs and reports before posting.
+
+        Run `tools/doctor.sh` on Linux or `tools\doctor.cmd` on Windows (add
+        the data folder path if it does not find it) and paste its report below.
+        The report hides `sheet_key`. If you cannot run it, leave this field empty.
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Linux
+        - Windows
+        - Windows build on Linux
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: nsd3recomp
+    attributes:
+      label: NSD3Recomp release
+      placeholder: "example: v0.4.64"
+    validations:
+      required: true
+  - type: input
+    id: d3rpc
+    attributes:
+      label: D3RPC release
+      placeholder: "example: v0.4.64-1"
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Doctor report
+      description: Output of `tools/doctor.sh` with secrets removed.
+      render: shell
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Game log lines
+      description: Last `discord:` and `sheet:` lines from `<data folder>/logs/d3.log`, with secrets removed.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you saw
+      description: What Discord shows on your profile, and what you expected instead.
+    validations:
+      required: true
