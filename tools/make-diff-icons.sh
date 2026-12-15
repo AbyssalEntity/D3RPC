@@ -95,20 +95,20 @@ for entry in $TIMES; do
        -fill white -draw "circle ${CUT},${CUT} ${CUT},0" \
        -blur 0x1.5 \) \
     -alpha off -compose CopyOpacity -composite \
-    -resize 512x512 \
-    "$OUT/$key.png"
+    -resize 512x512 -quality 90 \
+    "$OUT/$key.webp"
 
   printf '%-18s %5ss  medallion x=%s\n' "$key" "$secs" "$cx"
 done
 
 # Contact sheet with the key under each icon, so the names can be checked.
 rm -rf "$TMP/tiles" && mkdir -p "$TMP/tiles"
-for f in "$OUT"/diff_*.png; do
-  name=$(basename "$f" .png); name=${name#diff_}
+for f in "$OUT"/diff_*.webp; do
+  name=$(basename "$f" .webp); name=${name#diff_}
   magick "$f" -resize 190x190 -background '#141210' -gravity south \
     -splice 0x20 -fill '#dddddd' -pointsize 15 -annotate +0+3 "$name" \
     "$TMP/tiles/$name.png"
 done
 magick montage $(ls "$TMP/tiles"/*.png | sort) -tile 5x4 -geometry +6+6 \
-  -background '#141210' "$OUT/difficulty-sheet.png"
-echo "wrote 20 icons and $OUT/difficulty-sheet.png"
+  -background '#141210' -quality 90 "$OUT/difficulty-sheet.webp"
+echo "wrote 20 icons and $OUT/difficulty-sheet.webp"

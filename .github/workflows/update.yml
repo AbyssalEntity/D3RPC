@@ -1,8 +1,8 @@
 name: Follow NSD3Recomp
 
-# Every morning, take the newest NSD3Recomp release, sync the drop-in from its
-# source, test it for Linux and Windows, and publish a release when NSD3Recomp
-# is new or the drop changed. Run it by hand from the Actions tab too.
+# Take the newest NSD3Recomp release, sync the drop-in from its source, test it
+# for Linux and Windows, and publish a release when NSD3Recomp is new or the drop
+# changed. Run it by hand from the Actions tab until automatic checks are enabled.
 
 on:
   workflow_dispatch:
@@ -11,8 +11,6 @@ on:
         description: 'Publish even when NSD3Recomp has nothing new'
         type: boolean
         default: false
-  schedule:
-    - cron: '23 4 * * *'
 
 permissions:
   contents: write
@@ -79,7 +77,7 @@ jobs:
           publish=no
           upstream_changed=no
           assets=no
-          if compgen -G "assets/diff_*.png" >/dev/null; then
+          if compgen -G "assets/diff_*.webp" >/dev/null; then
             assets=yes
           fi
           version=$cur
@@ -137,16 +135,13 @@ jobs:
             echo "${{ steps.ver.outputs.version }}" > VERSION
           fi
           ./tools/package.sh
-          mkdir -p release
-          rm -f release/*.zip release/SHA256SUMS.txt
-          cp dist/*.zip dist/SHA256SUMS.txt release/
 
       - name: commit the new files
         if: steps.ver.outputs.new == 'yes'
         run: |
           git config user.name "AbyssalEntity"
           git config user.email "138816044+AbyssalEntity@users.noreply.github.com"
-          git add -A -- VERSION release src/recomp src/windows
+          git add -A -- VERSION src/recomp src/windows
           git commit -m "Sync with NSD3Recomp ${{ steps.up.outputs.tag }}"
           git push || { git pull --rebase --autostash && git push; }
 
@@ -160,14 +155,9 @@ jobs:
           tag="v$version"
           title="D3RPC build $version for NSD3Recomp $upstream"
           notes="$RUNNER_TEMP/release-notes.md"
-          line="This release is the D3RPC drop-in for NSD3Recomp $upstream. Take D3RPC-linux.zip or D3RPC-windows.zip, unpack it, copy \`src\` onto your NSD3Recomp folder, and build again. README.txt in the zip has the steps."
-          if [ "${{ steps.ver.outputs.assets }}" = "yes" ]; then
-            line="$line D3RPC-assets.zip is only for your own Discord app."
-          fi
           {
             echo "Build $version for NSD3Recomp $upstream."
             echo
-            printf '%s\n\n' "$line"
             echo "Changes:"
             if [ "${{ steps.ver.outputs.new }}" = "yes" ]; then
               if [ "${{ steps.ver.outputs.upstream_changed }}" = "yes" ]; then
@@ -182,6 +172,8 @@ jobs:
             else
               echo "- Published the missing files for this version."
             fi
+            echo
+            echo "Install and help: https://github.com/AbyssalEntity/D3RPC/blob/main/INSTALL.md"
           } > "$notes"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" dist/*.zip dist/SHA256SUMS.txt --clobber

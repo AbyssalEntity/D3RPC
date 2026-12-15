@@ -54,11 +54,11 @@ stage_drop()
     } > "$out/MANIFEST.txt"
 }
 
-# The pictures, on their own. Only when the pictures are in the tree, so a clone
+# The WebP pictures, on their own. Only when the pictures are in the tree, so a clone
 # without them still makes the two drop-in zips.
-if compgen -G "$root/assets/diff_*.png" > /dev/null; then
+if compgen -G "$root/assets/diff_*.webp" > /dev/null; then
     mkdir -p "$dist/work/D3RPC-assets"
-    cp "$root"/assets/*.png "$root"/assets/*.jpg "$root/assets/README.txt" "$dist/work/D3RPC-assets/"
+    cp "$root"/assets/*.webp "$root/assets/README.txt" "$dist/work/D3RPC-assets/"
 fi
 
 : > "$dist/SHA256SUMS.txt"

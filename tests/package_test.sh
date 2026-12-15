@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks what tools/package.sh builds: both system zips, their files, manifests
-# and checksums. It builds in a temporary folder; dist/ and release/ are untouched.
+# and checksums. It builds in a temporary folder; dist/ is untouched.
 #
 #   ./tests/package_test.sh [root, default: this repo]
 set -euo pipefail
@@ -125,8 +125,45 @@ for name, system, discord_source in (
                 problems.append("%s MANIFEST.txt is wrong for %s" % (name, rel))
 if len(zip_names) == 2 and zip_names[0] != zip_names[1]:
     problems.append("the Linux and Windows zips hold different file names")
-if "D3RPC-assets.zip" in sums and not os.path.isfile(os.path.join(dist, "D3RPC-assets.zip")):
-    problems.append("D3RPC-assets.zip is listed but missing")
+
+assets_dir = os.path.join(root, "assets")
+assets_zip = os.path.join(dist, "D3RPC-assets.zip")
+want_assets = ["README.txt", "game.webp", "game-1024.webp", "difficulty-sheet.webp"]
+want_assets += ["act%d.webp" % i for i in range(1, 6)]
+want_assets += ["diff_%s.webp" % name for name in ("normal", "hard", "expert", "master")]
+want_assets += ["diff_torment%d.webp" % i for i in range(1, 17)]
+if os.path.isfile(os.path.join(assets_dir, "diff_normal.webp")):
+    if not os.path.isfile(assets_zip):
+        problems.append("D3RPC-assets.zip is missing")
+if os.path.isfile(assets_zip):
+    if "D3RPC-assets.zip" not in sums:
+        problems.append("D3RPC-assets.zip is not in SHA256SUMS.txt")
+    with zipfile.ZipFile(assets_zip) as z:
+        bad = z.testzip()
+        if bad:
+            problems.append("D3RPC-assets.zip has a bad entry: %s" % bad)
+        names = sorted(n for n in z.namelist() if not n.endswith("/"))
+        held = {n: z.read(n) for n in names}
+    expected = sorted("D3RPC-assets/" + n for n in want_assets)
+    missing = sorted(set(expected) - set(names))
+    extra = sorted(set(names) - set(expected))
+    if missing:
+        problems.append("D3RPC-assets.zip lacks: " + ", ".join(missing))
+    if extra:
+        problems.append("D3RPC-assets.zip has extra files: " + ", ".join(extra))
+    for n in names:
+        if n.lower().endswith((".png", ".jpg", ".jpeg")):
+            problems.append("D3RPC-assets.zip holds an old picture: %s" % n)
+    if held.get("D3RPC-assets/README.txt") != read(os.path.join(assets_dir, "README.txt")):
+        problems.append("D3RPC-assets.zip has the wrong README.txt")
+    for n in want_assets:
+        if not n.endswith(".webp"):
+            continue
+        src = os.path.join(assets_dir, n)
+        if not os.path.isfile(src):
+            problems.append("assets/%s is missing" % n)
+        elif held.get("D3RPC-assets/" + n) != read(src):
+            problems.append("D3RPC-assets.zip has the wrong %s" % n)
 
 if problems:
     print("FAIL: " + "; ".join(problems))

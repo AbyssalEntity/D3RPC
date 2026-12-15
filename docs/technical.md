@@ -1,7 +1,8 @@
 # How D3RPC works
 
-This page is for readers who want the detail. The [README](../README.md) has what you
-need to install it.
+This page is for readers who want the detail. [INSTALL.md](../INSTALL.md) has the
+player setup, settings and troubleshooting steps. The [README](../README.md) has the
+short overview.
 
 ## The seven files
 
@@ -66,17 +67,12 @@ They appear in a world.
 
 ## Buttons on the card
 
-`discord_button1` and `discord_button2` each read `Label | https://url`. The
-host checks the label (1 to 32 bytes, no control bytes) and the URL (https
-only, 9 to 512 bytes, no spaces, control bytes, quotes or backslashes), escapes
-both, and puts up to two `{"label":...,"url":...}` objects in `buttons`. An
-empty setting adds nothing. A wrong setting adds no button and writes one
-`discord:` line to the log. The buttons are links: the card cannot run
-anything on the computer.
-
-Button 2 is the useful one: put the server invite there. The board shows with
-`/board` once the bot is in the server, so it needs no button. Button 1 takes
-a second link when there is one.
+The host checks each `Label | https://url` setting: the label must be 1 to 32 bytes
+with no control bytes, and the URL must use HTTPS and be 9 to 512 bytes with no spaces,
+control bytes, quotes or backslashes. It escapes both and puts up to two
+`{"label":...,"url":...}` objects in `buttons`. An empty setting adds nothing. A wrong
+setting adds no button and writes one `discord:` line to the log. The buttons are links:
+the card cannot run anything on the computer.
 
 ## The sheet for the bot
 
@@ -91,12 +87,12 @@ and the 13 equipped items with their slots (`cgtPlayerInventorySlotsEquippedOnly
 are read; nothing comes from a save file.
 
 The host thread posts the JSON when it changes, and again every 60 to 90 seconds so the
-bot, which keeps a sheet for five minutes, still has a live one. The request is `POST <sheet_url>`
-with `X-Sheet-Key` and `Content-Type: application/json`; the response's status is all
-that is read. A failure or a 5xx gets one more try five seconds later, because a free
-FadeHost address sleeps when idle and its first request can be slow. The first success,
-and the first failure, each write one `sheet:` line to the game log; a repeated failure
-stays quiet until it works again.
+bot, which keeps a sheet for five minutes, still has a live one. The request is
+`POST <sheet_url>` with `X-Sheet-Key` and `Content-Type: application/json`; the
+response's status is all that is read. A failure or a 5xx gets one more try five seconds
+later, because a free FadeHost address sleeps when idle and its first request can be
+slow. The first success, and the first failure, each write one `sheet:` line to the game
+log; a repeated failure stays quiet until it works again.
 
 With no `sheet_url`, no `sheet_key` or no Discord user id, `d3_sheet(NULL)` clears the
 sheet and nothing is built or sent. The user id comes from the Discord program, so the
@@ -119,20 +115,17 @@ can land on a profile.
 ## The difficulty medallions
 
 All 20 difficulties have a picture cut from the game's own difficulty screen: the lit
-panel, the skull and the game's own numeral. The file names are the keys above. The
-application `962491557716566056` already holds them all.
+panel, the skull and the game's own numeral. The picture keys are listed above. The
+release pictures are WebP files in `assets/`; the default Discord application already
+holds them. See [INSTALL.md](../INSTALL.md#pictures-for-your-own-discord-application)
+for the file names and upload steps for your own application.
 
-## Settings
+## Settings parsing
 
-`saves/mods.txt` is read again within about a second, so a new value needs no restart.
-Spaces around a value are ignored. A value of `1` means on; `0`, `off`, `false`, `-`
-and an empty value mean off, in any letter case.
-
-`discord_language` picks the difficulty's words: `de`, `fr`, `es`, `it`, `pl`, `ru`,
-`ko`, `zh` (simplified) or `zh-TW`/`zh-Hant` (traditional). The words are the ones the
-game's own picker shows; `en` or nothing is English, and a language with no words here
-is English too. `diff_name_` and the picture's key set one name by hand and win over
-the language: `diff_name_torment6`. So a wrong word costs one line, not a release.
+`mods.txt` is read again within about a second, so a new value needs no restart. Spaces
+around a value are ignored. For on/off settings, `1` means on; `0`, `off`, `false`, `-`
+and an empty value mean off, in any letter case. See [INSTALL.md](../INSTALL.md#settings)
+for the full settings table, language codes, sheet lines and card buttons.
 
 ## Never a hang
 
@@ -148,20 +141,20 @@ so a Discord program that stops answering cannot hold it:
 
 `tests/fake-discord.py` is a stand-in Discord. `--stall` accepts the connection and
 never answers; with it, the game kept drawing 165 frames a second and its log said the
-handshake got no answer, one try every 15 seconds. Put its socket in `/tmp`: the game
-looks in `XDG_RUNTIME_DIR` first, then `TMPDIR`, `TMP`, `TEMP` and `/tmp`. Do not point
-`XDG_RUNTIME_DIR` at a test folder; the game needs the real one for its display.
+handshake got no answer, one try every 15 seconds. Put its socket in a temporary folder.
+`tests/wire_test.sh` points `XDG_RUNTIME_DIR` at the folder. For the game, set
+`TMPDIR` to the folder instead: the game needs the real `XDG_RUNTIME_DIR` for its
+display and looks in `TMPDIR` next.
 
 `tests/wire_test.sh` sends one presence through the real host to that stand-in and reads
 the JSON back, so a picture key or a language's words can be checked without the game.
 
 ## Pictures for your own Discord application
 
-The pictures are in `D3RPC-assets.zip`, at the top of the zip, each under the key of
-its own file name. You need them only if you make your own application in Discord: upload each file under its key, set
-`game-1024.jpg` as the App Icon, then put your application's id in `discord_app`.
-The icon beside your name in a voice channel is that application's icon; the game
-cannot change it.
+The release pictures are in `D3RPC-assets.zip` as WebP files, named by their key plus
+`.webp`. You need them only if you make your own application; follow
+[INSTALL.md](../INSTALL.md#pictures-for-your-own-discord-application). The icon beside
+your name in a voice channel is that application's icon; the game cannot change it.
 
 ## Following NSD3Recomp
 
@@ -174,20 +167,24 @@ cannot change it.
   renamed or removed function fails here instead of in someone's build;
 * it writes only the files that differ, so the drop stays small.
 
-`.github/workflows/update.yml` runs every morning: it takes the newest NSD3Recomp
-release tag, syncs against it, runs the tests, compiles the Discord code for Linux
-and Windows (the Windows compiler is required there), checks both release zips, and
-publishes a new release when NSD3Recomp is new or `src/recomp` / `src/windows`
-changed. A new NSD3Recomp release starts at `<version>-1`; another release for the
-same NSD3Recomp adds one to the last number. Nothing is published when nothing
-changed, and a broken edit stops at the compile or package check. A change to the
-docs, settings or tools alone does not start a release; run the workflow by hand
-with force for that. If a run commits the new files but the release is missing or
-incomplete, the next run publishes those files again.
+`.github/workflows/update.yml` runs when started by hand from the Actions tab.
+Automatic triggers can be added later when the checks are ready. It takes the newest
+NSD3Recomp release tag, syncs against it, runs the tests, compiles the Discord code for
+Linux and Windows (the Windows compiler is required there), checks both release zips,
+and publishes a release when NSD3Recomp is new or `src/recomp` / `src/windows` changed.
+A new NSD3Recomp release starts at `<version>-1`; another release for the same
+NSD3Recomp adds one to the last number. Nothing is published when nothing changed.
 
-Each release is titled `D3RPC build <version> for NSD3Recomp <tag>`. Its notes say
-which NSD3Recomp version it goes with, how to use the zip, and a short changes list.
-The full install steps stay in `README.txt` and `README.md`.
+The workflow builds the zips in `dist/` and attaches them to the GitHub release. It
+does not commit the built zips to `main`; it commits only `VERSION` and changed drop
+files. A broken edit stops at the compile or package check. A change to docs, settings
+or tools alone does not start a release; run the workflow by hand with `force` for
+that. If a run commits the new files but the release is missing or incomplete, the
+next run publishes those files again.
+
+Each release is titled `D3RPC build <version> for NSD3Recomp <tag>`. Its notes are
+short: the build and NSD3Recomp versions, a changes list, and a link to
+[INSTALL.md](../INSTALL.md).
 
 Run the same steps yourself. First prepare clean NSD3Recomp and game decomp source
 folders in `upstream/` and `decomp/`:
@@ -204,27 +201,24 @@ python3 tools/sync.py --tree upstream     # writes src/recomp/
 `tools/package.sh` builds the two drop-in zips one at a time. They hold the same files
 but one: the Discord code is `src/recomp/src/host/discord.cpp` for Linux (a socket)
 and `src/windows/host/discord.cpp` for Windows (the named pipe, with the Windows
-fixes `src/windows/README.txt` lists). So the two zips have different checksums, and
-each one fits the system it names. The workflow then copies the new zips into
-`release/` and attaches them to the release.
+fixes listed in `src/windows/README.txt`). So the two zips have different checksums, and
+each one fits the system it names. The workflow attaches the files from `dist/` to the
+GitHub release.
 
 ## Tests
 
-`tests/run.sh` runs 249 checks: line length and cut points (including multi-byte
-characters and text cut mid-character), the mission-name guard, the difficulty names
-and hovers for every number from -1 to 20, those names in ten languages, and the on/off
-rule. The sheet test builds the exact JSON the bot's endpoint takes, a full set of
-thirteen items, escaped and broken names, numbers over the bot's limit, and the end of
-the buffer.
+`tests/run.sh` checks the presence text rules: line length and cut points (including
+multi-byte characters and text cut mid-character), the mission-name guard, the
+difficulty names and hovers, the language names, the on/off rule, and the sheet JSON
+builder. `tests/sheet_send_test.sh` sends that JSON through the real host code to a
+local HTTPS server with a certificate for `localhost`: one request with the key and
+the 13-item body, and no request when only the address or only the key is set. It also
+checks the address parser, the status reader and the READY user id.
 
-`tests/sheet_send_test.sh` sends that sheet through the real host code to a local HTTPS
-server with a certificate for `localhost`: one request, with the key and the 13-item
-body; then the same client with only the address, and with only the key, sends nothing.
-It also checks the address parser, the status reader and the READY user id. The wire
-test (`tests/wire_test.sh`) also checks that the user id from the stand-in Discord's
-READY frame reaches the sheet code, that both button settings arrive as `buttons` in
-order, that button 2 alone arrives as one button, and that a button URL that is not
-https adds no button.
+`tests/wire_test.sh` sends one presence through the real host to a stand-in Discord
+and reads the JSON back. It checks the user id from the stand-in's READY frame, both
+button settings in order, button 2 alone, and that a button URL that is not HTTPS adds
+no button.
 
 `tests/package_test.sh` builds the Linux and Windows zips in a temporary folder and
 checks that each holds its own system's `discord.cpp` and every file of the drop, with
@@ -232,7 +226,8 @@ correct manifests and `SHA256SUMS.txt`.
 
 `tools/find-data.sh` prints the data folder it found, so `tools/check.sh` and
 `tools/settings.sh` work with no path. `tools/settings.sh` changes the settings from a
-terminal and keeps every other line of `mods.txt` as it is.
+terminal and keeps every other line of `mods.txt` as it is. These helper tools are
+Linux shell scripts; Windows helper tools are planned.
 
 ## Windows builds on Linux
 

@@ -54,15 +54,15 @@ fi
 echo
 echo "Keys the game asks for, and the file to upload under each:"
 if [ -n "$image" ]; then
-    printf '  %-16s %s\n' "$image" "$assets/game.png"
+    printf '  %-16s %s\n' "$image" "$assets/$image.webp"
 fi
 for d in normal hard expert master; do
-    printf '  %-16s %s\n' "diff_$d" "$assets/diff_$d.png"
+    printf '  %-16s %s\n' "diff_$d" "$assets/diff_$d.webp"
 done
 for i in $(seq 1 16); do
-    printf '  %-16s %s\n' "diff_torment$i" "$assets/diff_torment$i.png"
+    printf '  %-16s %s\n' "diff_torment$i" "$assets/diff_torment$i.webp"
 done
-printf '  %-16s %s\n' "act1 .. act5" "$assets/act1.jpg .. act5.jpg   (only with discord_act_images = 1)"
+printf '  %-16s %s\n' "act1 .. act5" "$assets/act1.webp .. act5.webp   (only with discord_act_images = 1)"
 echo
 if [ -f "$log" ]; then
     echo "Last discord and sheet lines in $log:"

@@ -1,0 +1,204 @@
+# Installing D3RPC
+
+D3RPC is a custom Discord Rich Presence drop-in for **Diablo III** on
+**NSD3Recomp**. It changes what Discord
+shows on your profile while the game runs. It does not change items, cheats, levels,
+settings or save files. With Discord closed, the game plays as before.
+
+For the project overview, see [README.md](README.md). For how it works, see
+[docs/technical.md](docs/technical.md).
+
+## What you need
+
+1. **NSD3Recomp**, from its
+   release files, unpacked into a
+   folder. Its zip holds the toolchain, so you need nothing else to build.
+2. **Your own copy of the game**, which NSD3Recomp needs for setup and play: the PS4
+   folder `CUSA00242` (or `CUSA00243`, `CUSA00433`, `CUSA00434`), or the Switch `.nup`.
+   NSD3Recomp has no game files of its own.
+3. **A finished NSD3Recomp setup**, so the folder `<data folder>/saves` exists. The data
+   folder is `recompdata` beside the launcher (`NSD3Recomp.exe` or `NSD3Recomp.sh`),
+   unless the setup was started with `--data=<folder>`.
+4. **About 40 GB free** for the setup, plus the build.
+5. **The Discord program** open and signed in
+   on the same computer.
+
+Start NSD3Recomp and load a hero before you add D3RPC. If that does not work, fix it
+first: D3RPC cannot make a broken install work.
+
+## Download
+
+Download the files from the
+[D3RPC releases page](https://github.com/AbyssalEntity/D3RPC/releases):
+
+| File | Use |
+| --- | --- |
+| `D3RPC-linux.zip` | NSD3Recomp built on Linux |
+| `D3RPC-windows.zip` | NSD3Recomp built on Windows |
+| `D3RPC-assets.zip` | pictures only; needed only for your own Discord application |
+| `SHA256SUMS.txt` | checksums for the other files |
+
+Check the checksums if you want to be sure the download is complete. On Linux, put
+the four files in one folder and run `sha256sum -c SHA256SUMS.txt`. On Windows, you
+can compare the output of `certutil -hashfile D3RPC-windows.zip SHA256` with the
+matching line in `SHA256SUMS.txt`.
+
+## Install
+
+1. **Unpack the zip for your system.** You get one folder named `D3RPC`, with
+   `README.txt`, `MANIFEST.txt`, `settings`, `src` and `tools`.
+2. **Copy the `src` folder onto your NSD3Recomp folder.** If the zip also holds a
+   `CMakeLists.txt` or a `cmake` folder, copy those too. On Windows, choose
+   "Replace the files in the destination". On Linux, merge and replace.
+   The drop replaces the Discord files NSD3Recomp has and adds the new headers.
+   Nothing else in your NSD3Recomp folder is touched.
+3. **Build NSD3Recomp again**, the way you built it before. If your setup is already
+   finished, this is only the build step.
+4. **Add the settings lines** from `settings/mods.txt` to
+   `<data folder>/saves/mods.txt`. Keep the lines that are already there. The two
+   sheet lines are optional; use them only with the D3RPC board bot.
+5. **Start the game.** Load a hero, enter a world and pick a difficulty. Wait about
+   15 seconds, then open your own profile in Discord.
+
+The Discord side is already done. The application `962491557716566056` holds every
+picture, so you do not need to touch the Discord developer page unless you want to
+use your own application.
+
+## Settings
+
+Add or change these lines in `<data folder>/saves/mods.txt`. Keep other lines in that
+file as they are.
+
+| Line | Meaning |
+| --- | --- |
+| `discord = 1` | Presence on. `0`, `off` or `false` turns it off. |
+| `discord_app = 962491557716566056` | The Discord application the presence shows under. |
+| `discord_image = game` | The large picture's key. |
+| `discord_act_images = 0` | `1` shows the act's art (`act1`..`act5`) or `rift` instead. |
+| `discord_language = de` | The difficulty name's language. Leave it out for English. |
+| `diff_name_torment6 = ...` | One difficulty's name set by hand. It wins over the language. |
+| `sheet_url = https://.../sheet` | The D3RPC board bot's sheet endpoint. Leave it out to send nothing. |
+| `sheet_key = ...` | The key the bot checks (`BOARD_SHEET_KEY`). Both sheet lines are needed. |
+| `discord_button2 = Join \| https://...` | Optional card button: the server invite. This is the useful one. |
+| `discord_button1 = ... \| https://...` | Optional second card button. |
+
+The game reads `mods.txt` again within about a second, so a new value needs no
+restart. Spaces around a value are ignored. A value of `1` means on; `0`, `off`,
+`false`, `-` and an empty value mean off, in any letter case.
+
+### Difficulty name in your language
+
+Set `discord_language` to `de`, `fr`, `es`, `it`, `pl`, `ru`, `ko`, `zh` or `zh-TW`.
+The small picture's hover then says the difficulty name as the game's own picker
+shows it, for example `Qual VI`, `Tourment VI` or `Мучение VI`. Leave it out for
+English.
+
+To change one name only, add `diff_name_` and the picture's key after it:
+`diff_name_torment6 = Nightmare`. A name set there is used as it is.
+
+### The sheet for the bot
+
+With `sheet_url` and `sheet_key` both set, the game posts the loaded hero's name, the
+character screen's Damage, Toughness and Healing, the main stat, and the names of
+the 13 equipped items to your bot. The request is `POST <sheet_url>` with the key in
+the `X-Sheet-Key` header. Discord's `/info` then shows them.
+
+It posts when the sheet changes and again every 60 to 90 seconds. The bot keeps one
+for five minutes. With either line missing, nothing is built and nothing leaves the
+computer for it. It needs `discord = 1` and the Discord program running, because the
+sheet is keyed by the user id Discord gives the game. It reads no save file and
+sends no item stats or tooltips. Linux needs the system TLS library at run time;
+Windows uses the system HTTP library.
+
+### Buttons on the card
+
+`discord_button1` and `discord_button2` add up to two buttons under the presence.
+Each line is `Label | https://url`. The label is 1 to 32 characters. The URL must
+start with `https://` and is at most 512 characters. An empty or wrong line adds no
+button, and the game log says so once. The buttons are links only: the card cannot
+run anything on the computer.
+
+Button 2 is the useful one: put the server invite there. The board shows with
+`/board` once the bot is in the server, so it needs no button.
+
+## Helper tools
+
+The zip holds three helper scripts in `tools/`. They are Linux shell scripts. On
+Windows, change `saves/mods.txt` by hand; Windows helper tools are planned for a
+later release.
+
+- **`tools/check.sh`** finds your data folder and prints your settings, the picture
+  key each name needs, the last `discord:` and `sheet:` lines of the log, and whether
+  the Discord program is open. Give it the data folder as a path if it picks the
+  wrong one. You can also give the NSD3Recomp folder as a second path to list the
+  seven drop files and their short checksums.
+- **`tools/settings.sh`** shows a menu when run with no arguments. It also takes
+  `list`, `get <name>`, `set <name>=<value>` and `unset <name>`. It keeps every other
+  line of `mods.txt` as it is.
+- **`tools/find-data.sh`** prints the data folder it found and lists the others when
+  there are several.
+
+Examples:
+
+```sh
+./tools/check.sh
+./tools/find-data.sh
+./tools/settings.sh list
+./tools/settings.sh get discord
+./tools/settings.sh set discord_image=game
+./tools/settings.sh unset discord_image
+```
+
+## If it does not work
+
+- **No presence at all.** Is Discord open and signed in? The game log
+  (`<data folder>/logs/d3.log`) must say `discord: connected`. The line
+  `Discord isn't running (or has no IPC socket)` means the game cannot reach
+  Discord.
+- **The Windows zip on Linux.** The game runs, but the presence cannot
+  connect: a Windows named pipe and a Linux socket do not meet. Use the Linux zip.
+- **The build fails.** The drop's files must match your NSD3Recomp source. Take the
+  zip from the newest release.
+- **`/info` shows no gear.** Are `sheet_url` and `sheet_key` both set in `mods.txt`?
+  The game log must say `sheet: posted the sheet (HTTP 200)`. The line
+  `the endpoint answered HTTP 403` means `sheet_key` is not the bot's
+  `BOARD_SHEET_KEY`.
+- **The bot cannot see a card.** Discord hides activities from servers when activity
+  sharing is off. In Discord, open User Settings -> Activity Sharing, turn
+  "Share my activity" on, and use "Friends & All Servers" as the default. In a large
+  server, also check the server's Privacy Settings -> Activity Status.
+- **A button does not show.** Check that the line has `Label | https://url` with a
+  valid label and URL. A wrong line adds no button and the game log says so once.
+- **A quick check.** Run `./tools/check.sh`. For a data folder that it does not find,
+  run `./tools/find-data.sh` or give the path to `check.sh`.
+
+## Pictures for your own Discord application
+
+The default application `962491557716566056` already holds every picture. You need
+`D3RPC-assets.zip` only if you make your own application in Discord.
+
+The zip holds WebP pictures at the top level. Upload each file under the key that is
+its file name without `.webp`:
+
+- `game.webp` -> key `game`
+- `diff_normal.webp`, `diff_hard.webp`, `diff_expert.webp`, `diff_master.webp`
+  -> keys of the same names
+- `diff_torment1.webp` .. `diff_torment16.webp` -> keys of the same names
+- `act1.webp` .. `act5.webp` -> keys `act1` .. `act5` (only if
+  `discord_act_images = 1`)
+- `game-1024.webp` -> upload as the App Icon under General Information
+- `difficulty-sheet.webp` -> reference sheet only; do not upload it
+
+Then put your application's id in `discord_app` in `saves/mods.txt`. The icon beside
+your name in a voice channel is that application's icon; the game cannot change it.
+See also [`assets/README.txt`](assets/README.txt).
+
+## Licence and more help
+
+D3RPC changes NSD3Recomp's source, so it is **GPL-3.0-or-later**, the same licence.
+The pictures are cut from screens of the owner's own copy of the game for their own
+Discord profile. Do not sell them.
+
+- [Project overview](README.md)
+- [Technical details](docs/technical.md)
+- [Releases](https://github.com/AbyssalEntity/D3RPC/releases)
