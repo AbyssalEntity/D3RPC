@@ -18,3 +18,8 @@ src/recomp/src/host/discord.cpp, and keeps the Linux one for
 D3RPC-linux.zip. tools/sync.py does not write this folder, so a sync with a new
 NSD3Recomp release never replaces it: check it after a release changes the other
 file (tools/compile-check.sh compiles both).
+
+License
+-------
+GPL-3.0-or-later, like the rest of D3RPC. See LICENSE and NOTICE.txt at the
+repository root.
