@@ -27,9 +27,10 @@ The Windows zip holds a second copy of `src/host/discord.cpp`: it is
 fixes (`src/windows/README.txt` explains each one). `tools/package.sh` puts it in place of
 the first one when it builds the Windows zip.
 
-`MANIFEST.txt` in each zip gives every file's size and SHA-256, and names the system the
-zip is for. No other file in your NSD3Recomp folder is written, and no save file is read
-or changed.
+`MANIFEST.txt` in each zip gives every other file's size and SHA-256, and names the
+system the zip is for. Both drop-in zips also hold `LICENSE` and `NOTICE.txt`;
+`D3RPC-assets.zip` holds `NOTICE.txt` with the pictures. No other file in your
+NSD3Recomp folder is written, and no save file is read or changed.
 
 ## What goes to Discord
 
@@ -123,9 +124,10 @@ for the file names and upload steps for your own application.
 ## Settings parsing
 
 `mods.txt` is read again within about a second, so a new value needs no restart. Spaces
-around a value are ignored. For on/off settings, `1` means on; `0`, `off`, `false`, `-`
-and an empty value mean off, in any letter case. See [INSTALL.md](../INSTALL.md#settings)
-for the full settings table, language codes, sheet lines and card buttons.
+around a value are ignored. For on/off settings, empty, `0`, `-`, `off` and `false`
+mean off in any letter case; any other value means on. See
+[INSTALL.md](../INSTALL.md#settings) for the full settings table, language codes,
+sheet lines and card buttons.
 
 ## Never a hang
 
@@ -177,9 +179,9 @@ release in its own checkout: it syncs against that older source tree, runs the s
 text, sheet-send, Linux/Windows compile and package checks, and stops a release if
 they fail. If fewer than two upstream releases exist, that check is skipped. The release
 uses the newest NSD3Recomp release for naming and build output; the previous-release
-check uses the older tag as a gate, and nothing is published for that older release. A new NSD3Recomp release starts at
-`<version>-1`; another release for the same NSD3Recomp adds one to the last number.
-Nothing is published when nothing changed.
+check uses the older tag as a gate, and nothing is published for that older release.
+A new NSD3Recomp release starts at `<version>-1`; another release for the same
+NSD3Recomp adds one to the last number. Nothing is published when nothing changed.
 
 The workflow builds the zips in `dist/` and attaches them to the GitHub release. It
 does not commit the built zips to `main`; it commits only `VERSION` and changed drop
@@ -208,11 +210,11 @@ Repeat the same steps in a separate checkout with the previous NSD3Recomp releas
 run the compatibility check by hand.
 
 `tools/package.sh` builds the two drop-in zips one at a time. They hold the same files
-but one: the Discord code is `src/recomp/src/host/discord.cpp` for Linux (a socket)
-and `src/windows/host/discord.cpp` for Windows (the named pipe, with the Windows
-fixes listed in `src/windows/README.txt`). So the two zips have different checksums, and
-each one fits the system it names. The workflow attaches the files from `dist/` to the
-GitHub release.
+except one: the Discord code is `src/recomp/src/host/discord.cpp` for Linux (a
+socket) and `src/windows/host/discord.cpp` for Windows (the named pipe, with the
+Windows fixes listed in `src/windows/README.txt`). So the two zips have different
+checksums, and each one fits the system it names. The workflow attaches the files
+from `dist/` to the GitHub release.
 
 ## Tests
 
@@ -230,13 +232,26 @@ button settings in order, button 2 alone, and that a button URL that is not HTTP
 no button.
 
 `tests/package_test.sh` builds the Linux and Windows zips in a temporary folder and
-checks that each holds its own system's `discord.cpp` and every file of the drop, with
-correct manifests and `SHA256SUMS.txt`.
+checks that each holds its own system's `discord.cpp` and every file of the drop,
+with `LICENSE`, `NOTICE.txt`, correct manifests and `SHA256SUMS.txt`.
+`tests/doctor_test.sh` checks the doctor report on temporary data folders: hidden
+`sheet_key` values, CRLF settings and the on/off rule.
+
+`tools/doctor.sh` prints one support report: the data folder, settings with
+`sheet_key` hidden, recent log lines, the Discord socket state and the drop file
+hashes. It only reads files and never changes them.
 
 `tools/find-data.sh` prints the data folder it found, so `tools/check.sh` and
 `tools/settings.sh` work with no path. `tools/settings.sh` changes the settings from a
 terminal and keeps every other line of `mods.txt` as it is. These helper tools are
 Linux shell scripts; Windows helper tools are planned.
+
+## License
+
+D3RPC and its changes are **GPL-3.0-or-later**, the same license as NSD3Recomp.
+See [LICENSE](../LICENSE) for the full text. Both drop-in zips include it with
+[NOTICE.txt](../NOTICE.txt), which also gives the terms for the pictures in
+`assets/`.
 
 ## Windows builds on Linux
 
