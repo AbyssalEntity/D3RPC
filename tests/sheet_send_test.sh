@@ -118,17 +118,37 @@ else:
         body = None
         bad.append("the body is not JSON: %r" % request["body"][:120])
     if body is not None:
+        if body.get("v") != 2:
+            bad.append("version is %r" % body.get("v"))
         if body.get("user") != "246810121416182022":
             bad.append("user is %r" % body.get("user"))
         if body.get("hero") != "Sonya":
             bad.append("hero is %r" % body.get("hero"))
         if [body.get("damage"), body.get("toughness"), body.get("healing"), body.get("mainstat")] != [123456, 7890, 4321, 999]:
             bad.append("the four numbers are %r, %r, %r, %r" % (body.get("damage"), body.get("toughness"), body.get("healing"), body.get("mainstat")))
+        if [body.get("class"), body.get("level"), body.get("paragon"), body.get("hardcore"), body.get("season"), body.get("played_seconds")] != ["Barbarian", 70, 812, True, 34, 123456]:
+            bad.append("the v2 hero fields are %r" % [body.get(k) for k in ("class", "level", "paragon", "hardcore", "season", "played_seconds")])
+        if "deaths" in body:
+            bad.append("deaths is sent without a confirmed counter")
+        if body.get("currency") != {"gold": 123456789, "blood_shards": 1200}:
+            bad.append("currency is %r" % body.get("currency"))
+        if body.get("session") != {"monsters": 100, "elites": 5, "gold": 50000}:
+            bad.append("session is %r" % body.get("session"))
+        if body.get("party") != ["Tide"]:
+            bad.append("party is %r" % body.get("party"))
+        if body.get("stats") != {"attack_speed": 1.8, "crit_chance": 55.0, "crit_damage": 480.0, "cooldown_reduction": 35.0, "area_damage": 80.0, "life": 650000, "armor": 9000, "all_resist": 1200}:
+            bad.append("stats are %r" % body.get("stats"))
+        if body.get("skills") != {"active": [{"name": "Bash", "rune": "Punish"}], "passive": ["Ruthless"]}:
+            bad.append("skills are %r" % body.get("skills"))
         items = body.get("items", [])
         if len(items) != 13:
             bad.append("the sheet has %d items" % len(items))
-        if items and items[0] != {"slot": "Head", "name": "Skull Grasp"}:
+        if items and items[0] != {"slot": "Head", "name": "Skull Grasp", "quality": 9, "ancient": True, "primal": True}:
             bad.append("the first item is %r" % (items[0] if items else None))
+        if len(items) > 1 and items[1].get("ancient") is not False:
+            bad.append("the second item is %r" % items[1])
+        if len(request["body"].encode("utf-8")) > 16384:
+            bad.append("the body is over the 16 KB cap")
 if bad:
     print("FAIL: " + "; ".join(bad))
     sys.exit(1)

@@ -13,7 +13,7 @@ WHAT IS IN THIS ZIP
   VERSION           the D3RPC build version
   settings/mods.txt settings lines to add to the game
   src/              files to copy onto your NSD3Recomp folder
-  tools/            helper scripts for Linux (check, doctor, settings, find-data)
+  tools/            helper tools for Linux and Windows (check, doctor, settings, find-data)
 
 INSTALL IN SHORT
   Take D3RPC-linux.zip or D3RPC-windows.zip from
@@ -29,11 +29,12 @@ FULL STEPS, SETTINGS AND HELP
   troubleshooting and picture keys are in INSTALL.md:
   https://github.com/AbyssalEntity/D3RPC/blob/main/INSTALL.md
 
-  If something does not work, run tools/doctor.sh (a Linux shell script; skip it if you cannot run it on Windows) and paste its report in an issue.
-  It hides sheet_key; remove any bot token or secret first.
+  If something does not work, run tools/doctor.sh (Windows: tools\doctor.cmd)
+  and paste its report in an issue. It hides sheet_key; remove any bot token
+  or secret first.
 
-  The tools in tools/ are Linux shell scripts. Windows helper tools are
-  planned for a later release; on Windows, edit saves/mods.txt by hand.
+  The tools in tools/ need Python 3: the .sh wrappers are for Linux and the
+  .cmd wrappers are for Windows (they use the NSD3Recomp toolchain's Python).
 
 LICENSE
   The game code here is NSD3Recomp's, GPL-3.0-or-later; see LICENSE for the

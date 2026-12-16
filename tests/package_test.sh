@@ -96,6 +96,10 @@ want_readme = read(os.path.join(root, "README.txt"))
 want_license = read(os.path.join(root, "LICENSE"))
 want_notice = read(os.path.join(root, "NOTICE.txt"))
 want_settings = read(os.path.join(root, "settings", "mods.txt"))
+want_tool = read(os.path.join(root, "tools", "d3rpc.py"))
+win_only = ["check.cmd", "doctor.cmd", "d3rpc.cmd", "find-data.cmd", "settings.cmd", "install.ps1"]
+want_install_sh = read(os.path.join(root, "tools", "install.sh"))
+want_install_ps1 = read(os.path.join(root, "tools", "install.ps1"))
 zip_names = []
 for name, system, discord_source in (
         ("D3RPC-linux.zip", "Linux", os.path.join(root, "src", "recomp", "src", "host", "discord.cpp")),
@@ -110,14 +114,36 @@ for name, system, discord_source in (
         bad = z.testzip()
         if bad:
             problems.append("%s has a bad entry: %s" % (name, bad))
-        names = sorted(n for n in z.namelist() if not n.endswith("/"))
+        infos = {i.filename: i for i in z.infolist() if not i.is_dir()}
+        names = sorted(infos)
         zip_names.append(names)
         held = {n: z.read(n) for n in names}
     for need in ("MANIFEST.txt", "README.txt", "LICENSE", "NOTICE.txt", "VERSION",
-                 "settings/mods.txt", "tools/check.sh", "tools/find-data.sh",
-                 "tools/settings.sh", "tools/doctor.sh"):
+                 "settings/mods.txt", "tools/d3rpc.py", "tools/check.sh",
+                 "tools/find-data.sh", "tools/settings.sh", "tools/doctor.sh",
+                 "tools/install.sh"):
         if PREFIX + need not in held:
             problems.append("%s lacks %s" % (name, need))
+    if held.get(PREFIX + "tools/d3rpc.py") != want_tool:
+        problems.append("%s has the wrong tools/d3rpc.py" % name)
+    if held.get(PREFIX + "tools/install.sh") != want_install_sh:
+        problems.append("%s has the wrong tools/install.sh" % name)
+    for script in ("check.sh", "find-data.sh", "settings.sh", "doctor.sh", "install.sh"):
+        mode = (infos.get(PREFIX + "tools/" + script).external_attr >> 16) & 0o777
+        if not mode & 0o111:
+            problems.append("%s tools/%s is not executable" % (name, script))
+    for cmd in win_only:
+        entry = PREFIX + "tools/" + cmd
+        if system == "Windows":
+            if entry not in held:
+                problems.append("%s lacks tools/%s" % (name, cmd))
+            else:
+                src = (os.path.join(root, "tools", "windows", cmd) if cmd.endswith(".cmd")
+                       else os.path.join(root, "tools", cmd))
+                if held[entry] != read(src):
+                    problems.append("%s has the wrong tools/%s" % (name, cmd))
+        elif entry in held:
+            problems.append("%s should not hold the Windows tool tools/%s" % (name, cmd))
     listed = set()
     for rel in drop_files:
         entry = PREFIX + "src/recomp/" + rel
@@ -166,8 +192,15 @@ for name, system, discord_source in (
             problems.append("%s MANIFEST.txt omits: %s" % (name, ", ".join(missing)))
         if extra:
             problems.append("%s MANIFEST.txt has extra: %s" % (name, ", ".join(extra)))
-if len(zip_names) == 2 and zip_names[0] != zip_names[1]:
-    problems.append("the Linux and Windows zips hold different file names")
+if len(zip_names) == 2:
+    linux_names, windows_names = set(zip_names[0]), set(zip_names[1])
+    want_extra = set(PREFIX + "tools/" + cmd for cmd in win_only)
+    if linux_names - windows_names:
+        problems.append("the Windows zip lacks files the Linux zip holds: %s"
+                        % ", ".join(sorted(linux_names - windows_names)))
+    if windows_names - linux_names != want_extra:
+        problems.append("the Windows zip's extra files are not the expected Windows tools: %s"
+                        % ", ".join(sorted(windows_names - linux_names)))
 
 assets_dir = os.path.join(root, "assets")
 assets_zip = os.path.join(dist, "D3RPC-assets.zip")

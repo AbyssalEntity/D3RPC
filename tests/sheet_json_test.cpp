@@ -1,6 +1,7 @@
 // Test for the sheet JSON (src/host/sheet_json.h): the endpoint's own format, one line, every
 // text whole UTF-8, no broken number, and never a byte past the end of the caller's buffer.
-// The exact JSON pinned below is the same text the bot's own test parses (board_test.py).
+// Sheet v2 adds optional fields; the v1 fields keep their names and types. The exact JSON
+// pinned below is the same text the bot's own test parses (board_test.py).
 //
 //   g++ -std=c++17 -Wall -I src/recomp/src/host tests/sheet_json_test.cpp -o /tmp/sheet_json_test
 //   /tmp/sheet_json_test
@@ -121,10 +122,11 @@ int main()
     const D3Sheet tSample = Sample();
     const size_t nSample = D3SheetBuildJson(szJson, sizeof szJson, tSample);
     Check("the exact JSON the bot takes", szJson,
-          "{\"v\":1,\"user\":\"123456789012345678\",\"hero\":\"Kadala\","
+          "{\"v\":2,\"user\":\"123456789012345678\",\"hero\":\"Kadala\","
           "\"damage\":4270000,\"toughness\":31000000,\"healing\":120000,\"mainstat\":21400,"
-          "\"items\":[{\"slot\":\"Head\",\"name\":\"Mask of the Searing Sky\"},"
-          "{\"slot\":\"Right Hand\",\"name\":\"The Furnace\"}]}");
+          "\"items\":[{\"slot\":\"Head\",\"name\":\"Mask of the Searing Sky\","
+          "\"ancient\":false,\"primal\":false},{\"slot\":\"Right Hand\","
+          "\"name\":\"The Furnace\",\"ancient\":false,\"primal\":false}]}");
     CheckNumber("the length returned is the text's length", nSample, strlen(szJson));
 
     // 2. Thirteen items: every one is sent, the commas are right, and the text stays whole UTF-8.
@@ -150,9 +152,10 @@ int main()
     tName.tItems[0].szName = "Ka\"da\\la";
     D3SheetBuildJson(szJson, sizeof szJson, tName);
     Check("a quote and a backslash are escaped", szJson,
-          "{\"v\":1,\"user\":\"123456789012345678\",\"hero\":\"Kadala\","
+          "{\"v\":2,\"user\":\"123456789012345678\",\"hero\":\"Kadala\","
           "\"damage\":4270000,\"toughness\":31000000,\"healing\":120000,\"mainstat\":21400,"
-          "\"items\":[{\"slot\":\"Neck\",\"name\":\"Ka\\\"da\\\\la\"}]}");
+          "\"items\":[{\"slot\":\"Neck\",\"name\":\"Ka\\\"da\\\\la\","
+          "\"ancient\":false,\"primal\":false}]}");
     tName.tItems[0].szName = u8"Kadála";
     D3SheetBuildJson(szJson, sizeof szJson, tName);
     CheckTrue("a UTF-8 name is kept whole", strstr(szJson, u8"\"Kadála\"") != NULL);
@@ -235,11 +238,12 @@ int main()
     CheckTrue("a one-byte buffer is cleared", szOne[0] == 0);
     char szExact[D3_SHEET_MAX];
     memset(szExact, 0xAA, sizeof szExact);
-    const size_t nWant = strlen("{\"v\":1,\"user\":\"123456789012345678\",\"hero\":\"Kadala\","
+    const size_t nWant = strlen("{\"v\":2,\"user\":\"123456789012345678\",\"hero\":\"Kadala\","
                                "\"damage\":4270000,\"toughness\":31000000,\"healing\":120000,"
                                "\"mainstat\":21400,\"items\":[{\"slot\":\"Head\","
-                               "\"name\":\"Mask of the Searing Sky\"},{\"slot\":\"Right Hand\","
-                               "\"name\":\"The Furnace\"}]}");
+                               "\"name\":\"Mask of the Searing Sky\",\"ancient\":false,"
+                               "\"primal\":false},{\"slot\":\"Right Hand\","
+                               "\"name\":\"The Furnace\",\"ancient\":false,\"primal\":false}]}");
     CheckNumber("a buffer of exactly the text and its 0 works",
                 D3SheetBuildJson(szExact, nWant + 1, tSample), nWant);
     CheckTrue("one byte less is not enough", D3SheetBuildJson(szExact, nWant, tSample) == 0);
@@ -253,6 +257,193 @@ int main()
     D3SheetBuildJson(szJson, sizeof szJson, tFull);
     CheckNumber("a count over thirteen sends thirteen", (size_t)Count(szJson, "\"slot\":"),
                 D3_SHEET_SLOTS);
+
+    // 9. Sheet v2: every new field, in the exact JSON the bot reads.
+    D3Sheet tV2 = Sample();
+    tV2.szClass = "Barbarian";
+    tV2.nLevel = 70;
+    tV2.nParagon = 812;
+    tV2.bHardcore = true;
+    tV2.uSeason = 34;
+    tV2.uPlayedSeconds = 123456;
+    tV2.uDeaths = 42;
+    tV2.bHasCurrency = true;
+    tV2.uGold = 123456789;
+    tV2.uBloodShards = 1200;
+    tV2.bHasSession = true;
+    tV2.uSessionMonsters = 100;
+    tV2.uSessionElites = 5;
+    tV2.uSessionGold = 50000;
+    tV2.bHasParty = true;
+    tV2.nParty = 2;
+    tV2.arParty[0] = "Tide";
+    tV2.arParty[1] = "Arno";
+    tV2.uStats = D3_SHEET_STAT_ATTACK_SPEED | D3_SHEET_STAT_CRIT_CHANCE |
+                 D3_SHEET_STAT_CRIT_DAMAGE | D3_SHEET_STAT_COOLDOWN_REDUCTION |
+                 D3_SHEET_STAT_AREA_DAMAGE | D3_SHEET_STAT_LIFE |
+                 D3_SHEET_STAT_ARMOR | D3_SHEET_STAT_ALL_RESIST;
+    tV2.flAttackSpeed = 1.8;
+    tV2.flCritChance = 55.0;
+    tV2.flCritDamage = 480.0;
+    tV2.flCooldownReduction = 35.0;
+    tV2.flAreaDamage = 80.0;
+    tV2.uLife = 650000;
+    tV2.uArmor = 9000;
+    tV2.uAllResist = 1200;
+    tV2.nActive = 2;
+    tV2.tActive[0].szName = "Bash";
+    tV2.tActive[0].szRune = "Punish";
+    tV2.tActive[1].szName = "Whirlwind";
+    tV2.tActive[1].szRune = NULL;
+    tV2.nPassive = 2;
+    tV2.arPassive[0] = "Ruthless";
+    tV2.arPassive[1] = "Berserker Rage";
+    tV2.tItems[0].nQuality = 9;
+    tV2.tItems[0].bAncient = true;
+    tV2.tItems[0].bPrimal = false;
+    tV2.tItems[1].nQuality = 9;
+    tV2.tItems[1].bAncient = true;
+    tV2.tItems[1].bPrimal = true;
+    const size_t nV2 = D3SheetBuildJson(szJson, sizeof szJson, tV2);
+    Check("the exact sheet v2 JSON", szJson,
+          "{\"v\":2,\"user\":\"123456789012345678\",\"hero\":\"Kadala\","
+          "\"damage\":4270000,\"toughness\":31000000,\"healing\":120000,\"mainstat\":21400,"
+          "\"class\":\"Barbarian\",\"level\":70,\"paragon\":812,\"hardcore\":true,"
+          "\"season\":34,\"played_seconds\":123456,\"deaths\":42,"
+          "\"currency\":{\"gold\":123456789,\"blood_shards\":1200},"
+          "\"session\":{\"monsters\":100,\"elites\":5,\"gold\":50000},"
+          "\"party\":[\"Tide\",\"Arno\"],"
+          "\"stats\":{\"attack_speed\":1.8,\"crit_chance\":55.0,\"crit_damage\":480.0,"
+          "\"cooldown_reduction\":35.0,\"area_damage\":80.0,\"life\":650000,"
+          "\"armor\":9000,\"all_resist\":1200},"
+          "\"skills\":{\"active\":[{\"name\":\"Bash\",\"rune\":\"Punish\"},"
+          "{\"name\":\"Whirlwind\"}],\"passive\":[\"Ruthless\",\"Berserker Rage\"]},"
+          "\"items\":[{\"slot\":\"Head\",\"name\":\"Mask of the Searing Sky\","
+          "\"quality\":9,\"ancient\":true,\"primal\":false},{\"slot\":\"Right Hand\","
+          "\"name\":\"The Furnace\",\"quality\":9,\"ancient\":true,\"primal\":true}]}");
+    CheckNumber("the v2 length returned is the text's length", nV2, strlen(szJson));
+    CheckTrue("v2 keeps the v1 fields",
+              strstr(szJson, "\"damage\":4270000,\"toughness\":31000000,\"healing\":120000,\"mainstat\":21400") != NULL);
+
+    // 10. Optional v2 fields are left out when unset.
+    D3Sheet tMin = Sample();
+    D3SheetBuildJson(szJson, sizeof szJson, tMin);
+    CheckTrue("minimal sheet has no class", strstr(szJson, "\"class\":") == NULL);
+    CheckTrue("minimal sheet has no level", strstr(szJson, "\"level\":") == NULL);
+    CheckTrue("minimal sheet has no paragon", strstr(szJson, "\"paragon\":") == NULL);
+    CheckTrue("minimal sheet has no hardcore", strstr(szJson, "\"hardcore\":") == NULL);
+    CheckTrue("minimal sheet has no season", strstr(szJson, "\"season\":") == NULL);
+    CheckTrue("minimal sheet has no played_seconds", strstr(szJson, "\"played_seconds\":") == NULL);
+    CheckTrue("minimal sheet has no deaths", strstr(szJson, "\"deaths\":") == NULL);
+    CheckTrue("minimal sheet has no currency", strstr(szJson, "\"currency\":") == NULL);
+    CheckTrue("minimal sheet has no session", strstr(szJson, "\"session\":") == NULL);
+    CheckTrue("minimal sheet has no party", strstr(szJson, "\"party\":") == NULL);
+    CheckTrue("minimal sheet has no stats", strstr(szJson, "\"stats\":") == NULL);
+    CheckTrue("minimal sheet has no skills", strstr(szJson, "\"skills\":") == NULL);
+
+    // 11. Only the stats whose bit is set are sent, and decimals keep up to two digits.
+    D3Sheet tStat = Sample();
+    tStat.uStats = D3_SHEET_STAT_ATTACK_SPEED | D3_SHEET_STAT_LIFE;
+    tStat.flAttackSpeed = 1.8;
+    tStat.uLife = 650000;
+    D3SheetBuildJson(szJson, sizeof szJson, tStat);
+    CheckTrue("only the set stats are sent",
+              strstr(szJson, "\"stats\":{\"attack_speed\":1.8,\"life\":650000}") != NULL);
+    D3Sheet tDec = Sample();
+    tDec.uStats = D3_SHEET_STAT_CRIT_CHANCE | D3_SHEET_STAT_CRIT_DAMAGE |
+                  D3_SHEET_STAT_COOLDOWN_REDUCTION;
+    tDec.flCritChance = 0.05;
+    tDec.flCritDamage = 12.34;
+    tDec.flCooldownReduction = 0.0;
+    D3SheetBuildJson(szJson, sizeof szJson, tDec);
+    CheckTrue("decimals keep up to two digits",
+              strstr(szJson, "\"crit_chance\":0.05,\"crit_damage\":12.34,\"cooldown_reduction\":0.0") != NULL);
+
+    // 12. Unusable v2 texts are left out, never cut; valid ones stay.
+    D3Sheet tBad = Sample();
+    tBad.szClass = "Bad\xFF" "Class";
+    tBad.bHasParty = true;
+    tBad.nParty = 3;
+    tBad.arParty[0] = "Tide";
+    tBad.arParty[1] = "Bad\xFFName";
+    tBad.arParty[2] = "Invalid Name";
+    tBad.nActive = 2;
+    tBad.tActive[0].szName = "Bash";
+    tBad.tActive[0].szRune = "Bad\xFFRune";
+    tBad.tActive[1].szName = "Invalid Skill";
+    tBad.nPassive = 1;
+    tBad.arPassive[0] = "Ruthless";
+    D3SheetBuildJson(szJson, sizeof szJson, tBad);
+    CheckTrue("a broken class name is left out", strstr(szJson, "\"class\":") == NULL);
+    CheckTrue("a broken party name is left out", strstr(szJson, "\"party\":[\"Tide\"]") != NULL);
+    CheckTrue("a broken rune is left out", strstr(szJson, "\"name\":\"Bash\"}") != NULL);
+    CheckTrue("a game error skill name is left out", strstr(szJson, "Invalid Skill") == NULL);
+    CheckTrue("a valid passive is kept", strstr(szJson, "\"passive\":[\"Ruthless\"]") != NULL);
+
+    // 13. Counts are clamped, not trusted.
+    D3Sheet tClamp = Sample();
+    tClamp.bHasParty = true;
+    tClamp.nParty = 9;
+    for (int i = 0; i < D3_SHEET_PARTY; i++)
+    {
+        tClamp.arParty[i] = "P";
+    }
+    tClamp.nActive = 9;
+    for (int i = 0; i < D3_SHEET_SKILLS; i++)
+    {
+        tClamp.tActive[i].szName = "S";
+    }
+    tClamp.nPassive = 9;
+    for (int i = 0; i < D3_SHEET_PASSIVES; i++)
+    {
+        tClamp.arPassive[i] = "T";
+    }
+    D3SheetBuildJson(szJson, sizeof szJson, tClamp);
+    CheckNumber("party count is clamped", (size_t)Count(szJson, "\"P\""), D3_SHEET_PARTY);
+    CheckNumber("active skill count is clamped", (size_t)Count(szJson, "\"name\":\"S\""), D3_SHEET_SKILLS);
+    CheckNumber("passive skill count is clamped", (size_t)Count(szJson, "\"T\""), D3_SHEET_PASSIVES);
+
+    // 14. A full v2 sheet (13 items, 6 skills, 4 passives, 3 party, all stats) fits 16 KB.
+    D3Sheet tBig = tV2;
+    tBig.nItems = D3_SHEET_SLOTS;
+    for (int i = 0; i < D3_SHEET_SLOTS; i++)
+    {
+        tBig.tItems[i].szSlot = kSlots[i];
+        tBig.tItems[i].szName = kNames[i];
+        tBig.tItems[i].nQuality = 9;
+        tBig.tItems[i].bAncient = true;
+        tBig.tItems[i].bPrimal = true;
+    }
+    tBig.nActive = D3_SHEET_SKILLS;
+    for (int i = 0; i < D3_SHEET_SKILLS; i++)
+    {
+        tBig.tActive[i].szName = "Skill Name";
+        tBig.tActive[i].szRune = "Rune Name";
+    }
+    tBig.nPassive = D3_SHEET_PASSIVES;
+    for (int i = 0; i < D3_SHEET_PASSIVES; i++)
+    {
+        tBig.arPassive[i] = "Passive Name";
+    }
+    tBig.nParty = D3_SHEET_PARTY;
+    for (int i = 0; i < D3_SHEET_PARTY; i++)
+    {
+        tBig.arParty[i] = "Party Name";
+    }
+    const size_t nBig = D3SheetBuildJson(szJson, sizeof szJson, tBig);
+    CheckNumber("the sheet buffer is 16 KB", D3_SHEET_MAX, 16384);
+    CheckTrue("a full v2 sheet fits the 16 KB buffer", nBig > 0 && nBig < D3_SHEET_MAX);
+    CheckNumber("the full v2 sheet has 13 items", (size_t)Count(szJson, "\"slot\":"), D3_SHEET_SLOTS);
+    CheckTrue("the full v2 sheet closes the JSON", nBig > 0 && strcmp(szJson + nBig - 3, "}]}") == 0);
+
+    // 15. Quality 0 is left out; a positive quality is sent.
+    D3Sheet tQ = Sample();
+    tQ.nItems = 1;
+    tQ.tItems[0].szSlot = "Head";
+    tQ.tItems[0].szName = "Mask";
+    tQ.tItems[0].nQuality = 0;
+    D3SheetBuildJson(szJson, sizeof szJson, tQ);
+    CheckTrue("quality 0 is left out", strstr(szJson, "\"quality\":") == NULL);
 
     printf("\n%d check(s), %d failed\n", s_nChecks, s_nFailed);
     return s_nFailed ? 1 : 0;

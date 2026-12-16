@@ -65,6 +65,10 @@ RELEASE_PATHS = [
     "tools/find-data.sh",
     "tools/settings.sh",
     "tools/doctor.sh",
+    "tools/d3rpc.py",
+    "tools/windows",
+    "tools/install.sh",
+    "tools/install.ps1",
     "tools/package.sh",
     "tools/make-zip.py",
 ]
@@ -938,9 +942,11 @@ def run_tests(repo, upstream_dir, env, full=True):
         ["./tests/sheet_send_test.sh", "./src/recomp"],
         ["./tests/doctor_test.sh"],
         ["./tests/socket_fail_test.sh"],
+        ["./tests/tools_test.sh"],
         ["./tests/wire_test.sh"],
         ["./tools/compile-check.sh"],
         ["./tests/package_test.sh"],
+        ["./tests/install_test.sh"],
     ]
     for step in steps:
         run_step(step, repo, test_env)

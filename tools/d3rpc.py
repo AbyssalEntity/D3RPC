@@ -1,0 +1,906 @@
+#!/usr/bin/env python3
+"""D3RPC helper tools: find the data folder, check the settings and log, make a
+support report, and read or change settings in mods.txt. One file for Linux and
+Windows; the shell and .cmd files beside it are thin wrappers that call it.
+
+  d3rpc.py find-data [games folder ...]
+  d3rpc.py check [data folder] [NSD3Recomp folder]
+  d3rpc.py doctor [data folder] [NSD3Recomp folder]
+  d3rpc.py settings [data folder] [list | get <name> | set <name>=<value> |
+                                   unset <name> | menu]
+
+Only Python 3's standard library is used. It only reads files, except for
+`settings set` and `settings unset`, which change mods.txt. The sheet_key value
+is never printed.
+"""
+import contextlib
+import glob
+import hashlib
+import io
+import os
+import platform
+import re
+import shutil
+import socket
+import stat
+import sys
+import tempfile
+
+DROP_FILES = [
+    "src/host/discord.cpp",
+    "src/host/presence_activity.h",
+    "src/host/sheet_json.h",
+    "src/host/sheet_post.h",
+    "src/host/mod_settings.cpp",
+    "src/mods/presence.cpp",
+    "src/compat/d3_mod_settings.h",
+]
+
+
+def here_dir():
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def tool_name():
+    """The name the user typed, for usage lines. The shell wrapper sets
+    D3RPC_TOOL_NAME; a direct python call uses the script name."""
+    return os.environ.get("D3RPC_TOOL_NAME") or os.path.basename(sys.argv[0])
+
+
+def read_lines(path):
+    """Text lines with all line endings (CRLF included) removed."""
+    with open(path, "r", encoding="utf-8", errors="replace", newline=None) as f:
+        return f.read().splitlines()
+
+
+def looks_like_data(folder):
+    saves = os.path.join(folder, "saves")
+    if not os.path.isdir(saves):
+        return False
+    for rel in (("saves", "mods.txt"), ("logs", "d3.log"),
+                ("build", "d3"), ("build", "d3.exe")):
+        if os.path.isfile(os.path.join(folder, *rel)):
+            return True
+    return False
+
+
+def has_our_settings(folder):
+    path = os.path.join(folder, "saves", "mods.txt")
+    try:
+        with open(path, "rb") as f:
+            return b"discord_app" in f.read().lower()
+    except OSError:
+        return False
+
+
+def steam_library_roots(home):
+    vdfs = [os.path.join(home, ".steam", "steam", "steamapps", "libraryfolders.vdf")]
+    for pf in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles")):
+        if pf:
+            vdfs.append(os.path.join(pf, "Steam", "steamapps", "libraryfolders.vdf"))
+    roots = []
+    for vdf in vdfs:
+        try:
+            with open(vdf, "r", encoding="utf-8", errors="replace") as f:
+                text = f.read()
+        except OSError:
+            continue
+        for lib in re.findall(r'"path"[^"]*"([^"]*)"', text):
+            if lib:
+                roots.append(os.path.join(lib, "steamapps", "common"))
+    return roots
+
+
+def find_data_roots(args):
+    if args:
+        return list(args)
+    home = os.path.expanduser("~")
+    here = here_dir()
+    roots = [
+        os.getcwd(),
+        os.path.dirname(here),
+        os.path.join(home, "Games"),
+        os.path.join(home, "games"),
+        os.path.join(home, ".local", "share", "NSD3Recomp"),
+        os.path.join(home, ".steam", "steam", "steamapps", "common"),
+    ]
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        roots.append(os.path.join(local, "NSD3Recomp"))
+    for pf in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles")):
+        if pf:
+            roots.append(os.path.join(pf, "NSD3Recomp"))
+            roots.append(os.path.join(pf, "Steam", "steamapps", "common"))
+    if os.name != "nt":
+        for d in sorted(glob.glob("/mnt/*")):
+            if os.path.isdir(d):
+                roots.append(d)
+    roots.extend(steam_library_roots(home))
+    return roots
+
+
+def scan_saves_dirs(root, limit=50):
+    """Like: find <root> -maxdepth 5 -type d -name saves | head -50."""
+    found = []
+    root = os.path.abspath(root)
+    if not os.path.isdir(root):
+        return found
+    base_depth = root.rstrip(os.sep).count(os.sep)
+    for current, dirs, _files in os.walk(root, followlinks=False):
+        dirs.sort()
+        depth = current.rstrip(os.sep).count(os.sep) - base_depth
+        if depth >= 5:
+            dirs[:] = []
+        if os.path.basename(current) == "saves":
+            found.append(current)
+            if len(found) >= limit:
+                break
+    return found
+
+
+def find_data(args, show_also=True, emit=True):
+    """Returns (path or "", exit code). With emit, the picked path goes to stdout
+    (the find-data command); the other commands capture it instead."""
+    env = os.environ.get("D3_DATA", "")
+    if env:
+        if looks_like_data(env):
+            if emit:
+                sys.stdout.write(env + "\n")
+            return env, 0
+        sys.stderr.write("find-data: D3_DATA=%s is not a data folder (no saves/ in it)\n" % env)
+        return "", 1
+
+    roots = find_data_roots(args)
+    found = []
+    seen = set()
+    for root in roots:
+        if not root or not os.path.isdir(root):
+            continue
+        for saves in scan_saves_dirs(root):
+            candidate = os.path.dirname(saves)
+            if not looks_like_data(candidate):
+                continue
+            if candidate in seen:
+                continue
+            seen.add(candidate)
+            found.append(candidate)
+
+    if not found:
+        sys.stderr.write("find-data: no data folder found. Give its path: %s /path/to/data\n"
+                         % tool_name())
+        return "", 1
+
+    pick = found[0]
+    for candidate in found:
+        if has_our_settings(candidate):
+            pick = candidate
+            break
+    if show_also:
+        for candidate in found:
+            if candidate != pick:
+                sys.stderr.write("find-data: also here: %s\n" % candidate)
+    if emit:
+        sys.stdout.write(pick + "\n")
+    return pick, 0
+
+
+def read_mods_value(mods, name):
+    """The last value of one setting, as the game reads it. Empty if not set."""
+    value = ""
+    try:
+        lines = read_lines(mods)
+    except OSError:
+        return ""
+    for raw in lines:
+        line = raw.lstrip(" \t")
+        if line == "" or line[0] in "#;[":
+            continue
+        parts = re.split(r"[ \t=]+", line)
+        if parts and parts[0] == name:
+            val = re.sub(r"^[^ \t=]+[ \t]*=?[ \t]*", "", line)
+            val = val.replace("\r", "")
+            val = val.rstrip(" \t")
+            value = val
+    return value
+
+
+def is_on(value):
+    low = (value or "").lower()
+    if low in ("", "0", "-", "off", "false"):
+        return False
+    return True
+
+
+def short_hash(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()[:16]
+
+
+def drop_file_sizes(recomp):
+    """Returns (lines, missing) for the seven drop files."""
+    lines = []
+    missing = 0
+    base = os.path.join(recomp, "src", "recomp")
+    for rel in DROP_FILES:
+        path = os.path.join(base, *rel.split("/"))
+        if os.path.isfile(path):
+            lines.append("  %-42s %8s bytes  %s"
+                         % (rel, os.path.getsize(path), short_hash(path)))
+        else:
+            lines.append("  %-42s MISSING" % rel)
+            missing = 1
+    return lines, missing
+
+
+def find_discord_socket():
+    dirs = [
+        os.environ.get("XDG_RUNTIME_DIR", ""),
+        os.environ.get("TMPDIR", ""),
+        os.environ.get("TMP", ""),
+        os.environ.get("TEMP", ""),
+        "/tmp",
+    ]
+    for d in dirs:
+        if not d:
+            continue
+        for sub in ("", "/app/com.discordapp.Discord", "/snap.discord"):
+            pattern = os.path.join(d + sub, "discord-ipc-*")
+            for s in sorted(glob.glob(pattern)):
+                try:
+                    if stat.S_ISSOCK(os.stat(s).st_mode):
+                        return s
+                except OSError:
+                    pass
+    if os.name == "nt":
+        for i in range(10):
+            pipe = r"\\.\pipe\discord-ipc-%d" % i
+            if os.path.exists(pipe):
+                return pipe
+    return ""
+
+
+def scrub_line(line, sheet_key):
+    line = (line or "").replace("\r", "")
+    if sheet_key:
+        line = line.replace(sheet_key, "(hidden)")
+    line = re.sub(r"((token|DISCORD_TOKEN|sheet_key)\s*[:=]\s*)\S+",
+                  r"\1(hidden)", line, flags=re.I)
+    line = re.sub(r"(mods:\s+sheet_key\s+).*", r"\1(hidden)", line, flags=re.I)
+    return line
+
+
+def cmd_check(args):
+    tool = tool_name()
+    data = args[0] if len(args) > 0 else ""
+    recomp = args[1] if len(args) > 1 else ""
+    out = []
+    if not data:
+        # check.sh hides find-data's own message; only the usage line is shown.
+        with contextlib.redirect_stderr(io.StringIO()):
+            path, code = find_data([], show_also=False, emit=False)
+        if code == 0 and path:
+            data = path
+            out.append("Data folder: %s" % data)
+    if not data:
+        sys.stdout.write("\n".join(out + [
+            "usage: %s <path to the game's data folder (it holds saves/ and logs/)>" % tool
+        ]) + "\n")
+        return 2
+
+    mods = os.path.join(data, "saves", "mods.txt")
+    log = os.path.join(data, "logs", "d3.log")
+    assets = os.path.join(here_dir(), "..", "assets")
+    assets = os.path.normpath(assets) if os.path.isdir(assets) else ""
+
+    def asset_file(key):
+        if assets:
+            return "%s/%s.webp" % (assets, key)
+        return "%s.webp in D3RPC-assets.zip" % key
+
+    if not os.path.isfile(mods):
+        sys.stdout.write("\n".join(out + [
+            "No %s yet. Start the game once: it makes the file." % mods
+        ]) + "\n")
+        return 1
+
+    app = read_mods_value(mods, "discord_app")
+    image = read_mods_value(mods, "discord_image")
+    acts = read_mods_value(mods, "discord_act_images")
+    on = read_mods_value(mods, "discord")
+    sheet_url = read_mods_value(mods, "sheet_url")
+    sheet_key = read_mods_value(mods, "sheet_key")
+
+    out.append("discord            %s" % (on if on else "(not set: the presence is off)"))
+    out.append("discord_app        %s" % (app if app else "(not set: nothing is sent)"))
+    out.append("discord_image      %s" % (image if image else "(not set: no large picture)"))
+    out.append("discord_act_images %s   (1: act1..act5 take over the large picture)"
+               % (acts if acts else "0"))
+    out.append("sheet_url          %s"
+               % (sheet_url if sheet_url else "(not set: the sheet is off)"))
+    if sheet_key:
+        out.append("sheet_key          (set, %d bytes)" % len(sheet_key))
+    else:
+        out.append("sheet_key          (not set: the sheet is off)")
+    out.append("")
+    out.append("Keys the game asks for, and the file to upload under each:")
+    if image:
+        out.append("  %-16s %s" % (image, asset_file(image)))
+    for name in ("normal", "hard", "expert", "master"):
+        key = "diff_" + name
+        out.append("  %-16s %s" % (key, asset_file(key)))
+    for i in range(1, 17):
+        key = "diff_torment%d" % i
+        out.append("  %-16s %s" % (key, asset_file(key)))
+    if assets:
+        acts_hint = "%s/act1.webp .. act5.webp" % assets
+    else:
+        acts_hint = "act1.webp .. act5.webp in D3RPC-assets.zip"
+    out.append("  %-16s %s   (only with discord_act_images = 1)"
+               % ("act1 .. act5", acts_hint))
+    out.append("")
+    if os.path.isfile(log):
+        out.append("Last discord and sheet lines in %s:" % log)
+        shown = []
+        for line in read_lines(log):
+            if re.search(r"discord|sheet", line, re.I):
+                shown.append(scrub_line(line, sheet_key))
+        shown = shown[-6:]
+        if shown:
+            out.extend(shown)
+        else:
+            out.append("  (none yet)")
+    else:
+        out.append("No %s yet. Start the game." % log)
+
+    if recomp:
+        out.append("")
+        out.append("The seven files in %s:" % recomp)
+        lines, missing = drop_file_sizes(recomp)
+        out.extend(lines)
+        if missing == 0:
+            out.append("  (the short checksums should match the lines in MANIFEST.txt in the zip)")
+        else:
+            out.append("  Copy the zip's src folder onto %s, then build again." % recomp)
+
+    found = find_discord_socket()
+    out.append("")
+    if found:
+        out.append("Discord: open (it talks at %s)" % found)
+    else:
+        out.append("Discord: not open. Start the Discord program, then start the game again.")
+
+    low = (on or "").lower()
+    if low == "":
+        state = "not set in %s" % mods
+    elif low in ("0", "-", "off", "false"):
+        state = "off (%s)" % on
+    else:
+        state = "on"
+
+    out.append("")
+    if sheet_url and sheet_key:
+        out.append("Sheet: on (%s). The log must say \"sheet: posted the sheet (HTTP 200)\"."
+                   % sheet_url)
+    else:
+        out.append("Sheet: off (needs sheet_url and sheet_key in mods.txt).")
+
+    out.append("")
+    out.append("RESULT: discord %s." % state)
+    if found and state == "on":
+        out.append("        The presence should show within 15 seconds of the game starting.")
+    sys.stdout.write("\n".join(out) + "\n")
+    return 0
+
+
+def system_name():
+    if hasattr(os, "uname"):
+        u = os.uname()
+        return "%s %s %s" % (u.sysname, u.release, u.machine)
+    return "%s %s %s" % (platform.system(), platform.release(), platform.machine())
+
+
+def probe_socket(path):
+    """Returns 'open' or 'refused'."""
+    if os.name == "nt":
+        # A named pipe exists only while its server holds it; no connect test here.
+        return "open"
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(1)
+        s.connect(path)
+        s.close()
+        return "open"
+    except OSError:
+        return "refused"
+
+
+def cmd_doctor(args):
+    tool = tool_name()
+    out = []
+    if len(args) > 2:
+        sys.stdout.write("\n".join([
+            "usage: %s [path to the game's data folder] [path to the NSD3Recomp folder]" % tool,
+            "RESULT: too many paths.",
+        ]) + "\n")
+        return 2
+
+    data = args[0] if len(args) > 0 else ""
+    recomp = args[1] if len(args) > 1 else ""
+
+    if data:
+        if not os.path.isdir(data):
+            sys.stdout.write("\n".join([
+                "Not a data folder: %s" % data,
+                "RESULT: wrong data folder path. Give the folder that holds saves/ and logs/.",
+            ]) + "\n")
+            return 2
+        if not os.path.isdir(os.path.join(data, "saves")):
+            sys.stdout.write("\n".join([
+                "Not a data folder: %s (no saves/ folder in it)" % data,
+                "RESULT: wrong data folder path. Give the folder that holds saves/ and logs/.",
+            ]) + "\n")
+            return 2
+        data = os.path.abspath(data)
+    else:
+        path, code = find_data([], show_also=True, emit=False)
+        if code != 0 or not path:
+            sys.stdout.write("RESULT: no data folder found. Give its path: %s /path/to/data [path to NSD3Recomp folder]\n"
+                             % tool)
+            return 2
+        data = path
+
+    if recomp:
+        if not os.path.isdir(recomp):
+            sys.stdout.write("\n".join([
+                "Not an NSD3Recomp folder: %s" % recomp,
+                "RESULT: wrong NSD3Recomp folder path.",
+            ]) + "\n")
+            return 2
+        recomp = os.path.abspath(recomp)
+
+    mods = os.path.join(data, "saves", "mods.txt")
+    log = os.path.join(data, "logs", "d3.log")
+    missing = 0
+    on = ""
+    sheet_url = ""
+    sheet_key = ""
+
+    out.append("D3RPC doctor report")
+    out.append("System: %s" % system_name())
+    out.append("Data folder: %s" % data)
+    if recomp:
+        out.append("NSD3Recomp folder: %s" % recomp)
+    else:
+        out.append("NSD3Recomp folder: (not given; pass it as the second path to list the drop files)")
+    out.append("")
+
+    if recomp:
+        out.append("D3RPC drop files:")
+        lines, missing = drop_file_sizes(recomp)
+        out.extend(lines)
+        if missing == 0:
+            out.append("  (all seven present; the short hashes should match MANIFEST.txt in the zip)")
+        else:
+            out.append("  Copy the zip's src folder onto %s, then build again." % recomp)
+    else:
+        out.append("D3RPC drop files: (not checked; give the NSD3Recomp folder as the second path)")
+    out.append("")
+
+    if os.path.isfile(mods):
+        on = read_mods_value(mods, "discord")
+        app = read_mods_value(mods, "discord_app")
+        image = read_mods_value(mods, "discord_image")
+        acts = read_mods_value(mods, "discord_act_images")
+        language = read_mods_value(mods, "discord_language")
+        sheet_url = read_mods_value(mods, "sheet_url")
+        sheet_key = read_mods_value(mods, "sheet_key")
+        out.append("Settings in %s:" % mods)
+        out.append("  discord            %s" % (on if on else "(not set)"))
+        out.append("  discord_app        %s" % (app if app else "(not set)"))
+        out.append("  discord_image      %s" % (image if image else "(not set)"))
+        out.append("  discord_act_images %s" % (acts if acts else "(not set)"))
+        out.append("  discord_language   %s" % (language if language else "(not set)"))
+        out.append("  sheet_url          %s" % (sheet_url if sheet_url else "(not set)"))
+        if sheet_key:
+            out.append("  sheet_key          (set, hidden)")
+        else:
+            out.append("  sheet_key          (not set)")
+        for name in ("discord_button1", "discord_button2"):
+            value = read_mods_value(mods, name)
+            out.append("  %s          %s" % (name, "(set)" if value else "(not set)"))
+    else:
+        out.append("Settings: no %s yet. Start the game once: it makes the file." % mods)
+    out.append("")
+
+    log_lines = read_lines(log) if os.path.isfile(log) else []
+
+    if os.path.isfile(log):
+        out.append("Last log lines from %s:" % log)
+        for label, pattern in (("discord", "discord:"), ("sheet", "sheet:")):
+            matches = [line for line in log_lines if pattern in line.lower()]
+            shown = [scrub_line(line, sheet_key) for line in matches[-5:]]
+            if shown:
+                out.append("  %s:" % label)
+                for line in shown:
+                    out.append("    " + line)
+            else:
+                out.append("  %s: (none yet)" % label)
+    else:
+        out.append("Log: no %s yet. Start the game once." % log)
+    out.append("")
+
+    log_state = ""
+    if os.path.isfile(log):
+        for line in log_lines:
+            s = line.replace("\r", "")
+            if re.fullmatch(r"discord: connected[ \t]*", s):
+                log_state = "discord: connected"
+            elif s.startswith("discord: cannot connect: "):
+                log_state = s
+            elif re.match(r"^discord: Discord isn.t running", s):
+                log_state = "discord: cannot connect: no Discord socket found (old build)"
+            elif re.match(r"^discord: Discord did not answer the handshake", s):
+                log_state = "discord: cannot connect: the Discord socket gave no answer (old build)"
+            elif re.match(r"^discord: discord_app ", s):
+                log_state = s
+
+    out.append("Discord log check:")
+    log_kind = ""
+    log_fix = ""
+    if not os.path.isfile(log):
+        out.append("  State: no log yet. Start the game once.")
+        log_kind = "no log yet"
+    elif not log_state:
+        out.append("  State: no Discord line in the log (the game never got to Discord).")
+        low = (on or "").lower()
+        if low in ("0", "-", "off", "false"):
+            log_kind = "discord off"
+            log_fix = ("Discord presence is off in mods.txt (discord = %s). "
+                       "Set discord = 1, then start the game again." % on)
+        elif low == "":
+            log_kind = "discord not set"
+            log_fix = ("discord is not set in mods.txt. Add discord = 1, then start the game again.")
+        else:
+            log_kind = "no Discord line"
+            log_fix = ("The log has no Discord line, so the game never got to Discord. "
+                       "Check discord_app in mods.txt, load a hero, and look for a new discord: line.")
+    else:
+        if log_state == "discord: connected":
+            out.append("  State: connected (the log says discord: connected).")
+            log_kind = "connected"
+        elif "refused the connection" in log_state:
+            out.append("  State: Discord refused the connection (stale socket file).")
+            log_kind = "Discord refused connection"
+            log_fix = ("The Discord socket refused the connection. Quit Discord fully "
+                       "(tray icon -> Quit) and open it again. The game reconnects by itself "
+                       "within 15 seconds.")
+        elif "taken or busy" in log_state:
+            out.append("  State: the Discord socket is taken or busy.")
+            log_kind = "Discord socket taken"
+            log_fix = ("Another program may hold the Discord socket, or it did not answer "
+                       "as Discord. Restart Discord (quit from the tray, then open it again). "
+                       "The game reconnects by itself within 15 seconds.")
+        elif "gave no answer" in log_state:
+            out.append("  State: the Discord socket gave no answer.")
+            log_kind = "Discord socket empty"
+            log_fix = ("The Discord socket gave no answer. Restart Discord (quit from the "
+                       "tray, then open it again). The game reconnects by itself within 15 seconds.")
+        elif "closed the handshake" in log_state:
+            out.append("  State: Discord closed the handshake.")
+            log_kind = "Discord refused handshake"
+            log_fix = ("Discord refused the game's connection. Check discord_app in mods.txt "
+                       "(the application id), then restart Discord. The game reconnects by "
+                       "itself within 15 seconds.")
+        elif "no Discord socket found" in log_state:
+            out.append("  State: no Discord socket found.")
+            log_kind = "no Discord socket"
+            log_fix = ("Discord is closed or has no socket. Open Discord and sign in; "
+                       "the game reconnects by itself within 15 seconds.")
+        elif "discord_app" in log_state:
+            out.append("  State: discord_app is not a valid application id.")
+            log_kind = "discord_app bad"
+            log_fix = "Set discord_app in mods.txt to the Discord application id (a number)."
+        else:
+            out.append("  State: unknown Discord line in the log.")
+            log_kind = "unknown"
+    if log_fix:
+        out.append("  Fix: %s" % log_fix)
+    out.append("")
+
+    discord_sock = find_discord_socket()
+    sock_state = "none"
+    if discord_sock:
+        sock_state = probe_socket(discord_sock)
+    if sock_state == "open":
+        out.append("Discord: open (socket %s)" % discord_sock)
+    elif sock_state == "refused":
+        out.append("Discord: socket file present, but it refuses connections (%s)" % discord_sock)
+    else:
+        out.append("Discord: not open (no IPC socket found)")
+
+    low = (on or "").lower()
+    if low == "":
+        state = "not set in mods.txt"
+    elif low in ("0", "-", "off", "false"):
+        state = "off (discord = %s)" % on
+    else:
+        state = "on"
+    if sheet_url and sheet_key:
+        sheet_state = "on"
+    else:
+        sheet_state = "off"
+
+    out.append("")
+    code = 0 if os.path.isfile(mods) else 1
+    result = "RESULT: discord %s" % state
+    if sock_state == "open":
+        result += "; Discord open"
+    elif sock_state == "refused":
+        result += "; Discord socket refused"
+    else:
+        result += "; Discord not open"
+    result += "; sheet %s" % sheet_state
+    if log_kind:
+        result += "; log: %s" % log_kind
+    if recomp:
+        if missing == 0:
+            result += "; drop files complete"
+        else:
+            result += "; drop files incomplete"
+    if not os.path.isfile(mods):
+        result += "; no mods.txt yet"
+    out.append(result + ".")
+    sys.stdout.write("\n".join(out) + "\n")
+    return code
+
+
+def split_mods_text(text):
+    """Lines as the shell awk saw them: one record per line, ending dropped."""
+    parts = text.split("\n")
+    if parts and parts[-1] == "":
+        parts.pop()
+    return parts
+
+
+def key_of_line(line):
+    key = line.lstrip(" \t")
+    if key == "" or key[0] in "#;[":
+        return None
+    parts = re.split(r"[ \t=]+", key)
+    return parts[0] if parts else None
+
+
+def write_mods(mods, records):
+    folder = os.path.dirname(mods) or "."
+    tmp = ""
+    try:
+        fd, tmp = tempfile.mkstemp(prefix=os.path.basename(mods) + ".tmp.", dir=folder)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            for line in records:
+                f.write(line + "\n")
+        try:
+            shutil.copymode(mods, tmp)
+        except OSError:
+            try:
+                os.chmod(tmp, 0o644)
+            except OSError:
+                pass
+        os.replace(tmp, mods)
+        tmp = ""
+        return True
+    except OSError:
+        if not tmp:
+            sys.stderr.write("cannot make a temporary file beside %s\n" % mods)
+        return False
+    finally:
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
+
+def settings_set(mods, name, value):
+    try:
+        with open(mods, "r", encoding="utf-8", errors="replace", newline="") as f:
+            text = f.read()
+    except OSError:
+        return False
+    done = False
+    records = []
+    for line in split_mods_text(text):
+        key = key_of_line(line)
+        if key == name:
+            if not done:
+                records.append("%s = %s" % (name, value))
+                done = True
+            continue
+        records.append(line)
+    if not done:
+        records.append("%s = %s" % (name, value))
+    if write_mods(mods, records):
+        sys.stdout.write("%s = %s\n" % (name, value))
+        return True
+    return False
+
+
+def settings_unset(mods, name):
+    try:
+        with open(mods, "r", encoding="utf-8", errors="replace", newline="") as f:
+            text = f.read()
+    except OSError:
+        return False
+    records = []
+    for line in split_mods_text(text):
+        if key_of_line(line) == name:
+            continue
+        records.append(line)
+    if write_mods(mods, records):
+        sys.stdout.write("%s taken out\n" % name)
+        return True
+    return False
+
+
+SECRET_SETTINGS = ("sheet_key",)
+
+
+def settings_list(mods):
+    try:
+        with open(mods, "r", encoding="utf-8", errors="replace", newline="") as f:
+            text = f.read()
+    except OSError:
+        return False
+    for line in split_mods_text(text):
+        if line.strip(" \t\r") == "":
+            continue
+        if line.startswith("#") or line.startswith(";"):
+            continue
+        key = key_of_line(line)
+        if key and key.lower() in SECRET_SETTINGS:
+            value = read_mods_value(mods, key)
+            sys.stdout.write("%s = %s\n" % (key, "(set, hidden)" if value else ""))
+        else:
+            sys.stdout.write(line + "\n")
+    return True
+
+
+def settings_menu(mods):
+    while True:
+        on = read_mods_value(mods, "discord")
+        if on in ("1", "on", "yes", "true"):
+            state = "on"
+        elif on == "":
+            state = "on (the build's value)"
+        else:
+            state = "off"
+        sys.stdout.write("\n")
+        sys.stdout.write("mods.txt: %s\n" % mods)
+        sys.stdout.write("  1  Discord presence  %s\n" % state)
+        sys.stdout.write("  2  the large picture  %s\n" % read_mods_value(mods, "discord_image"))
+        sys.stdout.write("  3  act pictures       %s\n" % read_mods_value(mods, "discord_act_images"))
+        sys.stdout.write("  4  name language      %s\n" % read_mods_value(mods, "discord_language"))
+        sys.stdout.write("  5  the application    %s\n" % read_mods_value(mods, "discord_app"))
+        sys.stdout.write("  6  show every setting\n")
+        sys.stdout.write("  0  done\n")
+        sys.stdout.write("Choose a number: ")
+        sys.stdout.flush()
+        choice = sys.stdin.readline()
+        if choice == "":
+            break
+        choice = choice.rstrip("\r\n")
+        if choice == "1":
+            if state == "off":
+                settings_set(mods, "discord", "1")
+                sys.stdout.write("discord is on\n")
+            else:
+                settings_set(mods, "discord", "0")
+                sys.stdout.write("discord is off\n")
+        elif choice == "2":
+            settings_set(mods, "discord_image",
+                         ask("Picture name", read_mods_value(mods, "discord_image")))
+        elif choice == "3":
+            if read_mods_value(mods, "discord_act_images") == "1":
+                settings_set(mods, "discord_act_images", "0")
+            else:
+                settings_set(mods, "discord_act_images", "1")
+        elif choice == "4":
+            settings_set(mods, "discord_language",
+                         ask("Language code (en, de, fr, es, it, pl, ru, ko, zh, zh-TW), or empty for English",
+                             read_mods_value(mods, "discord_language")))
+        elif choice == "5":
+            settings_set(mods, "discord_app",
+                         ask("Application id (a number)", read_mods_value(mods, "discord_app")))
+        elif choice == "6":
+            sys.stdout.write("\n")
+            settings_list(mods)
+        elif choice in ("0", ""):
+            break
+        else:
+            sys.stdout.write("Not a number on the list.\n")
+
+
+def ask(question, current):
+    sys.stdout.write("%s [%s]: " % (question, current))
+    sys.stdout.flush()
+    answer = sys.stdin.readline()
+    if answer == "":
+        return current
+    answer = answer.rstrip("\r\n")
+    return answer if answer else current
+
+
+def cmd_settings(args):
+    tool = tool_name()
+    args = list(args)
+    data = ""
+    if args and os.path.isdir(args[0]):
+        data = args[0]
+        args.pop(0)
+    if not data:
+        path, code = find_data([], show_also=True, emit=False)
+        if code != 0 or not path:
+            sys.stdout.write("No data folder. Give its path: %s /path/to/data list\n" % tool)
+            return 2
+        data = path
+    mods = os.path.join(data, "saves", "mods.txt")
+    if not os.path.isfile(mods):
+        sys.stdout.write("No %s. Start the game with D3RPC once; it makes the file.\n" % mods)
+        return 1
+
+    command = args[0] if args else "menu"
+    usage = "usage: %s [data folder] list | get <name> | set <name>=<value> | unset <name>" % tool
+    if command == "list":
+        settings_list(mods)
+        return 0
+    if command == "get":
+        if len(args) < 2:
+            sys.stdout.write(usage + "\n")
+            return 2
+        value = read_mods_value(mods, args[1])
+        if args[1].lower() in SECRET_SETTINGS and value:
+            value = "(set, hidden)"
+        sys.stdout.write(value + "\n")
+        return 0
+    if command == "set":
+        if len(args) < 2:
+            sys.stdout.write(usage + "\n")
+            return 2
+        arg = args[1]
+        if "=" in arg:
+            name, value = arg.split("=", 1)
+        else:
+            name = value = arg
+        return 0 if settings_set(mods, name, value) else 1
+    if command == "unset":
+        if len(args) < 2:
+            sys.stdout.write(usage + "\n")
+            return 2
+        return 0 if settings_unset(mods, args[1]) else 1
+    if command in ("menu", ""):
+        settings_menu(mods)
+        return 0
+    sys.stdout.write(usage + "\n")
+    return 2
+
+
+def main():
+    if len(sys.argv) < 2:
+        sys.stdout.write("usage: d3rpc.py find-data|check|doctor|settings ...\n")
+        return 2
+    command = sys.argv[1]
+    args = sys.argv[2:]
+    if command == "find-data":
+        _path, code = find_data(args)
+        return code
+    if command == "check":
+        return cmd_check(args)
+    if command == "doctor":
+        return cmd_doctor(args)
+    if command == "settings":
+        return cmd_settings(args)
+    sys.stdout.write("usage: d3rpc.py find-data|check|doctor|settings ...\n")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

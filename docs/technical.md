@@ -17,7 +17,7 @@ holds those too.
 | `src/host/discord.cpp` | the connection to Discord: a named pipe on Windows, a socket on Linux; it also starts the sheet's send |
 | `src/host/presence_activity.h` | the text rules, the difficulty names and their keys, the mission-name guard |
 | `src/mods/presence.cpp` | reads the area, act, class, level, Paragon, experience, party and difficulty from the game; builds the sheet |
-| `src/host/sheet_json.h` | the sheet the bot's endpoint takes: the hero, four numbers and the 13 items, with its own test |
+| `src/host/sheet_json.h` | the sheet the bot's endpoint takes: v1 fields plus optional v2 fields (stats, skills, progress, item quality), with its own test |
 | `src/host/sheet_post.h` | the sheet's send: Discord's user id, the newest sheet, the HTTPS POST with the key |
 | `src/host/mod_settings.cpp` | the settings reader: one rule for on and off |
 | `src/compat/d3_mod_settings.h` | that rule in the header the game shares |
@@ -86,6 +86,24 @@ Healing (`GetDPSValue`, `GetEHPValue`, `GetHealingValue`), the hero's main attri
 and the 13 equipped items with their slots (`cgtPlayerInventorySlotsEquippedOnly`, then
 `ACDInventoryGetItemInSlot` and `ItemGetDisplayName`). No item stats, affixes or tooltips
 are read; nothing comes from a save file.
+
+Sheet v2 keeps every v1 field and adds optional fields: class (full name), level,
+Paragon, Hardcore, season (`GameGetCurrentSeason`), play time
+(`PlayerGetPlayedSeconds`), currency (`GetCurrencyAmount`: gold and blood shards),
+session counts (`tConsoleCounters`: monsters, elites, gold picked up), party (other
+local members from `PartyGetLocalMembers`; empty when alone), stats (attack speed,
+critical hit chance and damage, cooldown reduction, area damage, life, armor, all
+resistance), skills (up to six active skills with runes from
+`tSavedData.tActiveSkills` and up to four passives from `snoTraits`, named by
+`PowerGetNameLabel` / `PowerGetRuneName`) and item quality, ancient and primal flags
+(`ItemGetQualityLevel`, `ItemGetAncientRank`). Every new field is optional; a missing
+or unusable value is left out, and every text passes the same UTF-8 and game-error
+guard as v1 names. The body limit is 16 KB (`D3_SHEET_MAX` 16384), matching the bot's
+cap. All resistance is the average of the six damage types, the same average the
+game's damage reduction uses. Hero deaths are not sent yet: the game's accessible
+counters (`Player.nDeaths` and `STAT_COUNTER_PLAYER_DEATHS`) count PVP deaths only. A
+new mod sends v2; an old bot refuses it, so deploy the bot before the mod; an old
+mod's v1 sheet still works with a new bot.
 
 The host thread posts the JSON when it changes, and again every 60 to 90 seconds so the
 bot, which keeps a sheet for five minutes, still has a live one. The request is
@@ -239,9 +257,11 @@ PYTHONDONTWRITEBYTECODE=1 python3 tests/updater_e2e_test.py
 ./tests/sheet_send_test.sh ./src/recomp   # the sheet's HTTPS send, with no bot needed
 ./tests/doctor_test.sh
 ./tests/socket_fail_test.sh
+./tests/tools_test.sh                     # the shared helper tool and its wrappers
 ./tests/wire_test.sh                      # sends a presence to a stand-in Discord
 D3RPC_UPSTREAM=$PWD/upstream ./tools/compile-check.sh   # Linux, Windows if compiler
 tests/package_test.sh                     # builds both zips twice and checks them
+./tests/install_test.sh                   # install, repair, uninstall on copies
 ./tools/package.sh                        # dist/D3RPC-linux.zip, -windows.zip, -assets.zip
 ```
 
@@ -260,10 +280,11 @@ from `dist/` to the GitHub release.
 `tests/run.sh` checks the presence text rules: line length and cut points (including
 multi-byte characters and text cut mid-character), the mission-name guard, the
 difficulty names and hovers, the language names, the on/off rule, and the sheet JSON
-builder. `tests/sheet_send_test.sh` sends that JSON through the real host code to a
-local HTTPS server with a certificate for `localhost`: one request with the key and
-the 13-item body, and no request when only the address or only the key is set. It also
-checks the address parser, the status reader and the READY user id.
+builder (v1 and v2 fields, optional fields, decimal formatting, text guards, clamping
+and the 16 KB fit). `tests/sheet_send_test.sh` sends that JSON through the real host
+code to a local HTTPS server with a certificate for `localhost`: one request with the
+key and the 13-item v2 body, and no request when only the address or only the key is
+set. It also checks the address parser, the status reader and the READY user id.
 
 `tests/wire_test.sh` sends one presence through the real host to a stand-in Discord
 and reads the JSON back. It checks the user id from the stand-in's READY frame, both
@@ -288,15 +309,34 @@ Discord log state.
 `tests/socket_fail_test.sh` checks the one-line `discord: cannot connect:` reasons
 (no socket, refused, empty, taken, handshake closed) against a stand-in.
 
-`tools/doctor.sh` prints one support report: the data folder, settings with
-`sheet_key` hidden, recent log lines, the Discord socket state, the log's last
-`discord:` state with a `Fix:` line when connecting failed, and the drop file
-hashes. It only reads files and never changes them.
+`tools/d3rpc.py` is one shared Python 3 tool (standard library only) that does the
+work of all four helpers. `tools/check.sh`, `doctor.sh`, `settings.sh` and
+`find-data.sh` are thin Linux wrappers; the Windows zip also holds `tools/d3rpc.cmd`
+and `check.cmd`, `doctor.cmd`, `settings.cmd`, `find-data.cmd` wrappers. The wrappers
+find Python from `D3RPC_PYTHON`, PATH, or the NSD3Recomp toolchain
+(`toolchain/python/...`). `doctor` prints one support report: the data folder,
+settings with `sheet_key` hidden, recent log lines, the Discord socket state, the
+log's last `discord:` state with a `Fix:` line when connecting failed, and the drop
+file hashes. It only reads files and never changes them. `find-data` prints the data
+folder it found, so `check` and `settings` work with no path. `settings` changes the
+settings from a terminal and keeps every other line of `mods.txt` as it is.
 
-`tools/find-data.sh` prints the data folder it found, so `tools/check.sh` and
-`tools/settings.sh` work with no path. `tools/settings.sh` changes the settings from a
-terminal and keeps every other line of `mods.txt` as it is. These helper tools are
-Linux shell scripts; Windows helper tools are planned.
+`tests/tools_test.sh` checks the shared helper tool through the Linux wrappers:
+find-data, check, settings list/get/set/unset/menu, CRLF and duplicate keys, hidden
+`sheet_key`/token values, and that only the temporary copy of `mods.txt` changes.
+
+`tools/install.sh` (Linux) and `tools/install.ps1` (Windows) install the drop from a
+release zip: they check `SHA256SUMS.txt` and `MANIFEST.txt` (no unlisted files or
+malformed lines), compare the drop `VERSION` base with `<recomp>/release.txt`, copy
+only `src/recomp/**`, back up replaced files under `<data>/d3rpc-installer/backup/`,
+keep the release files under `<data>/d3rpc-installer/drop/`, and add only missing
+settings lines to `saves/mods.txt`. `repair` re-applies the saved drop; `uninstall`
+restores the backups and removes added files and untouched added settings lines.
+Both release zips carry `tools/install.sh`; the Windows zip also carries
+`tools/install.ps1`. `tests/install_test.sh` runs install, idempotent re-run, repair,
+uninstall, wrong version, bad checksum, missing paths, `--zip`, `--system windows`,
+broken manifests, a missing NSD3Recomp folder on uninstall and data auto-find on
+temporary copies.
 
 ## License
 

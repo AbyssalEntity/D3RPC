@@ -69,6 +69,27 @@ The Discord side is already done. The application `962491557716566056` holds eve
 picture, so you do not need to touch the Discord developer page unless you want to
 use your own application.
 
+### One-line installer
+
+On Linux, one command installs D3RPC into your NSD3Recomp folder, backs up the
+files it replaces, checks the release checksums and adds the missing settings
+lines to `saves/mods.txt`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/AbyssalEntity/D3RPC/main/tools/install.sh | bash -s -- install
+```
+
+Add `--recomp /path/to/NSD3Recomp --data /path/to/data` if the folders are not
+found. Use `repair` to restore the drop files and `uninstall` to put the
+original NSD3Recomp files back. The installer keeps its backup and the release
+files in `<data>/d3rpc-installer/`. It never changes save files; it only adds
+missing D3RPC lines to `saves/mods.txt`. Rebuild NSD3Recomp after installing or
+uninstalling. Windows has `tools/install.ps1` with the same actions. Both release
+zips include `tools/install.sh`; the Windows zip also includes `tools/install.ps1`,
+so repair and uninstall work offline. The one-line download needs the repository
+and its releases to be public; until then use `--release-dir` with the downloaded
+release files.
+
 ## Settings
 
 Add or change these lines in `<data folder>/saves/mods.txt`. Keep other lines in that
@@ -105,8 +126,16 @@ To change one name only, add `diff_name_` and the picture's key after it:
 
 With `sheet_url` and `sheet_key` both set, the game posts the loaded hero's name, the
 character screen's Damage, Toughness and Healing, the main stat, and the names of
-the 13 equipped items to your bot. The request is `POST <sheet_url>` with the key in
-the `X-Sheet-Key` header. Discord's `/player` then shows them.
+the 13 equipped items to your bot. It also sends optional sheet v2 data: class,
+level, Paragon, Hardcore, season, play time, gold and blood shards, this session's
+monster, elite and gold counts, party names (sent, but `/player` does not show
+them), character-sheet stats, the six active skills with runes and four passives,
+and each item's quality, ancient and primal flags. The request is
+`POST <sheet_url>` with the key in the `X-Sheet-Key` header. Discord's `/player`
+then shows the stats, skills, progress and gear marks.
+
+Sheet v2 needs a bot that accepts v2; update the bot before this mod. Older bots
+refuse the v2 sheet. The body is at most 16 KB. Hero deaths are not sent yet.
 
 It posts when the sheet changes and again every 60 to 90 seconds. The bot keeps one
 for five minutes. With either line missing, nothing is built and nothing leaves the
@@ -135,27 +164,34 @@ who has it off.
 
 ## Helper tools
 
-The zip holds four helper scripts in `tools/`. They are Linux shell scripts. On
-Windows, change `saves/mods.txt` by hand; Windows helper tools are planned for a
-later release.
+The zip holds four helper tools in `tools/`. One shared Python 3 file,
+`tools/d3rpc.py`, does the work; the `.sh` files are thin wrappers for Linux
+and the `.cmd` files are thin wrappers for Windows. They need Python 3: on
+Linux use `python3` (or set `D3RPC_PYTHON`), and on Windows the wrappers use
+the NSD3Recomp toolchain's `toolchain\python\python.exe` (or `python` on
+PATH). Run them from the unpacked D3RPC folder; give the data folder as a
+path if they pick the wrong one.
 
-- **`tools/check.sh`** finds your data folder and prints your settings, the picture
+- **`tools/check.sh`** (Windows: `tools\check.cmd`) finds your data folder and
+  prints your settings, the picture
   key each name needs, the last `discord:` and `sheet:` lines of the log, and whether
   the Discord program is open. Give it the data folder as a path if it picks the
   wrong one. You can also give the NSD3Recomp folder as a second path to list the
   seven drop files and their short checksums.
-- **`tools/doctor.sh`** prints one support report: the data folder, settings with
+- **`tools/doctor.sh`** (Windows: `tools\doctor.cmd`) prints one support
+  report: the data folder, settings with
   `sheet_key` hidden, the last log lines, the Discord socket state, a check of the
   log's last Discord state with a `Fix:` line when the game could not connect, and
   the drop files when you give the NSD3Recomp folder. Paste it in an issue; remove
   any bot token or secret first.
-- **`tools/settings.sh`** shows a menu when run with no arguments. It also takes
+- **`tools/settings.sh`** (Windows: `tools\settings.cmd`) shows a menu when run
+  with no arguments. It also takes
   `list`, `get <name>`, `set <name>=<value>` and `unset <name>`. It keeps every other
   line of `mods.txt` as it is.
-- **`tools/find-data.sh`** prints the data folder it found and lists the others when
-  there are several.
+- **`tools/find-data.sh`** (Windows: `tools\find-data.cmd`) prints the data
+  folder it found and lists the others when there are several.
 
-Examples:
+Examples (Linux):
 
 ```sh
 ./tools/check.sh
@@ -168,21 +204,41 @@ Examples:
 ./tools/settings.sh unset discord_image
 ```
 
+Examples (Windows, in Command Prompt; run from the unpacked D3RPC folder, or
+put the D3RPC folder inside the NSD3Recomp folder so the wrappers find
+`toolchain\python\python.exe`):
+
+```bat
+tools\check.cmd
+tools\doctor.cmd
+tools\doctor.cmd C:\path\to\recompdata C:\path\to\NSD3Recomp
+tools\find-data.cmd
+tools\settings.cmd list
+tools\settings.cmd get discord
+tools\settings.cmd set discord_image=game
+tools\settings.cmd unset discord_image
+```
+
+If Python is not found, set `D3RPC_PYTHON` to a Python 3 executable, or run
+the tool directly with the NSD3Recomp toolchain:
+`toolchain\python\python.exe path\to\D3RPC\tools\d3rpc.py check`.
+
 ## If it does not work
 
-First run `./tools/doctor.sh` and read its `RESULT:` line. The report hides
-`sheet_key`; still remove any bot token or secret before you post it in an issue.
+First run `./tools/doctor.sh` (Windows: `tools\doctor.cmd`) and read its
+`RESULT:` line. The report hides `sheet_key`; still remove any bot token or
+secret before you post it in an issue.
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| No presence at all | Discord is closed, not signed in, or the game cannot reach its socket | Open Discord, sign in, then start the game. The log must say `discord: connected`. A `discord: cannot connect:` line says why (no socket, refused, taken, empty, or the handshake); run `./tools/doctor.sh` and read its `Fix:` line. |
+| No presence at all | Discord is closed, not signed in, or the game cannot reach its socket | Open Discord, sign in, then start the game. The log must say `discord: connected`. A `discord: cannot connect:` line says why (no socket, refused, taken, empty, or the handshake); run `./tools/doctor.sh` (Windows: `tools\doctor.cmd`) and read its `Fix:` line. |
 | The card stops updating | Discord stayed open but stopped showing the card | Wait up to 15 minutes: the mod rechecks Discord and sends the card again. If it still does not show, check Activity Sharing below. |
 | The Windows zip on Linux | A Windows named pipe cannot reach a Linux Discord socket | Use `D3RPC-linux.zip`. |
 | The build fails | The drop files do not match your NSD3Recomp source | Use the zip from the newest release, copy its `src` folder again, and rebuild. |
 | `/player` shows no gear | `sheet_url` or `sheet_key` is missing or wrong, or the mod has no Discord user id | Set both sheet lines in `mods.txt`. The log says `sheet: sheet is off` when either is missing and `sheet: posted the sheet (HTTP 200)` when it works. HTTP 403 means the key does not match the bot's `BOARD_SHEET_KEY`. |
 | The bot cannot see a card | Discord activity sharing is off for the server | In Discord, open User Settings -> Activity Sharing, turn on "Share my activity", and use "Friends & All Servers". In a large server, also check the server's Privacy Settings -> Activity Status. |
 | A button does not show | The line is not `Label \| https://url`, or the URL is not HTTPS | Fix the line in `mods.txt`; a wrong line adds no button and the log says so once. |
-| Need a report for an issue | You need one file with the facts | Run `./tools/doctor.sh` (add the data folder and NSD3Recomp folder when it cannot find them) and paste the report. Hide `sheet_key` and any bot token. |
+| Need a report for an issue | You need one file with the facts | Run `./tools/doctor.sh` (Windows: `tools\doctor.cmd`; add the data folder and NSD3Recomp folder when it cannot find them) and paste the report. Hide `sheet_key` and any bot token. |
 
 ## Pictures for your own Discord application
 

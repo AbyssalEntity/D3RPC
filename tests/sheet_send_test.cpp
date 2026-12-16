@@ -114,11 +114,47 @@ int main(int argc, char ** argv)
     tSheet.uToughness = 7890;
     tSheet.uHealing = 4321;
     tSheet.uMainStat = 999;
+    tSheet.szClass = "Barbarian";
+    tSheet.nLevel = 70;
+    tSheet.nParagon = 812;
+    tSheet.bHardcore = true;
+    tSheet.uSeason = 34;
+    tSheet.uPlayedSeconds = 123456;
+    tSheet.bHasCurrency = true;
+    tSheet.uGold = 123456789;
+    tSheet.uBloodShards = 1200;
+    tSheet.bHasSession = true;
+    tSheet.uSessionMonsters = 100;
+    tSheet.uSessionElites = 5;
+    tSheet.uSessionGold = 50000;
+    tSheet.bHasParty = true;
+    tSheet.nParty = 1;
+    tSheet.arParty[0] = "Tide";
+    tSheet.uStats = D3_SHEET_STAT_ATTACK_SPEED | D3_SHEET_STAT_CRIT_CHANCE |
+                    D3_SHEET_STAT_CRIT_DAMAGE | D3_SHEET_STAT_COOLDOWN_REDUCTION |
+                    D3_SHEET_STAT_AREA_DAMAGE | D3_SHEET_STAT_LIFE |
+                    D3_SHEET_STAT_ARMOR | D3_SHEET_STAT_ALL_RESIST;
+    tSheet.flAttackSpeed = 1.8;
+    tSheet.flCritChance = 55.0;
+    tSheet.flCritDamage = 480.0;
+    tSheet.flCooldownReduction = 35.0;
+    tSheet.flAreaDamage = 80.0;
+    tSheet.uLife = 650000;
+    tSheet.uArmor = 9000;
+    tSheet.uAllResist = 1200;
+    tSheet.nActive = 1;
+    tSheet.tActive[0].szName = "Bash";
+    tSheet.tActive[0].szRune = "Punish";
+    tSheet.nPassive = 1;
+    tSheet.arPassive[0] = "Ruthless";
     tSheet.nItems = D3_SHEET_SLOTS;
     for (int i = 0; i < D3_SHEET_SLOTS; i++)
     {
         tSheet.tItems[i].szSlot = kSlots[i];
         tSheet.tItems[i].szName = kNames[i];
+        tSheet.tItems[i].nQuality = 9;
+        tSheet.tItems[i].bAncient = i == 0;
+        tSheet.tItems[i].bPrimal = i == 0;
     }
     char szJson[D3_SHEET_MAX];
     if (D3SheetBuildJson(szJson, sizeof szJson, tSheet) == 0)

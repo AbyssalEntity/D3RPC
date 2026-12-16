@@ -59,8 +59,12 @@ Read **[INSTALL.md](INSTALL.md)** for the full steps:
 For how the drop works, the files it replaces and how it follows new NSD3Recomp
 releases, read [docs/technical.md](docs/technical.md).
 
-If something does not work, run `tools/doctor.sh` (a Linux shell script; skip it if you cannot run it on Windows) and read the
-[troubleshooting table](INSTALL.md#if-it-does-not-work).
+If something does not work, run `tools/doctor.sh` (Windows: `tools\doctor.cmd`;
+both need Python 3, and the Windows wrapper uses the NSD3Recomp toolchain's
+Python) and read the [troubleshooting table](INSTALL.md#if-it-does-not-work).
+
+On Linux, `tools/install.sh` installs, repairs or uninstalls the drop; on Windows
+use `tools/install.ps1`. See [INSTALL.md](INSTALL.md#one-line-installer).
 
 ## License
 

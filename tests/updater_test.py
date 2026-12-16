@@ -301,5 +301,15 @@ class VerifyReleaseTests(unittest.TestCase):
         self.assertTrue(any("SHA256SUMS" in p for p in problems) or any("asset names" in p for p in problems))
 
 
+class ReleasePathsTests(unittest.TestCase):
+    def test_tools_and_installers_are_release_paths(self):
+        for rel in ("tools/d3rpc.py", "tools/windows", "tools/install.sh", "tools/install.ps1"):
+            self.assertIn(rel, updater.RELEASE_PATHS)
+
+    def test_package_tools_are_release_paths(self):
+        for rel in ("tools/package.sh", "tools/make-zip.py"):
+            self.assertIn(rel, updater.RELEASE_PATHS)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -52,6 +52,19 @@ SYMBOLS = [
     "ATTRIBUTE_DEXTERITY_TOTAL", "ATTRIBUTE_INTELLIGENCE_TOTAL",
     "PRIMARY_DAMAGE_ATTRIBUTE_STRENGTH", "PRIMARY_DAMAGE_ATTRIBUTE_DEXTERITY",
     "PRIMARY_DAMAGE_ATTRIBUTE_INTELLIGENCE",
+    # Sheet v2 (src/host/sheet_json.h, src/mods/presence.cpp).
+    "GameGetCurrentSeason", "GameIsSeasonal", "PlayerGetPlayedSeconds", "GetCurrencyAmount",
+    "CURRENCY_GOLD", "CURRENCY_BLOODSHARDS",
+    "ItemGetQualityLevel", "ItemGetAncientRank", "ANCIENT_RANK_PRIMAL_ANCIENT",
+    "PowerGetNameLabel", "PowerGetRuneName", "PowerComputeCritChance",
+    "PowerComputeCritDamageScalar", "StringListFetch", "GlobalSNOGet",
+    "GLOBALSNO_STRINGLIST_POWERS", "PartyGetLocalMembers", "PartyMember",
+    "tConsoleCounters", "tActiveSkills", "snoTraits", "uSecondsPlayed",
+    "eRuneType", "snoSkill", "bIsLocal", "szName", "RUNE_TYPE_COUNT",
+    "ATTRIBUTE_ATTACKS_PER_SECOND_TOTAL",
+    "ATTRIBUTE_POWER_COOLDOWN_REDUCTION_PERCENT_ALL_CAPPED",
+    "ATTRIBUTE_SPLASH_DAMAGE_EFFECT_PERCENT", "ATTRIBUTE_HITPOINTS_MAX_TOTAL",
+    "ATTRIBUTE_ARMOR_TOTAL", "ATTRIBUTE_RESISTANCE_TOTAL", "MakeAttribKey",
 ]
 
 DISCORD_BLOCK = """

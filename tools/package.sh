@@ -46,9 +46,15 @@ stage_drop()
     cp -r "$root/src/recomp/." "$out/src/recomp/"
     cp "$discord" "$out/src/recomp/src/host/discord.cpp"
     # The tools a player runs: they find the data folder and read or change the settings.
-    cp "$root/tools/check.sh" "$root/tools/find-data.sh" "$root/tools/settings.sh" \
-       "$root/tools/doctor.sh" "$out/tools/"
-    chmod +x "$out/tools/"*.sh
+    # One shared Python tool (tools/d3rpc.py) does the work; the shell scripts are thin
+    # wrappers for Linux, and the Windows zip also gets the .cmd wrappers.
+    cp "$root/tools/d3rpc.py" "$root/tools/check.sh" "$root/tools/find-data.sh" \
+       "$root/tools/settings.sh" "$root/tools/doctor.sh" "$root/tools/install.sh" \
+       "$out/tools/"
+    chmod +x "$out/tools/"*.sh "$out/tools/d3rpc.py"
+    if [ "$system" = "Windows" ]; then
+        cp "$root"/tools/windows/*.cmd "$root/tools/install.ps1" "$out/tools/"
+    fi
 
     {
         printf 'D3RPC for NSD3Recomp\n\n'

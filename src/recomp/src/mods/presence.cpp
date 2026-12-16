@@ -5,19 +5,24 @@
 // party size, the rift's progress, or this level's experience below 70; at 70 alone it is
 // empty. A number is rounded down to a step of three, and the host is told only when the text
 // changes. The sheet (src/host/sheet_json.h) is built here at most every ten seconds and
-// posted by the host when sheet_url and sheet_key are set (src/host/sheet_post.h). Nothing is
-// read from the save.
+// posted by the host when sheet_url and sheet_key are set (src/host/sheet_post.h). Sheet v2
+// adds the class, level, Paragon, Hardcore, season, play time, currency, session counts,
+// party, stats, skills and item quality; every new field is optional. Nothing is read from
+// the save.
 #include "../host/presence_activity.h"
 #include "../host/sheet_json.h"
 #include "X/Client/CGame.h"
 #include "X/Client/CPlayer.h"
+#include "X/Client/Console/Online.h"
 #include "X/Common/ActorCommonData.h"
 #include "X/Common/ActorInventory.h"
 #include "X/Common/Attributes/FastAttribute.h"
 #include "X/Common/Definitions/GlobalDefinition.h"
 #include "X/Common/Definitions/HeroDefinition.h"
 #include "X/Common/Definitions/LevelAreaDefinition.h"
+#include "X/Common/Definitions/StringListDefinition.h"
 #include "X/Common/Game.h"
+#include "X/Common/GlobalSNO.h"
 #include "X/Common/Items.h"
 #include "X/Common/ItemsSwig.h"
 #include "X/Common/Player.h"
@@ -46,8 +51,17 @@ namespace NephalemRift { BOOL IsTieredRiftActive(); int32 GetActiveTieredRiftLev
 // X/Common/Player.cpp: a hero that dies once and stays dead. It never changes for a hero.
 BOOL PlayerIsHardcore(const Player * ptPlayer);
 
-// X/Common/Player.cpp: the hero's name, as the character screen shows it.
+// X/Common/Player.cpp: the hero's name, as the character screen shows it, and the hero's
+// total play time in seconds.
 CRefString PlayerGetHeroName(const Player & tPlayer);
+uint32 PlayerGetPlayedSeconds(const Player & tPlayer);
+
+// X/Common/Powers/PowersCommon.cpp: a skill's or passive's name label, its rune name, and
+// the character sheet's critical hit chance and damage.
+CRefString PowerGetNameLabel(SNO snoPower);
+CRefString PowerGetRuneName(SNO snoPower, RuneType eRuneType);
+float PowerComputeCritChance(const ActorCommonData * ptACDAttacker, BOOL bUsedForDPS);
+float PowerComputeCritDamageScalar(const ActorCommonData * ptACDAttacker);
 
 // X/Common/Quests/Quests.cpp: the bounty in this area, the quest the campaign is on, and the name
 // the game shows for either.
@@ -64,16 +78,17 @@ struct ClassInfo
     PlayerClass eClass;
     const char * szShort;
     const char * szImage;
+    const char * szFull;
 };
 
 const ClassInfo kClasses[] = {
-    {PLAYER_CLASS_DEMONHUNTER, "DH", "demon_hunter"},
-    {PLAYER_CLASS_BARBARIAN, "Barb", "barbarian"},
-    {PLAYER_CLASS_WIZARD, "Wiz", "wizard"},
-    {PLAYER_CLASS_WITCHDOCTOR, "WD", "witch_doctor"},
-    {PLAYER_CLASS_MONK, "Monk", "monk"},
-    {PLAYER_CLASS_CRUSADER, "Crus", "crusader"},
-    {PLAYER_CLASS_NECROMANCER, "Necro", "necromancer"},
+    {PLAYER_CLASS_DEMONHUNTER, "DH", "demon_hunter", "Demon Hunter"},
+    {PLAYER_CLASS_BARBARIAN, "Barb", "barbarian", "Barbarian"},
+    {PLAYER_CLASS_WIZARD, "Wiz", "wizard", "Wizard"},
+    {PLAYER_CLASS_WITCHDOCTOR, "WD", "witch_doctor", "Witch Doctor"},
+    {PLAYER_CLASS_MONK, "Monk", "monk", "Monk"},
+    {PLAYER_CLASS_CRUSADER, "Crus", "crusader", "Crusader"},
+    {PLAYER_CLASS_NECROMANCER, "Necro", "necromancer", "Necromancer"},
 };
 
 const ClassInfo & sClassInfo(PlayerClass eClass)
@@ -85,7 +100,7 @@ const ClassInfo & sClassInfo(PlayerClass eClass)
             return t;
         }
     }
-    static const ClassInfo sOther = {PLAYER_CLASS_NONE, "Hero", "hero"};
+    static const ClassInfo sOther = {PLAYER_CLASS_NONE, "Hero", "hero", "Hero"};
     return sOther;
 }
 
@@ -137,11 +152,33 @@ uint64 sSheetNumber(float flValue)
     return (uint64)(flValue + 0.5f);
 }
 
-// The sheet /player shows: the hero's name, the four character-screen numbers and the 13 equipped
-// items. Built at most every ten seconds and handed to the host (src/host/sheet_post.h), which
-// posts it to the bot when sheet_url and sheet_key are both set. No item tooltip, affix or
-// stat is read: only the names.
-void sUpdateSheet(ActorCommonData & tACD, const Player * ptPlayer)
+// A currency amount as the bot takes it: whole, not negative, and 0 for anything too big.
+uint64 sSheetCount(int64 nValue)
+{
+    if (nValue <= 0 || (uint64)nValue > D3_SHEET_NUMBER_MAX)
+    {
+        return 0;
+    }
+    return (uint64)nValue;
+}
+
+// A stat value the bot can take: finite, not negative, and not huge. NaN fails the first test.
+bool sSheetStat(float flValue, double & flOut)
+{
+    if (!(flValue >= 0.0f) || flValue > 1.0e9f)
+    {
+        return false;
+    }
+    flOut = (double)flValue;
+    return true;
+}
+
+// The sheet /player shows: the hero's name, the four character-screen numbers, the 13 equipped
+// items and the optional sheet v2 fields. Built at most every ten seconds and handed to the
+// host (src/host/sheet_post.h), which posts it to the bot when sheet_url and sheet_key are
+// both set. No item tooltip, affix or stat is read: only the names and the character-screen
+// numbers.
+void sUpdateSheet(ActorCommonData & tACD, const Player * ptPlayer, PlayerClass eClass, int nLevel, int nParagon)
 {
     static double s_flNext;
     const double flNow = sNow();
@@ -174,6 +211,172 @@ void sUpdateSheet(ActorCommonData & tACD, const Player * ptPlayer)
     {
         sHero = PlayerGetHeroName(*ptPlayer);
         tSheet.szHero = sHero.str();
+    }
+    if (eClass != PLAYER_CLASS_NONE)
+    {
+        tSheet.szClass = sClassInfo(eClass).szFull;
+    }
+    if (nLevel > 0)
+    {
+        tSheet.nLevel = nLevel;
+    }
+    if (nParagon > 0)
+    {
+        tSheet.nParagon = nParagon;
+    }
+    if (ptPlayer && PlayerIsHardcore(ptPlayer))
+    {
+        tSheet.bHardcore = true;
+    }
+    if (GameIsSeasonal())
+    {
+        const uint32 uSeason = GameGetCurrentSeason();
+        if (uSeason > 0)
+        {
+            tSheet.uSeason = uSeason;
+        }
+    }
+    if (ptPlayer)
+    {
+        const uint32 uPlayed = PlayerGetPlayedSeconds(*ptPlayer);
+        if (uPlayed > 0)
+        {
+            tSheet.uPlayedSeconds = uPlayed;
+        }
+        // Hero deaths: the game's only accessible counters (Player.nDeaths and
+        // STAT_COUNTER_PLAYER_DEATHS) count PVP deaths, not hero deaths, so the deaths field
+        // is left out until a confirmed counter exists.
+        tSheet.bHasSession = true;
+        tSheet.uSessionMonsters = ptPlayer->tConsoleCounters.uMonstersKilled;
+        tSheet.uSessionElites = ptPlayer->tConsoleCounters.uElitesKilled;
+        tSheet.uSessionGold = ptPlayer->tConsoleCounters.uGoldPickedUp;
+    }
+    tSheet.bHasCurrency = true;
+    tSheet.uGold = sSheetCount(tACD.GetCurrencyAmount(CURRENCY_GOLD));
+    tSheet.uBloodShards = sSheetCount(tACD.GetCurrencyAmount(CURRENCY_BLOODSHARDS));
+    // Party: the other local party members; empty when alone. atMembers stays in scope
+    // until the JSON is built: the sheet keeps pointers into its names.
+    Console::Online::PartyMember atMembers[4];
+    tSheet.bHasParty = true;
+    {
+        const uint32 uMembers = Console::Online::PartyGetLocalMembers(atMembers, FALSE);
+        for (uint32 i = 0; i < uMembers && i < 4 && tSheet.nParty < D3_SHEET_PARTY; i++)
+        {
+            if (atMembers[i].bIsLocal)
+            {
+                continue;
+            }
+            if (d3_sheet_detail::NameFits(atMembers[i].szName, D3_SHEET_PARTY_NAME))
+            {
+                tSheet.arParty[tSheet.nParty++] = atMembers[i].szName;
+            }
+        }
+    }
+    // Stats: the same calls the game's character details screen uses.
+    double flStat = 0.0;
+    if (sSheetStat(tACD.AttributesGetFloat(FastAttribKey(ATTRIBUTE_ATTACKS_PER_SECOND_TOTAL)), flStat))
+    {
+        tSheet.uStats |= D3_SHEET_STAT_ATTACK_SPEED;
+        tSheet.flAttackSpeed = flStat;
+    }
+    if (sSheetStat(PowerComputeCritChance(&tACD, FALSE) * 100.0f, flStat))
+    {
+        tSheet.uStats |= D3_SHEET_STAT_CRIT_CHANCE;
+        tSheet.flCritChance = flStat;
+    }
+    if (sSheetStat((PowerComputeCritDamageScalar(&tACD) - 1.0f) * 100.0f, flStat))
+    {
+        tSheet.uStats |= D3_SHEET_STAT_CRIT_DAMAGE;
+        tSheet.flCritDamage = flStat;
+    }
+    if (sSheetStat(tACD.AttributesGetFloat(FastAttribKey(ATTRIBUTE_POWER_COOLDOWN_REDUCTION_PERCENT_ALL_CAPPED)) * 100.0f, flStat))
+    {
+        tSheet.uStats |= D3_SHEET_STAT_COOLDOWN_REDUCTION;
+        tSheet.flCooldownReduction = flStat;
+    }
+    if (sSheetStat(tACD.AttributesGetFloat(FastAttribKey(ATTRIBUTE_SPLASH_DAMAGE_EFFECT_PERCENT)) * 100.0f, flStat))
+    {
+        tSheet.uStats |= D3_SHEET_STAT_AREA_DAMAGE;
+        tSheet.flAreaDamage = flStat;
+    }
+    const uint64 uLife = sSheetNumber(tACD.AttributesGetFloat(FastAttribKey(ATTRIBUTE_HITPOINTS_MAX_TOTAL)));
+    if (uLife > 0)
+    {
+        tSheet.uStats |= D3_SHEET_STAT_LIFE;
+        tSheet.uLife = uLife;
+    }
+    const uint64 uArmor = sSheetNumber(tACD.AttributesGetFloat(FastAttribKey(ATTRIBUTE_ARMOR_TOTAL)));
+    if (uArmor > 0)
+    {
+        tSheet.uStats |= D3_SHEET_STAT_ARMOR;
+        tSheet.uArmor = uArmor;
+    }
+    // All resistance: the average of the six damage types, the same average the game uses for
+    // its damage reduction (ActorCommonData::GetDamageReductionPercent).
+    float flResistSum = 0.0f;
+    int nResistTypes = 0;
+    for (int nDamageType = 0; nDamageType < NUM_DAMAGE_TYPES - 1; nDamageType++)
+    {
+        flResistSum += tACD.AttributesGetFloat(MakeAttribKey(ATTRIBUTE_RESISTANCE_TOTAL, nDamageType));
+        nResistTypes++;
+    }
+    if (nResistTypes > 0)
+    {
+        const uint64 uResist = sSheetNumber(flResistSum / (float)nResistTypes);
+        if (uResist > 0)
+        {
+            tSheet.uStats |= D3_SHEET_STAT_ALL_RESIST;
+            tSheet.uAllResist = uResist;
+        }
+    }
+    // Skills: the six active skills with their runes, and the four passives.
+    CRefString arSkillNames[D3_SHEET_SKILLS];
+    CRefString arRuneNames[D3_SHEET_SKILLS];
+    CRefString arPassiveNames[D3_SHEET_PASSIVES];
+    if (ptPlayer)
+    {
+        const PlayerSavedData & tSaved = ptPlayer->tHeroStateData.tSavedData;
+        for (int i = 0; i < D3_SHEET_SKILLS; i++)
+        {
+            const SNO snoPower = tSaved.tActiveSkills[i].snoSkill;
+            if (snoPower == SNO_NONE)
+            {
+                continue;
+            }
+            CRefString sLabel = PowerGetNameLabel(snoPower);
+            arSkillNames[tSheet.nActive] = StringListFetch(GlobalSNOGet(GLOBALSNO_STRINGLIST_POWERS), sLabel.str());
+            if (!d3_sheet_detail::NameFits(arSkillNames[tSheet.nActive].str(), D3_SHEET_SKILL))
+            {
+                continue;
+            }
+            tSheet.tActive[tSheet.nActive].szName = arSkillNames[tSheet.nActive].str();
+            const RuneType eRune = tSaved.tActiveSkills[i].eRuneType;
+            if (eRune >= 0 && eRune < RUNE_TYPE_COUNT)
+            {
+                arRuneNames[tSheet.nActive] = PowerGetRuneName(snoPower, eRune);
+                if (d3_sheet_detail::NameFits(arRuneNames[tSheet.nActive].str(), D3_SHEET_RUNE))
+                {
+                    tSheet.tActive[tSheet.nActive].szRune = arRuneNames[tSheet.nActive].str();
+                }
+            }
+            tSheet.nActive++;
+        }
+        for (int i = 0; i < D3_SHEET_PASSIVES; i++)
+        {
+            const SNO snoPower = tSaved.snoTraits[i];
+            if (snoPower == SNO_NONE)
+            {
+                continue;
+            }
+            CRefString sLabel = PowerGetNameLabel(snoPower);
+            arPassiveNames[tSheet.nPassive] = StringListFetch(GlobalSNOGet(GLOBALSNO_STRINGLIST_POWERS), sLabel.str());
+            if (!d3_sheet_detail::NameFits(arPassiveNames[tSheet.nPassive].str(), D3_SHEET_SKILL))
+            {
+                continue;
+            }
+            tSheet.arPassive[tSheet.nPassive] = arPassiveNames[tSheet.nPassive].str();
+            tSheet.nPassive++;
+        }
     }
     const BOOL bDualWield = ACDIsDualWielding(tACD, TRUE);
     tSheet.uDamage = sSheetNumber(tACD.GetDPSValue(bDualWield));
@@ -210,6 +413,11 @@ void sUpdateSheet(ActorCommonData & tACD, const Player * ptPlayer)
         arItems[nItems] = ItemGetDisplayName(*ptItem, FALSE, FALSE, FALSE, TRUE);
         tSheet.tItems[nItems].szSlot = kSheetSlots[i];
         tSheet.tItems[nItems].szName = arItems[nItems].str();
+        const int nQuality = ItemGetQualityLevel(*ptItem);
+        tSheet.tItems[nItems].nQuality = nQuality > 0 ? nQuality : 0;
+        const AncientRank eRank = ItemGetAncientRank(*ptItem);
+        tSheet.tItems[nItems].bAncient = eRank > 0;
+        tSheet.tItems[nItems].bPrimal = eRank == ANCIENT_RANK_PRIMAL_ANCIENT;
         nItems++;
     }
     tSheet.nItems = nItems;
@@ -343,7 +551,7 @@ void D3ModPresenceUpdate()
     {
         D3PresenceAddPart(szWho, sizeof szWho, "HC");
     }
-    sUpdateSheet(*ptACD, ptPlayer);
+    sUpdateSheet(*ptACD, ptPlayer, eClass, nLevel, nParagon);
 
     // The large picture's hover: the mission here (the bounty), else the campaign's quest. In
     // adventure mode with no bounty in this area there is nothing, so the picture has no hover.
