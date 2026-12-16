@@ -19,6 +19,9 @@ DROP_FILES = [
     "src/host/sheet_post.h",
     "src/host/mod_settings.cpp",
     "src/mods/presence.cpp",
+    "src/mods/d3rpc_options.h",
+    "src/mods/mod_rows.h",
+    "src/mods/options_page.inc",
     "src/compat/d3_mod_settings.h",
 ]
 
@@ -315,7 +318,7 @@ def cmd_check(args):
 
     if recomp:
         out.append("")
-        out.append("The seven files in %s:" % recomp)
+        out.append("The ten files in %s:" % recomp)
         lines, missing = drop_file_sizes(recomp)
         out.extend(lines)
         if missing == 0:
@@ -435,7 +438,7 @@ def cmd_doctor(args):
         lines, missing = drop_file_sizes(recomp)
         out.extend(lines)
         if missing == 0:
-            out.append("  (all seven present; the short hashes should match MANIFEST.txt in the zip)")
+            out.append("  (all ten present; the short hashes match MANIFEST.txt in the zip unless another mod changed the options files)")
         else:
             out.append("  Copy the zip's src folder onto %s, then build again." % recomp)
     else:

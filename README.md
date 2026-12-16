@@ -49,6 +49,7 @@ Discord code for its own system.
 Read **[INSTALL.md](INSTALL.md)** for the full steps:
 
 - Linux and Windows install
+- the in-game **Mods > D3RPC** page for the main Discord settings
 - all settings in `saves/mods.txt`
 - difficulty names in your language
 - the optional sheet for the D3RPC board bot

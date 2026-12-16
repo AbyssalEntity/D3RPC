@@ -478,6 +478,95 @@ function Resolve-Release([string]$TempDir) {
     Fetch-Url "$downloadBase/$wantZip" $script:ZipPath
 }
 
+function Get-PatchedMenuRows([string]$Path) {
+    $text = [IO.File]::ReadAllText($Path)
+    if ($text.Contains('#include "d3rpc_options.h"')) { return $text }
+    $nl = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $marker = "}  // namespace D3ModRows"
+    $idx = $text.LastIndexOf($marker)
+    if ($idx -lt 0) { Fail "cannot add the Mods > D3RPC rows to $Path (is mod_rows.h changed?)" }
+    $lineStart = $text.LastIndexOf("`n", $idx)
+    if ($lineStart -lt 0) { $lineStart = 0 } else { $lineStart += 1 }
+    $block = "// D3RPC: the rows of the in-game Mods > D3RPC page." + $nl +
+             '#include "d3rpc_options.h"' + $nl + $nl
+    $text = $text.Substring(0, $lineStart) + $block + $text.Substring($lineStart)
+    return $text
+}
+
+function Patch-MenuRows([string]$Path) {
+    $before = [IO.File]::ReadAllText($Path)
+    $after = Get-PatchedMenuRows $Path
+    if ($after -ne $before) {
+        [IO.File]::WriteAllText($Path, $after, (New-Object System.Text.UTF8Encoding($false)))
+    }
+}
+
+function Get-PatchedMenuOptions([string]$Path) {
+    $text = [IO.File]::ReadAllText($Path)
+    $nl = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
+    if (-not $text.Contains('const int32 PAGE_D3RPC = cnModPages - 1;')) {
+        if ($text.Contains('PAGE_D3RPC')) { Fail "cannot add PAGE_D3RPC to $Path: its name is already used" }
+        $anchor = 'const int32 cnModPages = (int32)(sizeof(sgarModPages) / sizeof(sgarModPages[0]));'
+        $idx = $text.IndexOf($anchor)
+        if ($idx -lt 0) { Fail "cannot add PAGE_D3RPC to $Path (is cnModPages changed?)" }
+        $at = $idx + $anchor.Length
+        $line = 'const int32 PAGE_D3RPC = cnModPages - 1;  // D3RPC: its page is always added last'
+        $text = $text.Substring(0, $at) + $nl + $line + $text.Substring($at)
+    }
+    if (-not $text.Contains('D3_MOD_PAGE("Mods: D3RPC", kD3RpcRows, -1, -1),')) {
+        if ($text.Contains('Mods: D3RPC')) { Fail "cannot add the Mods > D3RPC page to $Path: its name is already used" }
+        $start = $text.IndexOf('const ModPage sgarModPages[] = {' + $nl)
+        if ($start -lt 0) { Fail "cannot add the Mods > D3RPC page to $Path (is sgarModPages changed?)" }
+        $close = $text.IndexOf($nl + '};', $start)
+        if ($close -lt 0) { Fail "cannot add the Mods > D3RPC page to $Path (is sgarModPages changed?)" }
+        $entry = '    D3_MOD_PAGE("Mods: D3RPC", kD3RpcRows, -1, -1),  // PAGE_D3RPC'
+        $text = $text.Substring(0, $close) + $nl + $entry + $text.Substring($close)
+    }
+    if (-not $text.Contains('if (nPage == PAGE_D3RPC) return;')) {
+        $anchor = 'void sAddRestart(SelectionArray & tList, int32 nPage)' + $nl + '{' + $nl
+        $idx = $text.IndexOf($anchor)
+        if ($idx -lt 0) { Fail "cannot skip Restart now for the D3RPC page in $Path (is sAddRestart changed?)" }
+        $at = $idx + $anchor.Length
+        $line = '    if (nPage == PAGE_D3RPC) return;  // D3RPC: its rows need no restart' + $nl
+        $text = $text.Substring(0, $at) + $line + $text.Substring($at)
+    }
+    if (-not $text.Contains('tSelection.m_eOptionID == MOD_TAB + PAGE_D3RPC')) {
+        $anchor = '    if ((int32)tSelection.m_eOptionID >= MOD_TAB && (int32)tSelection.m_eOptionID < MOD_TAB + cnModPages)' + $nl
+        $idx = $text.IndexOf($anchor)
+        if ($idx -lt 0) { Fail "cannot add the D3RPC page description to $Path (is D3ModOptionsTooltip changed?)" }
+        $branch = '    if ((int32)tSelection.m_eOptionID == MOD_TAB + PAGE_D3RPC && !d3_mods_reverted())' + $nl +
+                  '    {' + $nl +
+                  '        return CRefString("Discord presence: what your friends see on your Discord profile.");' + $nl +
+                  '    }' + $nl
+        $text = $text.Substring(0, $idx) + $branch + $text.Substring($idx)
+    }
+    return $text
+}
+
+function Patch-MenuOptions([string]$Path) {
+    $before = [IO.File]::ReadAllText($Path)
+    $after = Get-PatchedMenuOptions $Path
+    if ($after -ne $before) {
+        [IO.File]::WriteAllText($Path, $after, (New-Object System.Text.UTF8Encoding($false)))
+    }
+}
+
+function Test-MenuFiles([string]$Root) {
+    $rows = Join-Path $Root "src\recomp\src\mods\mod_rows.h"
+    if (Test-Path -LiteralPath $rows -PathType Leaf) { $null = Get-PatchedMenuRows $rows }
+    $options = Join-Path $Root "src\recomp\src\mods\options_page.inc"
+    if (Test-Path -LiteralPath $options -PathType Leaf) { $null = Get-PatchedMenuOptions $options }
+}
+
+function Patch-MenuFiles([string]$Root) {
+    $rows = Join-Path $Root "src\recomp\src\mods\mod_rows.h"
+    if (-not (Test-Path -LiteralPath $rows -PathType Leaf)) { Fail "NSD3Recomp source file is missing: $rows" }
+    Patch-MenuRows $rows
+    $options = Join-Path $Root "src\recomp\src\mods\options_page.inc"
+    if (-not (Test-Path -LiteralPath $options -PathType Leaf)) { Fail "NSD3Recomp source file is missing: $options" }
+    Patch-MenuOptions $options
+}
+
 function Apply-Drop([string]$Drop) {
     $stateDir = Join-Path $Data "d3rpc-installer"
     $stateFile = Join-Path $stateDir "state"
@@ -486,6 +575,7 @@ function Apply-Drop([string]$Drop) {
     $script:StateVersion = ([IO.File]::ReadAllText((Join-Path $Drop "VERSION"))).Trim()
     if (-not $script:StateVersion) { Fail "release is incomplete: VERSION is empty" }
     Check-RecompVersion $Recomp $script:StateVersion
+    Test-MenuFiles $Recomp
 
     New-Item -ItemType Directory -Force -Path $stateDir, $backupDir | Out-Null
     if (Test-Path -LiteralPath $stateFile -PathType Leaf) {
@@ -537,9 +627,17 @@ function Apply-Drop([string]$Drop) {
     foreach ($f in $files) {
         $rel = $f.FullName.Substring($dropRoot.Length).TrimStart([char[]]@("\", "/")).Replace("\", "/")
         $dest = Join-Path $Recomp ("src\recomp\" + $rel.Replace("/", "\"))
+        if ($rel -eq "src/mods/mod_rows.h" -or $rel -eq "src/mods/options_page.inc") {
+            if (-not (Test-Path -LiteralPath $dest -PathType Leaf)) {
+                New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dest) | Out-Null
+                Copy-Item -LiteralPath $f.FullName -Destination $dest -Force
+            }
+            continue
+        }
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dest) | Out-Null
         Copy-Item -LiteralPath $f.FullName -Destination $dest -Force
     }
+    Patch-MenuFiles $Recomp
 
     foreach ($old in $installedOld) {
         if ($newInstalled -contains $old) { continue }

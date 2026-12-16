@@ -54,8 +54,11 @@ you want to be sure the download is complete. On Linux, put the release files in
 2. **Copy the `src` folder onto your NSD3Recomp folder.** If the zip also holds a
    `CMakeLists.txt` or a `cmake` folder, copy those too. On Windows, choose
    "Replace the files in the destination". On Linux, merge and replace.
-   The drop replaces the Discord files NSD3Recomp has and adds the new headers.
-   Nothing else in your NSD3Recomp folder is touched.
+   The drop replaces the Discord files NSD3Recomp has, adds the new headers and
+   adds the **Mods > D3RPC** page to the two shared options files. Nothing else in
+   your NSD3Recomp folder is touched. If another mod changes `src/mods/mod_rows.h`
+   or `src/mods/options_page.inc`, use the installer below: it inserts only the
+   D3RPC additions and keeps the other mod's changes.
 3. **Build NSD3Recomp again**, the way you built it before. If your setup is already
    finished, this is only the build step.
 4. **Add the settings lines** from `settings/mods.txt` to
@@ -80,8 +83,11 @@ curl -fsSL https://raw.githubusercontent.com/AbyssalEntity/D3RPC/main/tools/inst
 ```
 
 Add `--recomp /path/to/NSD3Recomp --data /path/to/data` if the folders are not
-found. Use `repair` to restore the drop files and `uninstall` to put the
-original NSD3Recomp files back. The installer keeps its backup and the release
+found. For `src/mods/mod_rows.h` and `src/mods/options_page.inc`, the installer
+inserts only the D3RPC additions into your existing files, so another mod's
+changes in them stay. If a hook point is missing, it stops with an error before
+changing any file. Use `repair` to restore the drop files and `uninstall` to put the original
+NSD3Recomp files back. The installer keeps its backup and the release
 files in `<data>/d3rpc-installer/`. It never changes save files; it only adds
 missing D3RPC lines to `saves/mods.txt`. Rebuild NSD3Recomp after installing or
 uninstalling. Windows has `tools/install.ps1` with the same actions. Both release
@@ -91,6 +97,10 @@ and its releases to be public; until then use `--release-dir` with the downloade
 release files.
 
 ## Settings
+
+The in-game **Mods > D3RPC** page changes Discord presence, ACT and Rift images,
+Large picture and Difficulty language. The sheet, buttons and `discord_app` stay in
+`saves/mods.txt`.
 
 Add or change these lines in `<data folder>/saves/mods.txt`. Keep other lines in that
 file as they are.
@@ -161,9 +171,9 @@ Button 2 is the useful one: put the server invite there. The board shows with
 ## Will this get me banned?
 
 No. D3RPC does not change saves, items, levels, game files or the game's network.
-It replaces four source files, adds three headers, and changes only the Discord
-card. Discord controls activity sharing; the mod cannot share a card for someone
-who has it off.
+It adds the Discord code and the **Mods > D3RPC** page, with only small additions to
+NSD3Recomp's options files, and changes only the Discord card. Discord controls
+activity sharing; the mod cannot share a card for someone who has it off.
 
 ## Helper tools
 
@@ -180,7 +190,7 @@ path if they pick the wrong one.
   key each name needs, the last `discord:` and `sheet:` lines of the log, and whether
   the Discord program is open. Give it the data folder as a path if it picks the
   wrong one. You can also give the NSD3Recomp folder as a second path to list the
-  seven drop files and their short checksums.
+  ten drop files and their short checksums.
 - **`tools/doctor.sh`** (Windows: `tools\doctor.cmd`) prints one support
   report: the data folder, settings with
   `sheet_key` hidden, the last log lines, the Discord socket state, a check of the

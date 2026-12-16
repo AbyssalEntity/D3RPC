@@ -86,6 +86,84 @@ class EditTests(unittest.TestCase):
         _, state = sync.edit_dev("// D3ModPresenceUpdate();\nvoid Other()\n{\n}\n")
         self.assertTrue(state.startswith("skipped"))
 
+OPTIONS_PAGE_MIN = '''const ModPage sgarModPages[] = {
+    D3_MOD_PAGE("Mods: Loot Filter", kD3ModLootRows, -1, -1),
+};
+#undef D3_MOD_PAGE
+const int32 cnModPages = (int32)(sizeof(sgarModPages) / sizeof(sgarModPages[0]));
+void sAddRestart(SelectionArray & tList, int32 nPage)
+{
+    if ((nPage == PAGE_HUD ||
+         nPage == PAGE_AUTOCAST || nPage == PAGE_LOOT) &&
+        !sPageNeedsRestart(nPage)) return;
+}
+CRefString D3ModOptionsTooltip()
+{
+    if (true)
+    {
+        if ((int32)tSelection.m_eOptionID >= MOD_TAB && (int32)tSelection.m_eOptionID < MOD_TAB + cnModPages)
+        {
+            sText = "other";
+            return sText;
+        }
+        return StringListFetch(tSelection.m_sToolTip);
+    }
+}
+'''
+
+class MenuEditTests(unittest.TestCase):
+    def test_edit_mod_rows_adds_include_and_is_idempotent(self):
+        up = "namespace D3ModRows {\n}  // namespace D3ModRows\n"
+        out, state = sync.edit_mod_rows(up)
+        self.assertEqual(state, "edited")
+        self.assertIn('#include "d3rpc_options.h"', out)
+        self.assertLess(out.index('#include "d3rpc_options.h"'), out.index("}  // namespace D3ModRows"))
+        out2, state = sync.edit_mod_rows(out)
+        self.assertEqual(state, "already")
+        self.assertEqual(out2, out)
+        _, state = sync.edit_mod_rows("// no end\n")
+        self.assertTrue(state.startswith("skipped"))
+
+    def test_edit_options_page_appends_at_end_and_is_idempotent(self):
+        out, state = sync.edit_options_page(OPTIONS_PAGE_MIN)
+        self.assertEqual(state, "edited")
+        block = out.split("const ModPage sgarModPages[] = {", 1)[1].split("\n};", 1)[0]
+        lines = [line.strip() for line in block.splitlines() if line.strip()]
+        self.assertEqual(lines[-1], 'D3_MOD_PAGE("Mods: D3RPC", kD3RpcRows, -1, -1),  // PAGE_D3RPC')
+        self.assertIn('D3_MOD_PAGE("Mods: Loot Filter", kD3ModLootRows, -1, -1),', out)
+        self.assertIn("const int32 PAGE_D3RPC = cnModPages - 1;", out)
+        self.assertIn("if (nPage == PAGE_D3RPC) return;", out)
+        self.assertIn("MOD_TAB + PAGE_D3RPC", out)
+        self.assertIn("Discord presence: what your friends see on your Discord profile.", out)
+        out2, state = sync.edit_options_page(out)
+        self.assertEqual(state, "already")
+        self.assertEqual(out2, out)
+
+    def test_edit_options_page_stays_after_new_upstream_pages(self):
+        up = OPTIONS_PAGE_MIN.replace(
+            '    D3_MOD_PAGE("Mods: Loot Filter", kD3ModLootRows, -1, -1),\n',
+            '    D3_MOD_PAGE("Mods: Loot Filter", kD3ModLootRows, -1, -1),\n'
+            '    D3_MOD_PAGE("Mods: New", kD3NewRows, -1, -1),\n')
+        out, state = sync.edit_options_page(up)
+        self.assertEqual(state, "edited")
+        block = out.split("const ModPage sgarModPages[] = {", 1)[1].split("\n};", 1)[0]
+        lines = [line.strip() for line in block.splitlines() if line.strip()]
+        self.assertEqual(lines[-2], 'D3_MOD_PAGE("Mods: New", kD3NewRows, -1, -1),')
+        self.assertEqual(lines[-1], 'D3_MOD_PAGE("Mods: D3RPC", kD3RpcRows, -1, -1),  // PAGE_D3RPC')
+
+    def test_edit_options_page_missing_anchors_fails(self):
+        broken = [
+            OPTIONS_PAGE_MIN.replace("const ModPage sgarModPages[] = {\n", ""),
+            OPTIONS_PAGE_MIN.replace("const int32 cnModPages", "const int32 xModPages"),
+            OPTIONS_PAGE_MIN.replace("void sAddRestart(SelectionArray & tList, int32 nPage)\n{\n", "void sAddRestart(Other & tList)\n{\n"),
+            OPTIONS_PAGE_MIN.replace(
+                "        if ((int32)tSelection.m_eOptionID >= MOD_TAB && (int32)tSelection.m_eOptionID < MOD_TAB + cnModPages)\n",
+                ""),
+        ]
+        for text in broken:
+            _, state = sync.edit_options_page(text)
+            self.assertTrue(state.startswith("skipped"), state)
+
 class ConflictTests(unittest.TestCase):
     def test_overwritten_files_allowed_and_dev_call_allowed(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -120,6 +198,25 @@ class ConflictTests(unittest.TestCase):
             write(tree, "src/host/sheet_json.h", "#pragma once\n")
             problems = sync.check_conflicts(tree)
             self.assertTrue(any("src/host/sheet_json.h" in p for p in problems), problems)
+
+    def test_upstream_menu_collisions_fail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = pathlib.Path(tmp)
+            write(tree, "src/mods/d3rpc_options.h", "// upstream now has this\n")
+            problems = sync.check_conflicts(tree)
+            self.assertTrue(any("src/mods/d3rpc_options.h" in p for p in problems), problems)
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = pathlib.Path(tmp)
+            write(tree, "src/mods/options_page.inc",
+                  'D3_MOD_PAGE("Mods: D3RPC", kRows, -1, -1),\n')
+            problems = sync.check_conflicts(tree)
+            self.assertTrue(any("Mods: D3RPC" in p for p in problems), problems)
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = pathlib.Path(tmp)
+            write(tree, "src/mods/mod_rows.h",
+                  "static const char * const kD3RpcRows[][3] = {};\n")
+            problems = sync.check_conflicts(tree)
+            self.assertTrue(any("kD3RpcRows" in p for p in problems), problems)
 
 class SymbolTests(unittest.TestCase):
     def test_symbol_only_in_decomp_passes(self):
@@ -180,6 +277,9 @@ class SyncCommandTests(unittest.TestCase):
         write(tree, "src/host/mod_settings.cpp",
               "// d3_mod_text_on(s); ReplaceSettingsFile\n"
               "// kv.first == \"sheet_key\" (hidden) (hidden) (hidden)\n")
+        write(tree, "src/mods/mod_rows.h",
+              "namespace D3ModRows {\n}  // namespace D3ModRows\n")
+        write(tree, "src/mods/options_page.inc", OPTIONS_PAGE_MIN)
 
     def run_sync(self, *args):
         return subprocess.run(
@@ -197,6 +297,11 @@ class SyncCommandTests(unittest.TestCase):
             r = self.run_sync("--tree", str(tree), "--out", str(out))
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertTrue((out / "src/host/discord.cpp").is_file())
+            self.assertTrue((out / "src/mods/d3rpc_options.h").is_file())
+            self.assertIn('D3_MOD_PAGE("Mods: D3RPC", kD3RpcRows, -1, -1),  // PAGE_D3RPC',
+                          (out / "src/mods/options_page.inc").read_text(encoding="utf-8"))
+            self.assertIn('#include "d3rpc_options.h"',
+                          (out / "src/mods/mod_rows.h").read_text(encoding="utf-8"))
             r = self.run_sync("--tree", str(tree), "--out", str(out), "--check")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             stale = out / "src/old.cpp"

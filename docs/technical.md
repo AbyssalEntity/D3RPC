@@ -4,13 +4,14 @@ This page is for readers who want the detail. [INSTALL.md](../INSTALL.md) has th
 player setup, settings and troubleshooting steps. The [README](../README.md) has the
 short overview.
 
-## The seven files
+## The ten files
 
-D3RPC replaces four files that NSD3Recomp already has, and adds three headers. The
-folder layout is the same, so the zips merge into an NSD3Recomp source tree. On an older
-NSD3Recomp without the Discord hooks, `tools/sync.py` also writes the small build-file
-edits (`CMakeLists.txt`, `cmake/DecompSources.cmake`, `src/mods/dev.cpp`), and the zip
-holds those too.
+D3RPC replaces four files that NSD3Recomp already has, adds four headers, and adds its
+in-game **Mods > D3RPC** page through small additions in two shared options files
+(`src/mods/mod_rows.h` and `src/mods/options_page.inc`). The folder layout is the same,
+so the zips merge into an NSD3Recomp source tree. On an older NSD3Recomp without the
+Discord hooks, `tools/sync.py` also writes the small build-file edits (`CMakeLists.txt`,
+`cmake/DecompSources.cmake`, `src/mods/dev.cpp`), and the zip holds those too.
 
 | Path | What it does |
 | --- | --- |
@@ -21,6 +22,12 @@ holds those too.
 | `src/host/sheet_post.h` | the sheet's send: Discord's user id, the newest sheet, the HTTPS POST with the key |
 | `src/host/mod_settings.cpp` | the settings reader: one rule for on and off |
 | `src/compat/d3_mod_settings.h` | that rule in the header the game shares |
+| `src/mods/d3rpc_options.h` | the four rows on the in-game Mods > D3RPC page |
+| `src/mods/mod_rows.h` | NSD3Recomp's rows plus one include of `d3rpc_options.h` |
+| `src/mods/options_page.inc` | NSD3Recomp's page code plus the Mods: D3RPC page entry at the end, its description, its page id and its skip of an unneeded Restart now |
+
+The D3RPC page is appended after every NSD3Recomp page. Other pages, their rows and
+their option ids stay as NSD3Recomp made them.
 
 The Windows zip holds a second copy of `src/host/discord.cpp`: it is
 `src/windows/host/discord.cpp` in this repository, the same protocol with the Windows-only
@@ -205,9 +212,15 @@ your name in a voice channel is that application's icon; the game cannot change 
 
 `tools/sync.py` builds the drop from an NSD3Recomp source tree:
 
-* it puts our seven files over NSD3Recomp's copies;
+* it puts our six existing files in place (four replaced, two extended only by
+  added lines) and adds our four headers;
+* it puts the D3RPC page at the end of `sgarModPages` and includes its rows from the
+  new header, so every later NSD3Recomp page and option id stays as it is; it computes
+  the D3RPC page id from the list length; the options edits only add lines, they do
+  not change an upstream line;
 * it makes the small edits an older tree still needs, and skips an edit the tree
-  already has;
+  already has; if upstream changed an anchor or already uses the D3RPC page names, it
+  stops instead of overwriting a later mod or making a duplicate page;
 * it checks that every game function our files name is still in that tree, so a
   renamed or removed function fails here instead of in someone's build;
 * it writes only the files that differ, so the drop stays small.
@@ -319,7 +332,8 @@ reads the exact sheet JSON fixtures from `tests/sheet_json_test.cpp`, checks tha
 bot takes them and that a newer sheet version with extra fields is read as the v2
 layout, and checks that `board_test.py` keeps the same v2 fixture.
 `tests/sync_test.py` covers comment/string-safe symbol and edit checks, conflict
-scanning and stale drop files; `tests/updater_test.py` covers the updater's release
+scanning, the additive Mods > D3RPC page edits (including newer upstream pages and
+upstream collisions) and stale drop files; `tests/updater_test.py` covers the updater's release
 selection, waits, downgrade guard, notes and release verification.
 `tests/updater_e2e_test.py` runs the updater off-line with a temporary git repo and a
 fake GitHub client: draft upload and verification, normal publish, publish response
@@ -352,13 +366,17 @@ release zip: they check `SHA256SUMS.txt` and `MANIFEST.txt` (no unlisted files o
 malformed lines), compare the drop `VERSION` base with `<recomp>/release.txt`, copy
 only `src/recomp/**`, back up replaced files under `<data>/d3rpc-installer/backup/`,
 keep the release files under `<data>/d3rpc-installer/drop/`, and add only missing
-settings lines to `saves/mods.txt`. `repair` re-applies the saved drop; `uninstall`
+settings lines to `saves/mods.txt`. For `src/mods/mod_rows.h` and
+`src/mods/options_page.inc`, they leave the existing files in place and insert only
+the D3RPC additions, so changes from another mod stay; if an anchor is missing they
+stop before changing any file. `repair` re-applies the saved drop; `uninstall`
 restores the backups and removes added files and untouched added settings lines.
 Both release zips carry `tools/install.sh`; the Windows zip also carries
 `tools/install.ps1`. `tests/install_test.sh` runs install, idempotent re-run, repair,
 uninstall, wrong version, bad checksum, missing paths, `--zip`, `--system windows`,
-broken manifests, a missing NSD3Recomp folder on uninstall and data auto-find on
-temporary copies.
+broken manifests, a missing NSD3Recomp folder on uninstall, local mod lines kept in
+the shared options files, a missing hook stopping before any file change, and data
+auto-find on temporary copies.
 
 ## License
 

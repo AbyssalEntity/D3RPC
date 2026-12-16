@@ -11,6 +11,7 @@ PAYLOAD = [
     "src/host/sheet_json.h",
     "src/host/sheet_post.h",
     "src/mods/presence.cpp",
+    "src/mods/d3rpc_options.h",
 ]
 
 SHARED = [
@@ -19,6 +20,8 @@ SHARED = [
     "src/mods/dev.cpp",
     "src/compat/d3_mod_settings.h",
     "src/host/mod_settings.cpp",
+    "src/mods/mod_rows.h",
+    "src/mods/options_page.inc",
 ]
 
 SYMBOLS = [
@@ -122,7 +125,7 @@ IS_ON_NEW = '''int IsOn(const char * s)
     return d3_mod_text_on(s);
 }'''
 
-CODE_SUFFIXES = {".h", ".hpp", ".cpp", ".c", ".cc", ".inl"}
+CODE_SUFFIXES = {".h", ".hpp", ".cpp", ".c", ".cc", ".inl", ".inc"}
 
 def has_token(text, token):
     return re.search(r"(?<![A-Za-z0-9_])" + re.escape(token) + r"(?![A-Za-z0-9_])", text) is not None
@@ -557,12 +560,69 @@ def safe_settings_writes(t):
         changed = True
     return (t, "edited") if changed else (t, "already")
 
+D3RPC_ROWS_INCLUDE = '#include "d3rpc_options.h"'
+D3RPC_PAGE_ENTRY = '    D3_MOD_PAGE("Mods: D3RPC", kD3RpcRows, -1, -1),  // PAGE_D3RPC'
+D3RPC_PAGE_ID = 'const int32 PAGE_D3RPC = cnModPages - 1;  // D3RPC: its page is always added last'
+D3RPC_RESTART_ANCHOR = "void sAddRestart(SelectionArray & tList, int32 nPage)\n{\n"
+D3RPC_RESTART_LINE = "    if (nPage == PAGE_D3RPC) return;  // D3RPC: its rows need no restart\n"
+D3RPC_DESC_ANCHOR = "    if ((int32)tSelection.m_eOptionID >= MOD_TAB && (int32)tSelection.m_eOptionID < MOD_TAB + cnModPages)\n"
+D3RPC_DESC_BRANCH = '''    if ((int32)tSelection.m_eOptionID == MOD_TAB + PAGE_D3RPC && !d3_mods_reverted())
+    {
+        return CRefString("Discord presence: what your friends see on your Discord profile.");
+    }
+'''
+
+def edit_mod_rows(t):
+    if re.search(r'(?m)^\s*#\s*include\s*"d3rpc_options\.h"\s*$', t):
+        return t, "already"
+    marker = "}  // namespace D3ModRows"
+    at = t.rfind(marker)
+    if at < 0:
+        return t, "skipped: no end of namespace D3ModRows"
+    add = "// D3RPC: the rows of the in-game Mods > D3RPC page.\n" + D3RPC_ROWS_INCLUDE + "\n\n"
+    return t[:at] + add + t[at:], "edited"
+
+def edit_options_page(t):
+    status = "already"
+    if D3RPC_PAGE_ENTRY not in t:
+        if "kD3RpcRows" in t or '"Mods: D3RPC"' in t:
+            return t, "skipped: the Mods: D3RPC page names are already used"
+        m = re.search(r"(?m)^const ModPage sgarModPages\[\] = \{\n", t)
+        if not m:
+            return t, "skipped: no sgarModPages array"
+        end = t.find("\n};", m.end())
+        if end < 0:
+            return t, "skipped: no end of the sgarModPages array"
+        t = t[:end] + "\n" + D3RPC_PAGE_ENTRY + t[end:]
+        status = "edited"
+    if D3RPC_PAGE_ID not in t:
+        if has_token(strip_cpp(t), "PAGE_D3RPC"):
+            return t, "skipped: PAGE_D3RPC is already used"
+        anchor = "const int32 cnModPages = (int32)(sizeof(sgarModPages) / sizeof(sgarModPages[0]));"
+        if anchor not in t:
+            return t, "skipped: no cnModPages line"
+        t = t.replace(anchor, anchor + "\n" + D3RPC_PAGE_ID, 1)
+        status = "edited"
+    if D3RPC_RESTART_LINE not in t:
+        if D3RPC_RESTART_ANCHOR not in t:
+            return t, "skipped: no sAddRestart()"
+        t = t.replace(D3RPC_RESTART_ANCHOR, D3RPC_RESTART_ANCHOR + D3RPC_RESTART_LINE, 1)
+        status = "edited"
+    if D3RPC_DESC_BRANCH not in t:
+        if D3RPC_DESC_ANCHOR not in t:
+            return t, "skipped: no Mods page tooltip block"
+        t = t.replace(D3RPC_DESC_ANCHOR, D3RPC_DESC_BRANCH + D3RPC_DESC_ANCHOR, 1)
+        status = "edited"
+    return t, status
+
 EDITS = {
     "CMakeLists.txt": edit_cmake,
     "cmake/DecompSources.cmake": edit_decomp,
     "src/mods/dev.cpp": edit_dev,
     "src/compat/d3_mod_settings.h": edit_header,
     "src/host/mod_settings.cpp": edit_mod_settings,
+    "src/mods/mod_rows.h": edit_mod_rows,
+    "src/mods/options_page.inc": edit_options_page,
 }
 
 def load(path):
@@ -614,12 +674,12 @@ def check_symbols(tree, decomp=None):
     return missing
 
 OVERWRITTEN = {"src/host/discord.cpp", "src/mods/presence.cpp"}
-ADDED_HEADERS = {"src/host/presence_activity.h", "src/host/sheet_json.h", "src/host/sheet_post.h"}
+ADDED_HEADERS = {"src/host/presence_activity.h", "src/host/sheet_json.h", "src/host/sheet_post.h", "src/mods/d3rpc_options.h"}
 CONFLICT_TOKENS = [
     "d3_presence", "d3_sheet", "d3_sheet_enabled", "d3_discord_user_id", "d3_sheet_host",
-    "D3PresenceActivity", "D3Sheet", "D3ModPresenceUpdate",
+    "D3PresenceActivity", "D3Sheet", "D3ModPresenceUpdate", "kD3RpcRows", "PAGE_D3RPC",
 ]
-CONFLICT_HEADERS = ["presence_activity.h", "sheet_json.h", "sheet_post.h"]
+CONFLICT_HEADERS = ["presence_activity.h", "sheet_json.h", "sheet_post.h", "d3rpc_options.h"]
 
 def check_conflicts(tree):
     problems = []
@@ -641,6 +701,9 @@ def check_conflicts(tree):
         try:
             raw = load(p)
         except OSError:
+            continue
+        if '"Mods: D3RPC"' in raw:
+            problems.append(rel + ": already has the Mods: D3RPC page")
             continue
         for line in raw.splitlines():
             m = re.match(r'\s*#\s*include\s*[<"]([^>"]+)[>"]', line)

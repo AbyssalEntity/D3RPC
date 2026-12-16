@@ -47,6 +47,27 @@ make_recomp() {
     printf 'upstream discord\n' > "$dir/src/recomp/src/host/discord.cpp"
     printf 'upstream mod_settings\n' > "$dir/src/recomp/src/host/mod_settings.cpp"
     printf 'upstream presence\n' > "$dir/src/recomp/src/mods/presence.cpp"
+    printf 'namespace D3ModRows {\n// local mod row line\n}  // namespace D3ModRows\n' > "$dir/src/recomp/src/mods/mod_rows.h"
+    cat > "$dir/src/recomp/src/mods/options_page.inc" <<'EOF'
+// local mod options line
+const ModPage sgarModPages[] = {
+    D3_MOD_PAGE("Mods: Loot Filter", kD3ModLootRows, -1, -1),
+};
+#undef D3_MOD_PAGE
+const int32 cnModPages = (int32)(sizeof(sgarModPages) / sizeof(sgarModPages[0]));
+void sAddRestart(SelectionArray & tList, int32 nPage)
+{
+    if (nPage == PAGE_LOOT) return;
+}
+CRefString D3ModOptionsTooltip(const Selection & tSelection)
+{
+    if ((int32)tSelection.m_eOptionID >= MOD_TAB && (int32)tSelection.m_eOptionID < MOD_TAB + cnModPages)
+    {
+        return CRefString("local mod page");
+    }
+    return StringListFetch(tSelection.m_sToolTip);
+}
+EOF
     printf 'upstream compat\n' > "$dir/src/recomp/src/compat/d3_mod_settings.h"
 }
 
@@ -67,10 +88,20 @@ check_installed() {
     local dir=$1 rel
     for rel in src/host/discord.cpp src/host/mod_settings.cpp src/host/presence_activity.h \
                src/host/sheet_json.h src/host/sheet_post.h src/mods/presence.cpp \
-               src/compat/d3_mod_settings.h; do
+               src/mods/d3rpc_options.h src/compat/d3_mod_settings.h; do
         cmp -s "$dir/src/recomp/$rel" <(unzip -p "$zip" "D3RPC/src/recomp/$rel") || \
             fail "installed $rel does not match the release zip"
     done
+    grep -qF '#include "d3rpc_options.h"' "$dir/src/recomp/src/mods/mod_rows.h" || \
+        fail "mod_rows.h does not include d3rpc_options.h"
+    grep -qF '// local mod row line' "$dir/src/recomp/src/mods/mod_rows.h" || \
+        fail "mod_rows.h lost the local mod line"
+    grep -qF 'D3_MOD_PAGE("Mods: D3RPC", kD3RpcRows, -1, -1),  // PAGE_D3RPC' "$dir/src/recomp/src/mods/options_page.inc" || \
+        fail "options_page.inc has no Mods: D3RPC page entry"
+    grep -qF 'if (nPage == PAGE_D3RPC) return;' "$dir/src/recomp/src/mods/options_page.inc" || \
+        fail "options_page.inc does not skip Restart now for D3RPC"
+    grep -qF '// local mod options line' "$dir/src/recomp/src/mods/options_page.inc" || \
+        fail "options_page.inc lost the local mod line"
 }
 
 recomp="$work/game/NSD3Recomp"
@@ -116,6 +147,28 @@ fi
 [ "$(grep -c '^discord_app =' "$data/saves/mods.txt")" = 1 ] || fail "re-run duplicated a setting"
 ok "re-run is safe and idempotent"
 
+badrecomp="$work/bad/NSD3Recomp"
+baddata="$work/bad/data"
+make_recomp "$badrecomp" "$rel_base"
+make_data "$baddata"
+sed -i 's/void sAddRestart(SelectionArray & tList, int32 nPage)/void sAddRestart(Changed & tList, int32 nPage)/' \
+    "$badrecomp/src/recomp/src/mods/options_page.inc"
+bad_opts=$(sha "$badrecomp/src/recomp/src/mods/options_page.inc")
+bad_discord=$(sha "$badrecomp/src/recomp/src/host/discord.cpp")
+if out=$(bash "$root/tools/install.sh" install --recomp "$badrecomp" --data "$baddata" \
+        --release-dir "$work/dist" 2>&1); then
+    fail "install passed with a missing menu hook"
+fi
+echo "$out" | grep -q 'cannot skip Restart now' || fail "missing hook gave the wrong error"
+[ "$(sha "$badrecomp/src/recomp/src/mods/options_page.inc")" = "$bad_opts" ] || \
+    fail "failed install changed options_page.inc"
+[ "$(sha "$badrecomp/src/recomp/src/host/discord.cpp")" = "$bad_discord" ] || \
+    fail "failed install changed an unrelated drop file"
+[ ! -e "$badrecomp/src/recomp/src/mods/d3rpc_options.h" ] || fail "failed install added a drop file"
+[ ! -e "$baddata/d3rpc-installer" ] || fail "failed install wrote installer state"
+[ -z "$(find "$baddata" -maxdepth 1 -name '.d3rpc-*' -print -quit)" ] || fail "failed install left temp files"
+ok "missing menu hook stops before changing anything"
+
 printf 'broken\n' > "$recomp/src/recomp/src/host/discord.cpp"
 rm -f "$recomp/src/recomp/src/host/presence_activity.h"
 grep -v '^discord_act_images = ' "$data/saves/mods.txt" > "$work/mods.tmp"
@@ -137,10 +190,15 @@ fi
 [ "$(cat "$recomp/src/recomp/src/host/discord.cpp")" = "upstream discord" ] || fail "discord.cpp was not restored"
 [ "$(cat "$recomp/src/recomp/src/host/mod_settings.cpp")" = "upstream mod_settings" ] || fail "mod_settings.cpp was not restored"
 [ "$(cat "$recomp/src/recomp/src/mods/presence.cpp")" = "upstream presence" ] || fail "presence.cpp was not restored"
+grep -qF 'local mod row line' "$recomp/src/recomp/src/mods/mod_rows.h" || fail "mod_rows.h local mod line was not restored"
+! grep -qF '#include "d3rpc_options.h"' "$recomp/src/recomp/src/mods/mod_rows.h" || fail "mod_rows.h kept the D3RPC include after uninstall"
+grep -qF 'local mod options line' "$recomp/src/recomp/src/mods/options_page.inc" || fail "options_page.inc local mod line was not restored"
+! grep -qF 'Mods: D3RPC' "$recomp/src/recomp/src/mods/options_page.inc" || fail "options_page.inc kept the D3RPC page after uninstall"
 [ "$(cat "$recomp/src/recomp/src/compat/d3_mod_settings.h")" = "upstream compat" ] || fail "d3_mod_settings.h was not restored"
 [ ! -e "$recomp/src/recomp/src/host/presence_activity.h" ] || fail "added presence_activity.h was not removed"
 [ ! -e "$recomp/src/recomp/src/host/sheet_json.h" ] || fail "added sheet_json.h was not removed"
 [ ! -e "$recomp/src/recomp/src/host/sheet_post.h" ] || fail "added sheet_post.h was not removed"
+[ ! -e "$recomp/src/recomp/src/mods/d3rpc_options.h" ] || fail "added d3rpc_options.h was not removed"
 grep -qx 'discord_app = 12345' "$data/saves/mods.txt" || fail "uninstall removed a user-edited setting"
 ! grep -q '^discord_act_images' "$data/saves/mods.txt" || fail "uninstall kept an untouched added setting"
 grep -qx 'discord = 0' "$data/saves/mods.txt" || fail "uninstall changed an original setting"

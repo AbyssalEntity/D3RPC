@@ -1,5 +1,7 @@
 # D3RPC: these four lines go in <data folder>/saves/mods.txt
 # (the file the game makes on its first start; keep any lines already in it).
+# Discord presence, ACT and Rift images, the large picture and the difficulty
+# language can also be changed in the game's Mods > D3RPC page.
 # <data folder> is "recompdata" beside the launcher, unless the setup used --data.
 # On/off settings are off for empty, 0, -, off or false (any letter case);
 # any other value is on.

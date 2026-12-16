@@ -659,13 +659,183 @@ resolve_release() {   # sets zip_path and sums_path
     fetch_url "$download_base/$want_zip" "$zip_path"
 }
 
+is_menu_patch_file() {
+    case "$1" in
+        src/mods/mod_rows.h|src/mods/options_page.inc) return 0 ;;
+    esac
+    return 1
+}
+
+replace_menu_file() {   # replace_menu_file <file> <tmp>
+    local file=$1 tmp=$2
+    chmod --reference="$file" "$tmp" 2>/dev/null || true
+    mv "$tmp" "$file" || { rm -f "$tmp"; die "cannot write $file"; }
+}
+
+patch_menu_rows_file() {   # patch_menu_rows_file <mod_rows.h>
+    local file=$1 part
+    grep -Fq '#include "d3rpc_options.h"' "$file" && return 0
+    part="$file.d3rpc-tmp.$$"
+    if ! awk '
+        { lines[NR] = $0 }
+        END {
+            at = 0
+            for (i = NR; i >= 1; i--) {
+                line = lines[i]
+                sub(/\r$/, "", line)
+                if (line == "}  // namespace D3ModRows") { at = i; break }
+            }
+            if (at == 0) exit 2
+            for (i = 1; i <= NR; i++) {
+                if (i == at) {
+                    print "// D3RPC: the rows of the in-game Mods > D3RPC page."
+                    print "#include \"d3rpc_options.h\""
+                    print ""
+                }
+                print lines[i]
+            }
+        }' "$file" > "$part"; then
+        rm -f "$part"
+        die "cannot add the Mods > D3RPC rows to $file (is mod_rows.h changed?)"
+    fi
+    replace_menu_file "$file" "$part"
+}
+
+patch_menu_options_file() {   # patch_menu_options_file <options_page.inc>
+    local file=$1 part
+    if ! grep -Fq 'const int32 PAGE_D3RPC = cnModPages - 1;' "$file"; then
+        if grep -Fq 'PAGE_D3RPC' "$file"; then
+            die "cannot add PAGE_D3RPC to $file: its name is already used"
+        fi
+        part="$file.d3rpc-tmp.$$"
+        if ! awk '
+            { lines[NR] = $0 }
+            END {
+                at = 0
+                for (i = 1; i <= NR; i++) {
+                    line = lines[i]
+                    sub(/\r$/, "", line)
+                    if (line == "const int32 cnModPages = (int32)(sizeof(sgarModPages) / sizeof(sgarModPages[0]));") { at = i; break }
+                }
+                if (at == 0) exit 2
+                for (i = 1; i <= NR; i++) {
+                    print lines[i]
+                    if (i == at) print "const int32 PAGE_D3RPC = cnModPages - 1;  // D3RPC: its page is always added last"
+                }
+            }' "$file" > "$part"; then
+            rm -f "$part"
+            die "cannot add PAGE_D3RPC to $file (is cnModPages changed?)"
+        fi
+        replace_menu_file "$file" "$part"
+    fi
+    if ! grep -Fq 'D3_MOD_PAGE("Mods: D3RPC", kD3RpcRows, -1, -1),' "$file"; then
+        if grep -Fq 'Mods: D3RPC' "$file"; then
+            die "cannot add the Mods > D3RPC page to $file: its name is already used"
+        fi
+        part="$file.d3rpc-tmp.$$"
+        if ! awk '
+            { lines[NR] = $0 }
+            END {
+                inside = 0; at = 0
+                for (i = 1; i <= NR; i++) {
+                    line = lines[i]
+                    sub(/\r$/, "", line)
+                    if (line == "const ModPage sgarModPages[] = {") { inside = 1; continue }
+                    if (inside && line == "};") { at = i; break }
+                }
+                if (at == 0) exit 2
+                for (i = 1; i <= NR; i++) {
+                    if (i == at) print "    D3_MOD_PAGE(\"Mods: D3RPC\", kD3RpcRows, -1, -1),  // PAGE_D3RPC"
+                    print lines[i]
+                }
+            }' "$file" > "$part"; then
+            rm -f "$part"
+            die "cannot add the Mods > D3RPC page to $file (is sgarModPages changed?)"
+        fi
+        replace_menu_file "$file" "$part"
+    fi
+    if ! grep -Fq 'if (nPage == PAGE_D3RPC) return;' "$file"; then
+        part="$file.d3rpc-tmp.$$"
+        if ! awk '
+            { lines[NR] = $0 }
+            END {
+                at = 0
+                for (i = 1; i < NR; i++) {
+                    line = lines[i]
+                    sub(/\r$/, "", line)
+                    nextline = lines[i + 1]
+                    sub(/\r$/, "", nextline)
+                    if (line == "void sAddRestart(SelectionArray & tList, int32 nPage)" && nextline == "{") { at = i + 1; break }
+                }
+                if (at == 0) exit 2
+                for (i = 1; i <= NR; i++) {
+                    print lines[i]
+                    if (i == at) print "    if (nPage == PAGE_D3RPC) return;  // D3RPC: its rows need no restart"
+                }
+            }' "$file" > "$part"; then
+            rm -f "$part"
+            die "cannot skip Restart now for the D3RPC page in $file (is sAddRestart changed?)"
+        fi
+        replace_menu_file "$file" "$part"
+    fi
+    if ! grep -Fq 'tSelection.m_eOptionID == MOD_TAB + PAGE_D3RPC' "$file"; then
+        part="$file.d3rpc-tmp.$$"
+        if ! awk '
+            { lines[NR] = $0 }
+            END {
+                at = 0
+                for (i = 1; i <= NR; i++) {
+                    line = lines[i]
+                    sub(/\r$/, "", line)
+                    if (line == "    if ((int32)tSelection.m_eOptionID >= MOD_TAB && (int32)tSelection.m_eOptionID < MOD_TAB + cnModPages)") { at = i; break }
+                }
+                if (at == 0) exit 2
+                for (i = 1; i <= NR; i++) {
+                    if (i == at) {
+                        print "    if ((int32)tSelection.m_eOptionID == MOD_TAB + PAGE_D3RPC && !d3_mods_reverted())"
+                        print "    {"
+                        print "        return CRefString(\"Discord presence: what your friends see on your Discord profile.\");"
+                        print "    }"
+                    }
+                    print lines[i]
+                }
+            }' "$file" > "$part"; then
+            rm -f "$part"
+            die "cannot add the D3RPC page description to $file (is D3ModOptionsTooltip changed?)"
+        fi
+        replace_menu_file "$file" "$part"
+    fi
+}
+
+stage_menu_files() {   # stage_menu_files <recomp> <drop>
+    local recomp=$1 drop=$2 rel dest staged
+    menu_stage="$data/.d3rpc-menu-stage.$$"
+    rm -rf "$menu_stage" || die "cannot reset the menu staging folder"
+    mkdir -p "$menu_stage" || die "cannot create the menu staging folder"
+    for rel in src/mods/mod_rows.h src/mods/options_page.inc; do
+        dest="$recomp/src/recomp/$rel"
+        staged="$menu_stage/${rel##*/}"
+        if [ -f "$dest" ]; then
+            cp -p "$dest" "$staged" || die "cannot stage $dest"
+        else
+            cp -p "$drop/src/recomp/$rel" "$staged" || die "release is incomplete: missing src/recomp/$rel"
+        fi
+    done
+    patch_menu_rows_file "$menu_stage/mod_rows.h"
+    patch_menu_options_file "$menu_stage/options_page.inc"
+}
+
 apply_drop() {   # apply_drop <drop folder>
-    local drop=$1 rel dest src old i
+    local drop=$1 rel dest src old i staged tmp_dest
     local state_dir="$data/d3rpc-installer"
     state_version=$(tr -d '\r\n' < "$drop/VERSION" 2>/dev/null || true)
     [ -n "$state_version" ] || die "release is incomplete: VERSION is empty"
     verify_manifest "$drop"
     check_recomp_version "$recomp" "$state_version"
+
+    # Prepare the menu options patches before changing any file, so a changed
+    # upstream anchor stops the install with the tree untouched.
+    stage_menu_files "$recomp" "$drop"
 
     mkdir -p "$state_dir" "$state_dir/backup" || die "cannot create $state_dir"
     if [ -f "$state_dir/state" ]; then
@@ -717,10 +887,20 @@ apply_drop() {   # apply_drop <drop folder>
     installed=("${new_installed[@]}")
     write_state "$state_dir/state"
 
-    # Second pass: copy the drop files.
+    # Second pass: copy the drop files. The two shared options files use the
+    # staged additions, so other mods' changes in them are kept.
     for rel in "${new_installed[@]}"; do
         src="$drop/src/recomp/$rel"
         dest="$recomp/src/recomp/$rel"
+        if is_menu_patch_file "$rel"; then
+            staged="$menu_stage/${rel##*/}"
+            [ -f "$staged" ] || die "the staged $rel file is missing"
+            mkdir -p "$(dirname "$dest")" || die "cannot create $(dirname "$dest")"
+            tmp_dest="$dest.d3rpc-new.$$"
+            cp -p "$staged" "$tmp_dest" || die "cannot copy $rel to $dest"
+            mv "$tmp_dest" "$dest" || { rm -f "$tmp_dest"; die "cannot copy $rel to $dest"; }
+            continue
+        fi
         mkdir -p "$(dirname "$dest")" || die "cannot create $(dirname "$dest")"
         cp "$src" "$dest" || die "cannot copy $rel to $dest"
     done
@@ -818,8 +998,12 @@ do_uninstall() {
     say "Build NSD3Recomp again before you start the game."
 }
 
+menu_stage=""
 tmp=""
 cleanup() {
+    if [ -n "$menu_stage" ] && [ -d "$menu_stage" ]; then
+        rm -rf "$menu_stage"
+    fi
     if [ -n "$tmp" ] && [ -d "$tmp" ]; then
         rm -rf "$tmp"
     fi

@@ -66,9 +66,32 @@ if [ -z "$cxx" ]; then
     echo "FAIL  no C++ compiler found on PATH (tried ${CXX:-g++} and clang++)"
     bad=1
 else
-    for header in presence_activity.h sheet_json.h sheet_post.h; do
-        check_header "$header" "$cxx" "$cxx"
-    done
+        for header in presence_activity.h sheet_json.h sheet_post.h; do
+            check_header "$header" "$cxx" "$cxx"
+        done
+        if [ -f "$root/src/recomp/src/mods/d3rpc_options.h" ]; then
+            printf 'namespace D3ModRows {\n#include "d3rpc_options.h"\n}\n' > "$work/menu.cpp"
+            if "$cxx" -std=c++17 -Wall -fsyntax-only -I"$root/src/recomp/src/mods" "$work/menu.cpp" 2>"$work/cc.log"; then
+                say_ok "d3rpc_options.h ($cxx)"
+            else
+                echo "FAIL  d3rpc_options.h ($cxx)"
+                sed -n '1,25p' "$work/cc.log"
+                bad=1
+            fi
+        else
+            echo "FAIL  d3rpc_options.h: no drop file"
+            bad=1
+        fi
+        if grep -qF 'D3_MOD_PAGE("Mods: D3RPC", kD3RpcRows, -1, -1),  // PAGE_D3RPC' "$root/src/recomp/src/mods/options_page.inc" && \
+           grep -qF 'const int32 PAGE_D3RPC = cnModPages - 1;' "$root/src/recomp/src/mods/options_page.inc" && \
+           grep -qF 'if (nPage == PAGE_D3RPC) return;' "$root/src/recomp/src/mods/options_page.inc" && \
+           grep -qF 'MOD_TAB + PAGE_D3RPC' "$root/src/recomp/src/mods/options_page.inc" && \
+           grep -qF '#include "d3rpc_options.h"' "$root/src/recomp/src/mods/mod_rows.h"; then
+            say_ok "the generated Mods > D3RPC page hooks are present"
+        else
+            echo "FAIL  the generated Mods > D3RPC page hooks are missing"
+            bad=1
+        fi
     if "$cxx" -std=c++17 -Wall -Wextra -fsyntax-only -I"$src/host" -I"$src/compat" \
             "$src/host/discord.cpp" 2>"$work/cc.log"; then
         say_ok "discord.cpp, this system ($cxx)"

@@ -31,6 +31,7 @@ token=SENTINEL_TOKEN_abc
 EOF
 for f in src/host/discord.cpp src/host/presence_activity.h src/host/sheet_json.h \
          src/host/sheet_post.h src/host/mod_settings.cpp src/mods/presence.cpp \
+         src/mods/d3rpc_options.h src/mods/mod_rows.h src/mods/options_page.inc \
          src/compat/d3_mod_settings.h; do
     mkdir -p "$(dirname "$recomp/src/recomp/$f")"
     printf 'test %s\n' "$f" > "$recomp/src/recomp/$f"
