@@ -25,12 +25,26 @@ fi
 mods="$data/saves/mods.txt"
 [ -f "$mods" ] || { echo "No $mods. Start the game with D3RPC once; it makes the file."; exit 1; }
 
-get() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$mods" | tail -1; }
+get() {
+    awk -v name="$1" '
+        {
+            line = $0
+            sub(/^[ \t]+/, "", line)
+            if (line == "" || line ~ /^[#;\[]/) next
+            split(line, kv, /[ \t=]+/)
+            if (kv[1] == name) {
+                sub(/^[^ \t=]+[ \t]*=?[ \t]*/, "", line)
+                print line
+            }
+        }
+    ' "$mods" | tail -1 | tr -d '\r' | sed 's/[[:space:]]*$//'
+}
 
 set_value() {
-    local name=$1 value=$2
-    local tmp="$mods.tmp.$$"
-    awk -v name="$name" -v value="$value" '
+    local name=$1 value=$2 tmp
+    tmp=$(mktemp "${mods}.tmp.XXXXXX") || { echo "cannot make a temporary file beside $mods"; return 1; }
+    chmod --reference="$mods" "$tmp" 2>/dev/null || chmod 644 "$tmp" 2>/dev/null || true
+    if awk -v name="$name" -v value="$value" '
         BEGIN { done = 0 }
         {
             line = $0
@@ -46,14 +60,19 @@ set_value() {
             print line
         }
         END { if (!done) print name " = " value }
-    ' "$mods" > "$tmp" && mv "$tmp" "$mods"
-    echo "$name = $value"
+    ' "$mods" > "$tmp" && mv "$tmp" "$mods"; then
+        echo "$name = $value"
+    else
+        rm -f "$tmp"
+        return 1
+    fi
 }
 
 unset_value() {
-    local name=$1
-    local tmp="$mods.tmp.$$"
-    awk -v name="$name" '
+    local name=$1 tmp
+    tmp=$(mktemp "${mods}.tmp.XXXXXX") || { echo "cannot make a temporary file beside $mods"; return 1; }
+    chmod --reference="$mods" "$tmp" 2>/dev/null || chmod 644 "$tmp" 2>/dev/null || true
+    if awk -v name="$name" '
         {
             line = $0
             key = line
@@ -64,8 +83,12 @@ unset_value() {
             }
             print line
         }
-    ' "$mods" > "$tmp" && mv "$tmp" "$mods"
-    echo "$name taken out"
+    ' "$mods" > "$tmp" && mv "$tmp" "$mods"; then
+        echo "$name taken out"
+    else
+        rm -f "$tmp"
+        return 1
+    fi
 }
 
 ask() {   # ask <question> <current> -> the answer, or the current one on an empty line

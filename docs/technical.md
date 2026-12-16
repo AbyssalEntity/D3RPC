@@ -126,9 +126,10 @@ for the file names and upload steps for your own application.
 
 `mods.txt` is read again within about a second, so a new value needs no restart. Spaces
 around a value are ignored. For on/off settings, empty, `0`, `-`, `off` and `false`
-mean off in any letter case; any other value means on. See
-[INSTALL.md](../INSTALL.md#settings) for the full settings table, language codes,
-sheet lines and card buttons.
+mean off in any letter case; any other value means on. A settings write goes to a
+temporary file, checks every write, and replaces the old file in one step; a failed
+write keeps the old settings. See [INSTALL.md](../INSTALL.md#settings) for the full
+settings table, language codes, sheet lines and card buttons.
 
 ## Never a hang
 
@@ -142,6 +143,9 @@ so a Discord program that stops answering cannot hold it:
   15 seconds;
 * an idle connection is checked every 15 seconds: EOF, an error, or a CLOSE frame
   closes it and connects again without waiting for a new presence; a PING gets a PONG;
+* every 15 minutes a connected client is closed and opened again, and the same presence is
+  sent; a client that stays open but stops showing the card, or a second client started
+  later, is picked up;
 * at most one `SET_ACTIVITY` goes every 15 seconds, well inside Discord's limit.
 
 `tests/fake-discord.py` is a stand-in Discord. `--stall` accepts the connection and
@@ -155,7 +159,8 @@ display and looks in `TMPDIR` next.
 the JSON back, so a picture key or a language's words can be checked without the game.
 It also checks the reconnect path: the stand-in closes the connection after one reply,
 or sends a CLOSE frame and keeps it open, and the host must reconnect and send the same
-presence again without a new one.
+presence again without a new one. A separate build with a 2-second recheck timer checks
+that a connected client is closed and opened again, and the same presence is sent.
 
 ## Pictures for your own Discord application
 

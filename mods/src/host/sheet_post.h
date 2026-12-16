@@ -1,17 +1,10 @@
-// The sheet's send: one HTTPS POST to the bot's endpoint (POST /sheet), with the
-// X-Sheet-Key header. src/mods/presence.cpp builds the JSON (src/host/sheet_json.h) and hands it
-// to d3_sheet here; Discord's user id comes from its READY frame, which discord.cpp passes in.
-//
-// Nothing is posted until sheet_url and sheet_key are both set in mods.txt; with either missing,
-// one log line says the sheet is off. The thread that posts starts only when the mod has a sheet
-// to send. A sheet is posted when it changes, and again every 60 to 90 seconds so the bot, which
-// keeps one for five minutes, still has it. A closed game posts nothing more, and the bot drops
-// the sheet by itself.
-//
-// The network code adds no link library to NSD3Recomp's build. On Windows it loads WinHTTP from
-// winhttp.dll; on Linux it loads libssl and libcrypto with dlopen. A system without one sends
-// nothing and says so once in the game log. The public FadeHost address is https; http is for a
-// bot on the same computer, such as the tests.
+// The sheet's send: one HTTPS POST to the bot's endpoint (POST /sheet) with X-Sheet-Key.
+// src/mods/presence.cpp builds the JSON (src/host/sheet_json.h); Discord's user id comes from
+// its READY frame, which discord.cpp passes in. Nothing is posted until sheet_url and
+// sheet_key are both set; with either missing, one log line says the sheet is off. A sheet is
+// posted when it changes, and again every 60 to 90 seconds so the bot, which keeps one for
+// five minutes, still has it. The network code adds no link library: WinHTTP on Windows,
+// dlopen of libssl/libcrypto on Linux; a system without one sends nothing and says so once.
 #ifndef D3_SHEET_POST_H
 #define D3_SHEET_POST_H
 

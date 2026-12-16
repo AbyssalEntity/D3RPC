@@ -75,6 +75,14 @@ printf '%s\n' "$out" | grep -Fq "sheet_key          (set, hidden)" || fail "CRLF
 printf '%s\n' "$out" | grep -Fq "RESULT: discord on" || fail "CRLF discord setting not read cleanly"
 ok "trailing-space key and CRLF settings are clean"
 
+# The game also reads "name value"; the doctor must read it too.
+data_space="$work/Space Data"
+mkdir -p "$data_space/saves"
+printf 'discord 1\ndiscord_app 962491557716566056\n' > "$data_space/saves/mods.txt"
+out=$("$doctor" "$data_space")
+printf '%s\n' "$out" | grep -Fq "RESULT: discord on" || fail "name value settings are not read"
+ok "name value settings are read"
+
 # The game treats any value except empty, 0, -, off or false (any case) as on.
 for value in TRUE On yes; do
     data_on="$work/On Data $value"

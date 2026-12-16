@@ -1,11 +1,8 @@
-// The sheet the mod posts to the bot's endpoint (POST /sheet): the hero's name, the
-// four numbers the character screen shows, and the 13 equipped items. Kept free of game types, so
-// that tests/sheet_json_test.cpp can build and check it on its own, like presence_activity.h.
-//
-// The bot keys one sheet by the Discord user id and keeps it for five minutes, so a closed game
-// stops showing gear. Its own gate drops a field it does not know and cuts every text short; this
-// builder must never be the reason a bad text arrives. A name that is not usable is left out, not
-// cut, so the endpoint never reads half a character.
+// The sheet the mod posts to the bot's endpoint (POST /sheet): the hero's name, the four
+// numbers the character screen shows, and the 13 equipped items. Kept free of game types, so
+// tests/sheet_json_test.cpp can build and check it on its own. The bot keys one sheet by the
+// Discord user id and keeps it for five minutes; its gate drops unknown fields and cuts text
+// short, so this builder must never send a bad text. An unusable name is left out, not cut.
 #ifndef D3_SHEET_JSON_H
 #define D3_SHEET_JSON_H
 

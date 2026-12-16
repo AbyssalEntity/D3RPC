@@ -1,29 +1,12 @@
-// Discord presence (setting discord; src/host/discord.cpp talks to Discord): what the player is
-// doing, as their Discord profile shows it. Two lines.
-//   line 1  what you do: in a rift the rift ("Greater Rift 87", "Nephalem Rift"); in the story the
-//           area and its act ("The Forsaken Nave · Act 1"), because the place is the progress
-//           there; with no hero loaded the menus.
-//   line 2  who you are: the class (short), the level, the Paragon level, and the Hardcore mark.
-//           A hero keeps these for its whole life, so they never come and go.
-// The large picture is the game's icon (setting discord_image), with the mission in this area as
-// its hover; the small one is the difficulty's picture, its hover naming the difficulty.
-// The bar under the lines is one number, and only one:
-//   a party of two or more   the players in the game (3 of 4)
-//   in a rift                the rift's progress (63 of 100)
-//   below 70, alone          this level's experience (36 of 100)
-//   else                     nothing: at 70 alone the bar would be Paragon experience, which one
-//                            level barely moves, and a bar that sits still looks broken.
-// A number is rounded down to a step of three (0, 3, 6 ... 99, 100). The host is told only when
-// the text really changes, so the card does not follow every kill, and "Idle" exists only in the
-// main menu: a loaded hero shows where it is, however long the player stands still.
-//
-// D3ModDevToolsUpdate (src/mods/dev.cpp), on the UI's thread once per input update, calls
-// D3ModPresenceUpdate. It looks at most every two seconds and hands the text to the host,
-// whose own thread sends it to Discord when it changes. The sheet (src/host/sheet_json.h) is
-// built here too, at most every ten seconds; the host posts it to the bot's endpoint when
-// sheet_url and sheet_key are both set (src/host/sheet_post.h). With either empty, one log
-// line says the sheet is off and nothing leaves the computer for it. Nothing is read from the
-// save.
+// Discord presence (setting discord; src/host/discord.cpp talks to Discord): what the player
+// is doing, as two lines. Line 1 is the place (rift, area and act, or menus); line 2 is the
+// class, level, Paragon and Hardcore mark. The large picture is discord_image with the
+// mission as its hover; the small one is the difficulty's picture and name. The bar is the
+// party size, the rift's progress, or this level's experience below 70; at 70 alone it is
+// empty. A number is rounded down to a step of three, and the host is told only when the text
+// changes. The sheet (src/host/sheet_json.h) is built here at most every ten seconds and
+// posted by the host when sheet_url and sheet_key are set (src/host/sheet_post.h). Nothing is
+// read from the save.
 #include "../host/presence_activity.h"
 #include "../host/sheet_json.h"
 #include "X/Client/CGame.h"

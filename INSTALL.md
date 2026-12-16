@@ -61,7 +61,8 @@ output of `certutil -hashfile D3RPC-windows.zip SHA256` with the matching line i
    `<data folder>/saves/mods.txt`. Keep the lines that are already there. The two
    sheet lines are optional; use them only with the D3RPC board bot.
 5. **Start the game.** Load a hero, enter a world and pick a difficulty. Wait about
-   15 seconds, then open your own profile in Discord.
+   15 seconds, then open your own profile in Discord. The mod rechecks the client every
+   15 minutes, so a card that stops updating comes back by itself.
 
 The Discord side is already done. The application `962491557716566056` holds every
 picture, so you do not need to touch the Discord developer page unless you want to
@@ -173,6 +174,7 @@ First run `./tools/doctor.sh` and read its `RESULT:` line. The report hides
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
 | No presence at all | Discord is closed, not signed in, or the game cannot reach its socket | Open Discord, sign in, then start the game. The log must say `discord: connected`; `Discord isn't running (or has no IPC socket)` means there is no connection. |
+| The card stops updating | The client stayed open but stopped showing the card | Wait up to 15 minutes: the mod rechecks the client and sends the card again. If it still does not show, check Activity Sharing below. |
 | The Windows zip on Linux | A Windows named pipe cannot reach a Linux Discord socket | Use `D3RPC-linux.zip`. |
 | The build fails | The drop files do not match your NSD3Recomp source | Use the zip from the newest release, copy its `src` folder again, and rebuild. |
 | `/player` shows no gear | `sheet_url` or `sheet_key` is missing or wrong, or the mod has no Discord user id | Set both sheet lines in `mods.txt`. The log says `sheet: sheet is off` when either is missing and `sheet: posted the sheet (HTTP 200)` when it works. HTTP 403 means the key does not match the bot's `BOARD_SHEET_KEY`. |

@@ -216,7 +216,252 @@ def edit_mod_settings(t):
         status = "edited"
     elif log_state.startswith("skipped"):
         return t, log_state
+    t, write_state = safe_settings_writes(t)
+    if write_state == "edited":
+        status = "edited"
+    elif write_state.startswith("skipped"):
+        return t, write_state
     return t, status
+
+
+OLD_WRITE_FILE = r'''void WriteFile()
+{
+    Str path = Path();
+    Str temp = path + ".tmp";
+    if (FILE * f = fopen(temp.c_str(), "w"))
+    {
+        fputs("# The mods' settings, chosen in the game's Options menu (Mods pages) or in RecompLauncher. One\n"
+              "# \"name = value\" a line (\"name value\" is read too); a name left out takes the build's value.\n", f);
+        for (const auto & kv : g_chosen)
+        {
+            fprintf(f, "%s = %s\n", kv.first.c_str(), kv.second.c_str());
+        }
+        fclose(f);
+        remove(path.c_str());
+        rename(temp.c_str(), path.c_str());
+    }
+    g_fileTime = FileTime(path);
+}'''
+
+NEW_WRITE_FILE = r'''bool ReplaceSettingsFile(const Str & temp, const Str & path)
+{
+#if defined(_WIN32)
+    return MoveFileExA(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+#else
+    return rename(temp.c_str(), path.c_str()) == 0;
+#endif
+}
+
+void WriteFile()
+{
+    Str path = Path();
+    Str temp = path + ".tmp";
+    FILE * f = fopen(temp.c_str(), "w");
+    if (!f)
+    {
+        fprintf(stderr, "mods: cannot write %s; the old settings are kept\n", path.c_str());
+        g_fileTime = FileTime(path);
+        return;
+    }
+    bool ok = fputs("# The mods' settings, chosen in the game's Options menu (Mods pages) or in RecompLauncher. One\n"
+                    "# \"name = value\" a line (\"name value\" is read too); a name left out takes the build's value.\n", f) >= 0;
+    for (const auto & kv : g_chosen)
+    {
+        if (fprintf(f, "%s = %s\n", kv.first.c_str(), kv.second.c_str()) < 0)
+        {
+            ok = false;
+        }
+    }
+    if (fclose(f) != 0)
+    {
+        ok = false;
+    }
+    if (!ok || !ReplaceSettingsFile(temp, path))
+    {
+        fprintf(stderr, "mods: cannot write %s; the old settings are kept\n", path.c_str());
+        remove(temp.c_str());
+    }
+    g_fileTime = FileTime(path);
+}'''
+
+OLD_WRITE_ALL = r'''void WriteAll(const Str & path, const Str & text)
+{
+    Str temp = path + ".tmp";
+    if (FILE * f = fopen(temp.c_str(), "wb"))
+    {
+        fwrite(text.data(), 1, text.size(), f);
+        fclose(f);
+        remove(path.c_str());
+        rename(temp.c_str(), path.c_str());
+    }
+}'''
+
+NEW_WRITE_ALL = r'''void WriteAll(const Str & path, const Str & text)
+{
+    Str temp = path + ".tmp";
+    FILE * f = fopen(temp.c_str(), "wb");
+    if (!f)
+    {
+        fprintf(stderr, "mods: cannot write %s\n", path.c_str());
+        return;
+    }
+    bool ok = fwrite(text.data(), 1, text.size(), f) == text.size();
+    if (fclose(f) != 0)
+    {
+        ok = false;
+    }
+    if (!ok || !ReplaceSettingsFile(temp, path))
+    {
+        fprintf(stderr, "mods: cannot write %s\n", path.c_str());
+        remove(temp.c_str());
+    }
+}'''
+
+
+OLD_READ_FILE = r'''void ReadFile()
+{
+    Str path = Path();
+    g_fileTime = FileTime(path);
+    g_chosen.clear();
+    if (FILE * f = fopen(path.c_str(), "r"))
+    {
+        char line[1024];
+        while (fgets(line, sizeof line, f))
+        {
+            Str s = Trim(line);
+            // "name value", or "name = value" as RecompLauncher writes it (an INI file).
+            if (s.empty() || s[0] == '#' || s[0] == ';' || s[0] == '[')
+            {
+                continue;
+            }
+            size_t space = s.find_first_of(" \t=");
+            Str name = s.substr(0, space);
+            Str value = space == Str::npos ? "" : Trim(s.substr(space));
+            if (!value.empty() && value[0] == '=')
+            {
+                value = Trim(value.substr(1));
+            }
+            bool found = false;
+            for (auto & kv : g_chosen)
+            {
+                if (kv.first == name)
+                {
+                    kv.second = value;
+                    found = true;
+                }
+            }
+            if (!found)
+            {
+                g_chosen.emplace_back(name, value);
+            }
+        }
+        fclose(f);
+    }
+    Publish();
+}'''
+
+NEW_READ_FILE = r'''void ReadFile()
+{
+    Str path = Path();
+    g_fileTime = FileTime(path);
+    Pairs chosen;
+    FILE * f = fopen(path.c_str(), "r");
+    if (!f)
+    {
+        if (g_fileTime != 0)
+        {
+            fprintf(stderr, "mods: cannot read %s; keeping the settings already loaded\n", path.c_str());
+        }
+        Publish();
+        return;
+    }
+    char line[1024];
+    while (fgets(line, sizeof line, f))
+    {
+        Str s = Trim(line);
+        // "name value", or "name = value" as RecompLauncher writes it (an INI file).
+        if (s.empty() || s[0] == '#' || s[0] == ';' || s[0] == '[')
+        {
+            continue;
+        }
+        size_t space = s.find_first_of(" \t=");
+        Str name = s.substr(0, space);
+        Str value = space == Str::npos ? "" : Trim(s.substr(space));
+        if (!value.empty() && value[0] == '=')
+        {
+            value = Trim(value.substr(1));
+        }
+        bool found = false;
+        for (auto & kv : chosen)
+        {
+            if (kv.first == name)
+            {
+                kv.second = value;
+                found = true;
+            }
+        }
+        if (!found)
+        {
+            chosen.emplace_back(name, value);
+        }
+    }
+    bool ok = !ferror(f);
+    if (fclose(f) != 0)
+    {
+        ok = false;
+    }
+    if (ok)
+    {
+        g_chosen.swap(chosen);
+    }
+    else
+    {
+        fprintf(stderr, "mods: cannot read %s; keeping the settings already loaded\n", path.c_str());
+    }
+    Publish();
+}'''
+
+OLD_READ_ALL = r'''    while ((n = fread(buffer, 1, sizeof buffer, f)) > 0)
+    {
+        text.append(buffer, n);
+    }
+    fclose(f);
+    return true;
+}'''
+
+NEW_READ_ALL = r'''    while ((n = fread(buffer, 1, sizeof buffer, f)) > 0)
+    {
+        text.append(buffer, n);
+    }
+    bool ok = !ferror(f);
+    if (fclose(f) != 0)
+    {
+        ok = false;
+    }
+    if (!ok)
+    {
+        text.clear();
+    }
+    return ok;
+}'''
+
+
+def safe_settings_writes(t):
+    """Write settings to a temporary file, check every write, then replace atomically."""
+    changed = False
+    if "ReplaceSettingsFile" not in t:
+        if OLD_WRITE_FILE not in t or OLD_WRITE_ALL not in t:
+            return t, "skipped: the settings writer changed"
+        t = t.replace(OLD_WRITE_FILE, NEW_WRITE_FILE, 1)
+        t = t.replace(OLD_WRITE_ALL, NEW_WRITE_ALL, 1)
+        changed = True
+    if OLD_READ_FILE in t:
+        t = t.replace(OLD_READ_FILE, NEW_READ_FILE, 1)
+        changed = True
+    if OLD_READ_ALL in t:
+        t = t.replace(OLD_READ_ALL, NEW_READ_ALL, 1)
+        changed = True
+    return (t, "edited") if changed else (t, "already")
 
 
 EDITS = {

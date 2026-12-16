@@ -1,25 +1,12 @@
-// Discord presence: what the player is doing, on their Discord profile (setting discord, on by
-// default; src/mods/presence.cpp works out the text). Only with Discord's desktop program
-// running on this computer: this talks to it over its local IPC socket (a named pipe on
-// Windows, \\.\pipe\discord-ipc-N; a Unix socket elsewhere, discord-ipc-N in
-// XDG_RUNTIME_DIR, TMPDIR or /tmp, or Flatpak's and Snap's folders in them). Nothing goes over
-// the network from here except the sheet, and only when the player sets both sheet_url and
-// sheet_key for their bot (src/host/sheet_post.h). Nothing happens when Discord isn't running.
-//
-// Discord shows a presence under an application made in its developer portal: its id is the
-// setting discord_app (the build's -DD3_MOD_DISCORD_APP=<id>). Without one, nothing is sent.
-// Its art is uploaded to that application's Rich Presence, Art Assets, and named here: the
-// setting discord_image for the large picture (the game icon, or act1 to act5 and rift when
-// discord_act_images is on), and the difficulty's picture ("diff_torment6" and so on, from
-// src/mods/presence.cpp) for the small one. A name with no such picture is left to Discord,
-// which then shows the application's own icon. The large picture's hover is the mission here
-// (empty: no hover); the small one's is the difficulty's name ("Torment VI").
-//
-// The protocol: frames of a little-endian opcode and length, then JSON. Opcode 0 is the
-// handshake ({"v":1,"client_id":...}), answered by a READY frame; opcode 1 a command,
-// SET_ACTIVITY here, each answered by a frame of its own. A thread of its own connects, sends
-// the newest presence when it changes, notices a closed connection every 15 seconds, and tries
-// again every 15 seconds while Discord is closed.
+// Discord presence: the player's card, on their Discord profile (setting discord, on by
+// default; src/mods/presence.cpp builds the text). This talks to Discord's desktop program
+// over its local IPC socket (a named pipe on Windows, a Unix socket elsewhere); nothing goes
+// over the network except the sheet (src/host/sheet_post.h), and only with sheet_url and
+// sheet_key set. The application id is discord_app; its art names are discord_image and the
+// difficulty keys from presence.cpp. A thread of its own connects, sends the newest presence
+// when it changes, checks the connection every 15 seconds, retries every 15 seconds while
+// Discord is closed, and reconnects every 15 minutes so a client that stops showing the card
+// is picked up again.
 #include "presence_activity.h"
 #include "../compat/d3_mod_settings.h"
 #include "sheet_post.h"
@@ -53,6 +40,13 @@
 #define D3_DISCORD_SEND_SECONDS 15
 #endif
 
+// How often a connected client is closed and opened again, so a client that stays open but
+// stops showing the card, or another client started later, is picked up. A test build can
+// set a smaller value.
+#ifndef D3_DISCORD_RECHECK_SECONDS
+#define D3_DISCORD_RECHECK_SECONDS 900
+#endif
+
 #ifndef D3_NO_DISCORD
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -73,8 +67,11 @@ namespace {
 
 #ifndef D3_NO_DISCORD
 
-std::mutex g_mutex;
-std::condition_variable g_wake;
+// The presence thread is detached, so it can still be inside wait_for when the game quits.
+// These two are made once and never destroyed: a static destroyed under that thread would
+// crash at exit. The program ends soon after, so what stays is of no use to anyone.
+std::mutex & g_mutex = *new std::mutex;
+std::condition_variable & g_wake = *new std::condition_variable;
 std::string g_wanted;      // the newest presence, as SET_ACTIVITY's activity (or "null")
 bool g_started;
 std::atomic<long long> g_since{0};  // when the game started, Unix seconds: Discord shows the time played
@@ -448,13 +445,15 @@ bool ConnectionAlive(Connection c)
     }
 }
 
-void Run(std::string app)
+void Run()
 {
     Connection c = kNone;
     std::string sent;
     int nonce = 0;
     bool told = false;
+    bool toldApp = false;
     auto lastSent = std::chrono::steady_clock::now() - std::chrono::seconds(D3_DISCORD_SEND_SECONDS);
+    auto lastRecheck = std::chrono::steady_clock::now();
     for (;;)
     {
         std::string wanted;
@@ -463,6 +462,33 @@ void Run(std::string app)
             g_wake.wait_for(lock, std::chrono::seconds(D3_DISCORD_IDLE_SECONDS), [&] { return g_wanted != sent; });
             wanted = g_wanted;
         }
+        std::string app = d3_mod_str("discord_app");
+        bool appOk = !app.empty();
+        for (char ch : app)
+        {
+            if (ch < '0' || ch > '9')
+            {
+                appOk = false;
+            }
+        }
+        if (!appOk)
+        {
+            if (c != kNone)
+            {
+                Close(c);
+                c = kNone;
+                sent.clear();
+            }
+            if (!toldApp)
+            {
+                fputs("discord: discord_app is empty or not a number; waiting for a valid id\n", stderr);
+                toldApp = true;
+            }
+            std::unique_lock<std::mutex> lock(g_mutex);
+            g_wake.wait_for(lock, std::chrono::seconds(15));
+            continue;
+        }
+        toldApp = false;
         if (c != kNone && wanted == sent && !ConnectionAlive(c))
         {
             // Discord closed the connection while the presence did not change. Reconnect now
@@ -471,6 +497,18 @@ void Run(std::string app)
             Close(c);
             c = kNone;
             sent.clear();
+            continue;
+        }
+        if (c != kNone && wanted != "null" &&
+            std::chrono::steady_clock::now() - lastRecheck >= std::chrono::seconds(D3_DISCORD_RECHECK_SECONDS))
+        {
+            // A client can stay connected and stop showing the card, or a second client can
+            // start later. Close and open the socket again, then send the same presence.
+            fputs("discord: rechecking for a Discord client\n", stderr);
+            Close(c);
+            c = kNone;
+            sent.clear();
+            lastRecheck = std::chrono::steady_clock::now();
             continue;
         }
         if (c == kNone)
@@ -508,6 +546,7 @@ void Run(std::string app)
             d3_sheet_host::RememberUser(reply.c_str());   // the READY frame holds the user id
             fputs("discord: connected\n", stderr);
             told = false;
+            lastRecheck = std::chrono::steady_clock::now();
             sent.clear();
         }
         if (wanted == sent)
@@ -668,7 +707,7 @@ extern "C" void d3_presence(const D3PresenceActivity * ptActivity)
             return;
         }
         g_started = true;
-        std::thread(Run, app).detach();
+        std::thread(Run).detach();
     }
     if (activity != g_wanted)
     {

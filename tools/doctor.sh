@@ -53,7 +53,20 @@ on=""
 sheet_url=""
 sheet_key=""
 
-get() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$mods" | tail -1 | tr -d '\r' | sed 's/[[:space:]]*$//'; }
+get() {
+    awk -v name="$1" '
+        {
+            line = $0
+            sub(/^[ \t]+/, "", line)
+            if (line == "" || line ~ /^[#;\[]/) next
+            split(line, kv, /[ \t=]+/)
+            if (kv[1] == name) {
+                sub(/^[^ \t=]+[ \t]*=?[ \t]*/, "", line)
+                print line
+            }
+        }
+    ' "$mods" | tail -1 | tr -d '\r' | sed 's/[[:space:]]*$//'
+}
 
 echo "D3RPC doctor report"
 echo "System: $(uname -srm 2>/dev/null || echo unknown)"
@@ -157,13 +170,13 @@ echo
 
 # Is the Discord program open? Look in the same places as check.sh.
 discord_sock=""
-for d in "${XDG_RUNTIME_DIR:-}" "${TMPDIR:-}" /tmp \
-         "${HOME:-}/.var/app/com.discordapp.Discord" "${HOME:-}/snap/discord"; do
+for d in "${XDG_RUNTIME_DIR:-}" "${TMPDIR:-}" "${TMP:-}" "${TEMP:-}" /tmp; do
     [ -n "$d" ] || continue
-    for s in "$d"/discord-ipc-*; do
-        [ -S "$s" ] && discord_sock=$s && break
+    for sub in "" /app/com.discordapp.Discord /snap.discord; do
+        for s in "$d$sub"/discord-ipc-*; do
+            [ -S "$s" ] && discord_sock=$s && break 3
+        done
     done
-    [ -n "$discord_sock" ] && break
 done
 if [ -n "$discord_sock" ]; then
     echo "Discord: open (socket $discord_sock)"

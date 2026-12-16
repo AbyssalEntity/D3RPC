@@ -38,7 +38,20 @@ if [ ! -f "$mods" ]; then
     exit 1
 fi
 
-get() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$mods" | tail -1 | tr -d '\r' | sed 's/[[:space:]]*$//'; }
+get() {
+    awk -v name="$1" '
+        {
+            line = $0
+            sub(/^[ \t]+/, "", line)
+            if (line == "" || line ~ /^[#;\[]/) next
+            split(line, kv, /[ \t=]+/)
+            if (kv[1] == name) {
+                sub(/^[^ \t=]+[ \t]*=?[ \t]*/, "", line)
+                print line
+            }
+        }
+    ' "$mods" | tail -1 | tr -d '\r' | sed 's/[[:space:]]*$//'
+}
 
 app=$(get discord_app)
 image=$(get discord_image)
@@ -111,13 +124,13 @@ fi
 
 # Is the Discord program open?
 found=""
-for d in "${XDG_RUNTIME_DIR:-}" "${TMPDIR:-}" /tmp \
-         "${HOME:-}/.var/app/com.discordapp.Discord" "${HOME:-}/snap/discord"; do
+for d in "${XDG_RUNTIME_DIR:-}" "${TMPDIR:-}" "${TMP:-}" "${TEMP:-}" /tmp; do
     [ -n "$d" ] || continue
-    for s in "$d"/discord-ipc-*; do
-        [ -S "$s" ] && found=$s && break
+    for sub in "" /app/com.discordapp.Discord /snap.discord; do
+        for s in "$d$sub"/discord-ipc-*; do
+            [ -S "$s" ] && found=$s && break 3
+        done
     done
-    [ -n "$found" ] && break
 done
 
 echo
