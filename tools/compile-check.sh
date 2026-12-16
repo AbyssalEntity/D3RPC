@@ -43,11 +43,16 @@ else
     say_ok "mod_settings.cpp keeps sheet_key out of the log"
 fi
 
-# 0b. presence.cpp must call the sheet-settings check that logs the one-time sheet-off line.
-if grep -qF "d3_sheet_enabled()" "$src/mods/presence.cpp"; then
-    say_ok "presence.cpp checks the sheet settings (sheet-off log path)"
+# 0b. presence.cpp must call the sheet-settings check that logs the one-time sheet-off line,
+#     and must see its declaration through sheet_json.h. sheet_post.h holds the definition
+#     and is included by discord.cpp alone (its d3_sheet is not inline), so presence.cpp
+#     including it would define d3_sheet twice. A real game build caught this once.
+if grep -qF "d3_sheet_enabled()" "$src/mods/presence.cpp" && \
+   grep -qF '#include "../host/sheet_json.h"' "$src/mods/presence.cpp" && \
+   grep -qF "bool d3_sheet_enabled();" "$src/host/sheet_json.h"; then
+    say_ok "presence.cpp checks the sheet settings via the sheet_json.h declaration"
 else
-    echo "FAIL  presence.cpp does not call d3_sheet_enabled() for the sheet-off log"
+    echo "FAIL  presence.cpp calls d3_sheet_enabled() without its sheet_json.h declaration"
     bad=1
 fi
 

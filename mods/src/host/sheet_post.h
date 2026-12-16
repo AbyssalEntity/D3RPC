@@ -31,9 +31,10 @@
 #define D3_SHEET_NO_SEND 1
 #endif
 
-// True only when both sheet_url and sheet_key are set. The first time either is missing,
-// say so once in the game log: with either one empty, the sheet is off and nothing is sent.
-inline bool d3_sheet_enabled()
+// True only when both sheet_url and sheet_key are set (declared in sheet_json.h for
+// presence.cpp). The first time either is missing, say so once in the game log: with either
+// one empty, the sheet is off and nothing is sent.
+bool d3_sheet_enabled()
 {
     const char * szUrl = d3_mod_str("sheet_url");
     const char * szKey = d3_mod_str("sheet_key");

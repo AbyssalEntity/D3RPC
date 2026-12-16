@@ -226,4 +226,9 @@ static inline size_t D3SheetBuildJson(char * szOut, size_t cbOut, const D3Sheet 
 extern "C" void d3_sheet(const char * szJson);
 extern "C" size_t d3_discord_user_id(char * szOut, size_t cbOut);
 
+// True only when both sheet_url and sheet_key are set; the first time either is missing it
+// logs the sheet-off line once. Declared here (defined in src/host/sheet_post.h, whose d3_sheet
+// is not inline, so only discord.cpp includes that file) so src/mods/presence.cpp can call it.
+bool d3_sheet_enabled();
+
 #endif  // D3_SHEET_JSON_H
