@@ -372,7 +372,9 @@ the D3RPC additions, so changes from another mod stay; if an anchor is missing t
 stop before changing any file. `repair` re-applies the saved drop; `uninstall`
 restores the backups and removes added files and untouched added settings lines.
 Both release zips carry `tools/install.sh`; the Windows zip also carries
-`tools/install.ps1`. `tests/install_test.sh` runs install, idempotent re-run, repair,
+`tools/install.ps1`. The docs give a one-line command for each system that
+downloads the installer from the repository raw URL and the release from the
+GitHub releases URL. `tests/install_test.sh` runs install, idempotent re-run, repair,
 uninstall, wrong version, bad checksum, missing paths, `--zip`, `--system windows`,
 broken manifests, a missing NSD3Recomp folder on uninstall, local mod lines kept in
 the shared options files, a missing hook stopping before any file change, and data

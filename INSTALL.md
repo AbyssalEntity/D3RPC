@@ -74,27 +74,40 @@ use your own application.
 
 ### One-line installer
 
-On Linux, one command installs D3RPC into your NSD3Recomp folder, backs up the
-files it replaces, checks the release checksums and adds the missing settings
-lines to `saves/mods.txt`:
+The one-line commands download the installer and the latest D3RPC release from
+GitHub. They install D3RPC into your NSD3Recomp folder, back up the files they
+replace, check the release checksums and add the missing settings lines to
+`saves/mods.txt`. Run them from the NSD3Recomp folder or from the folder that
+holds it. If the installer finds several NSD3Recomp or data folders, it stops and
+says which folders it found.
+
+On Linux:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/AbyssalEntity/D3RPC/main/tools/install.sh | bash -s -- install
 ```
 
-Add `--recomp /path/to/NSD3Recomp --data /path/to/data` if the folders are not
-found. For `src/mods/mod_rows.h` and `src/mods/options_page.inc`, the installer
+On Windows, open Command Prompt or PowerShell and run:
+
+```bat
+powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; irm 'https://raw.githubusercontent.com/AbyssalEntity/D3RPC/main/tools/install.ps1' | iex"
+```
+
+Add `--recomp /path/to/NSD3Recomp --data /path/to/data` on Linux, or `-Recomp
+C:\path\to\NSD3Recomp -Data C:\path\to\data` on Windows, if the folders are not
+found. To pass options on Windows, download `tools/install.ps1` and run it
+directly. For `src/mods/mod_rows.h` and `src/mods/options_page.inc`, the installer
 inserts only the D3RPC additions into your existing files, so another mod's
 changes in them stay. If a hook point is missing, it stops with an error before
-changing any file. Use `repair` to restore the drop files and `uninstall` to put the original
-NSD3Recomp files back. The installer keeps its backup and the release
-files in `<data>/d3rpc-installer/`. It never changes save files; it only adds
-missing D3RPC lines to `saves/mods.txt`. Rebuild NSD3Recomp after installing or
-uninstalling. Windows has `tools/install.ps1` with the same actions. Both release
-zips include `tools/install.sh`; the Windows zip also includes `tools/install.ps1`,
-so repair and uninstall work offline. The one-line download needs the repository
-and its releases to be public; until then use `--release-dir` with the downloaded
-release files.
+changing any file. Use `repair` to restore the drop files and `uninstall` to put
+the original NSD3Recomp files back. The installer keeps its backup and the
+release files in `<data>/d3rpc-installer/`. It never changes save files; it only
+adds missing D3RPC lines to `saves/mods.txt`. Rebuild NSD3Recomp after installing
+or uninstalling. Windows has `tools/install.ps1` with the same actions. Both
+release zips include `tools/install.sh`; the Windows zip also includes
+`tools/install.ps1`, so repair and uninstall work offline. Both one-line commands
+need the repository and its releases to be public; until then use `--release-dir`
+with the downloaded release files.
 
 ## Settings
 
