@@ -108,6 +108,40 @@ else
     fi
 fi
 
+# 2b. mod_settings.cpp against an upstream NSD3Recomp source tree, when given. The
+# drop file includes upstream's d3_host_malloc.h and season_rotation.h plus CMake's
+# generated mod_defaults.inc; a tiny generated stub is enough for a syntax check.
+upstream=${D3RPC_UPSTREAM:-}
+if [ -n "$upstream" ]; then
+    if [ -z "$cxx" ]; then
+        echo "FAIL  mod_settings.cpp against upstream headers: no C++ compiler"
+        bad=1
+    elif [ ! -f "$root/src/recomp/src/host/mod_settings.cpp" ]; then
+        echo "FAIL  mod_settings.cpp against upstream headers: no drop file"
+        bad=1
+    elif [ ! -f "$upstream/src/compat/d3_host_malloc.h" ] || [ ! -f "$upstream/src/host/season_rotation.h" ]; then
+        echo "FAIL  mod_settings.cpp against upstream headers: upstream lacks d3_host_malloc.h or season_rotation.h: $upstream"
+        bad=1
+    else
+        mkdir -p "$work/upstream-check"
+        printf '{"discord", "1"},\n' > "$work/upstream-check/mod_defaults.inc"
+        if "$cxx" -std=c++17 -fsyntax-only -I"$work/upstream-check" -I"$src/compat" \
+                -I"$upstream/src/compat" -I"$upstream/src/host" \
+                "$root/src/recomp/src/host/mod_settings.cpp" 2>"$work/cc.log"; then
+            say_ok "mod_settings.cpp against upstream headers ($cxx)"
+        else
+            echo "FAIL  mod_settings.cpp against upstream headers ($cxx)"
+            sed -n '1,40p' "$work/cc.log"
+            bad=1
+        fi
+    fi
+elif [ "${D3RPC_REQUIRE_UPSTREAM:-0}" = "1" ]; then
+    echo "FAIL  mod_settings.cpp against upstream headers: D3RPC_UPSTREAM is not set"
+    bad=1
+else
+    echo "skip  mod_settings.cpp against upstream headers: D3RPC_UPSTREAM is not set"
+fi
+
 # 3. The Discord code for Windows, when a cross compiler can find windows.h.
 # That is src/windows/host/discord.cpp, the file the Windows zip holds; the shared one is
 # the fallback for a tree without it.

@@ -181,40 +181,67 @@ your name in a voice channel is that application's icon; the game cannot change 
   renamed or removed function fails here instead of in someone's build;
 * it writes only the files that differ, so the drop stays small.
 
-`.github/workflows/update.yml` runs when started by hand from the Actions tab.
-Automatic triggers can be added later when the checks are ready. It takes the newest
-NSD3Recomp release tag, syncs against it, runs the tests, compiles the Discord code for
-Linux and Windows (the Windows compiler is required there), checks both release zips,
-and publishes a release when NSD3Recomp is new or `src/recomp` / `src/windows` changed.
-Before publishing, a separate job checks the drop against the previous NSD3Recomp
-release in its own checkout: it syncs against that older source tree, runs the same
-text, sheet-send, Linux/Windows compile and package checks, and stops a release if
-they fail. If fewer than two upstream releases exist, that check is skipped. The release
-uses the newest NSD3Recomp release for naming and build output; the previous-release
-check uses the older tag as a gate, and nothing is published for that older release.
-A new NSD3Recomp release starts at `<version>-1`; another release for the same
-NSD3Recomp adds one to the last number. Nothing is published when nothing changed.
+`.github/workflows/update.yml` runs every 6 hours (`17 */6 * * *`) and can also be
+started by hand from the Actions tab. `tools/updater.py` does the work:
 
-The workflow builds the zips in `dist/` and attaches them to the GitHub release. It
-does not commit the built zips to `main`; it commits only `VERSION` and changed drop
-files. A broken edit stops at the compile or package check. A change to docs, settings
-or tools alone does not start a release; run the workflow by hand with `force` for
+* It reads GitHub releases, not raw tags. Only published, non-draft, non-prerelease
+  NSD3Recomp releases with a `vX.Y.Z` tag count. A newer stable release with an
+  unknown tag format, a missing file list, or a lower version than `VERSION` stops
+  and pauses auto updates instead of guessing.
+* It waits 2 hours after an upstream release is published, then pins that release's
+  tag commit and the decomp source commit at the release time. It syncs the drop
+  against the previous NSD3Recomp release too, when there is one, and stops if the
+  previous-release checks fail.
+* D3RPC changes that are ready for release are bundled with the next upstream
+  release, and the release notes list the mod changes. If no upstream pull has
+  happened for 12 hours, the mod changes are published as the next revision for the
+  current NSD3Recomp version. A manual run with `force` bypasses the waits.
+* It runs `tools/sync.py` with the decomp source for symbol checks, then the unit,
+  text, sheet-send, doctor, connect-failure, wire, Linux/Windows compile and package
+  checks. The Windows cross compiler is required in Actions. Package checks require
+  the pictures and verify that two builds give identical zips.
+* Only after every check passes does it commit `VERSION` and the drop files and push
+  to `main` (only if `main` is still the commit it started from; it never rebases).
+  It then creates the lightweight tag at the tested commit, makes a hidden draft
+  release, uploads the four files, and downloads and checks their names, sizes,
+  SHA-256 values, sums, title and notes. Only then does it make the draft public.
+* A release that fails a check or later verification is marked bad: it becomes a
+  hidden draft again, its title starts with `HIDDEN: `, and its notes start with a
+  warning. The updater also writes and commits `.github/updater-pause.txt`; while
+  that file exists, scheduled runs stop quietly and manual runs fail with the reason.
+  Delete the file after fixing or matching the change.
+* To hide a published release and pause updates, run the workflow by hand with
+  `hide_tag` (and `hide_reason`). Transient network or push failures fail the run
+  without pausing, so the next run retries them.
+
+The workflow builds the zips in a temporary folder and attaches them to the GitHub
+release. It does not commit the built zips to `main`; it commits only `VERSION` and
+changed drop files. A change to docs alone does not start a release; use `force` for
 that. If a run commits the new files but the release is missing or incomplete, the
-next run publishes those files again.
+next run publishes those files again. The GitHub checks do not build a full game
+(that needs the player's own game files); they check that the mod works against the
+public source and headers and with a working NSD3Recomp install.
 
-Each release is titled `D3RPC build <version> for NSD3Recomp <tag>`. Its notes are
-short: the build and NSD3Recomp versions, a changes list, and a link to
-[INSTALL.md](../INSTALL.md).
+Each new release is titled `D3RPC for NSD3Recomp <upstream tag>`, and its notes start
+with an embedded link such as `NSD3Recomp version v0.4.67` to that upstream release,
+followed by the D3RPC build version, the changes (including any mod changes), and a
+link to [INSTALL.md](../INSTALL.md). Older releases keep their old titles.
 
 Run the same steps yourself. First prepare clean NSD3Recomp and game decomp source
 folders in `upstream/` and `decomp/`:
 
 ```sh
-python3 tools/sync.py --tree upstream     # writes src/recomp/
+python3 tools/sync.py --tree upstream --decomp decomp   # writes src/recomp/
+PYTHONDONTWRITEBYTECODE=1 python3 tests/sync_test.py
+PYTHONDONTWRITEBYTECODE=1 python3 tests/updater_test.py
+PYTHONDONTWRITEBYTECODE=1 python3 tests/updater_e2e_test.py
 ./tests/run.sh ./src/recomp               # the text, settings and sheet tests
-./tests/sheet_send_test.sh                # the sheet's HTTPS send, with no bot needed
-./tools/compile-check.sh                  # compiles the Discord code (needs a compiler)
-./tests/package_test.sh                   # builds both zips and checks them
+./tests/sheet_send_test.sh ./src/recomp   # the sheet's HTTPS send, with no bot needed
+./tests/doctor_test.sh
+./tests/socket_fail_test.sh
+./tests/wire_test.sh                      # sends a presence to a stand-in Discord
+D3RPC_UPSTREAM=$PWD/upstream ./tools/compile-check.sh   # Linux, Windows if compiler
+tests/package_test.sh                     # builds both zips twice and checks them
 ./tools/package.sh                        # dist/D3RPC-linux.zip, -windows.zip, -assets.zip
 ```
 
@@ -243,9 +270,18 @@ and reads the JSON back. It checks the user id from the stand-in's READY frame, 
 button settings in order, button 2 alone, and that a button URL that is not HTTPS adds
 no button.
 
-`tests/package_test.sh` builds the Linux and Windows zips in a temporary folder and
-checks that each holds its own system's `discord.cpp` and every file of the drop,
-with `LICENSE`, `NOTICE.txt`, correct manifests and `SHA256SUMS.txt`.
+`tests/package_test.sh` builds the Linux and Windows zips twice in a temporary
+folder, checks that the two builds are byte-identical, and checks that each zip holds
+its own system's `discord.cpp` and every file of the drop, with `LICENSE`,
+`NOTICE.txt`, correct manifests and `SHA256SUMS.txt`. With
+`D3RPC_REQUIRE_ASSETS=1`, missing pictures are a failure instead of a skip.
+`tests/sync_test.py` covers comment/string-safe symbol and edit checks, conflict
+scanning and stale drop files; `tests/updater_test.py` covers the updater's release
+selection, waits, downgrade guard, notes and release verification.
+`tests/updater_e2e_test.py` runs the updater off-line with a temporary git repo and a
+fake GitHub client: draft upload and verification, normal publish, publish response
+loss, auto-hide after a bad draft or public release, and saving the pause file when
+`main` moved.
 `tests/doctor_test.sh` checks the doctor report on temporary data folders: hidden
 `sheet_key` values, CRLF settings, the on/off rule and the `Fix:` line for each
 Discord log state.

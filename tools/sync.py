@@ -134,30 +134,155 @@ IS_ON_NEW = '''int IsOn(const char * s)
 }'''
 
 
+CODE_SUFFIXES = {".h", ".hpp", ".cpp", ".c", ".cc", ".inl"}
+
+
+def has_token(text, token):
+    """True when token is a whole identifier/path in text, not part of a longer name."""
+    return re.search(r"(?<![A-Za-z0-9_])" + re.escape(token) + r"(?![A-Za-z0-9_])", text) is not None
+
+
+def strip_cpp(text):
+    """Blank C++ comments and string/char literal contents, keeping length and newlines."""
+    out = []
+    i = 0
+    n = len(text)
+    state = "code"
+    while i < n:
+        c = text[i]
+        if state == "code":
+            if c == "/" and i + 1 < n and text[i + 1] == "/":
+                state = "line"
+                out.append("  ")
+                i += 2
+                continue
+            if c == "/" and i + 1 < n and text[i + 1] == "*":
+                state = "block"
+                out.append("  ")
+                i += 2
+                continue
+            if c == '"':
+                state = "string"
+                out.append(" ")
+                i += 1
+                continue
+            if c == "'":
+                state = "char"
+                out.append(" ")
+                i += 1
+                continue
+            out.append(c)
+            i += 1
+            continue
+        if state == "line":
+            if c == "\n":
+                state = "code"
+                out.append("\n")
+            else:
+                out.append(" ")
+            i += 1
+            continue
+        if state == "block":
+            if c == "*" and i + 1 < n and text[i + 1] == "/":
+                state = "code"
+                out.append("  ")
+                i += 2
+                continue
+            out.append("\n" if c == "\n" else " ")
+            i += 1
+            continue
+        if state == "string":
+            if c == "\\" and i + 1 < n:
+                out.append("\n" if text[i + 1] == "\n" else "  ")
+                i += 2
+                continue
+            if c == '"':
+                state = "code"
+                out.append(" ")
+                i += 1
+                continue
+            out.append("\n" if c == "\n" else " ")
+            i += 1
+            continue
+        if state == "char":
+            if c == "\\" and i + 1 < n:
+                out.append("\n" if text[i + 1] == "\n" else "  ")
+                i += 2
+                continue
+            if c == "'":
+                state = "code"
+                out.append(" ")
+                i += 1
+                continue
+            out.append("\n" if c == "\n" else " ")
+            i += 1
+            continue
+    return "".join(out)
+
+
+def strip_cmake(text):
+    """Blank CMake comments outside quoted strings, keeping length and newlines."""
+    out = []
+    i = 0
+    n = len(text)
+    in_quote = False
+    while i < n:
+        c = text[i]
+        if in_quote:
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if c == '"':
+                in_quote = False
+            i += 1
+            continue
+        if c == '"':
+            in_quote = True
+            out.append(c)
+            i += 1
+            continue
+        if c == "#":
+            while i < n and text[i] != "\n":
+                out.append(" ")
+                i += 1
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
 def edit_cmake(t):
-    if "src/host/discord.cpp" in t:
+    code = strip_cmake(t)
+    if has_token(code, "src/host/discord.cpp"):
         return t, "already"
-    if "src/host/zar.cpp" in t:
-        return t.replace("src/host/zar.cpp", "src/host/zar.cpp src/host/discord.cpp", 1), "edited"
+    m = re.search(r"(?<![A-Za-z0-9_])src/host/zar\.cpp(?![A-Za-z0-9_])", code)
+    if m:
+        return t[: m.start()] + "src/host/zar.cpp src/host/discord.cpp" + t[m.end():], "edited"
     return t, "skipped: no src/host/zar.cpp in the platform list"
 
 
 def edit_decomp(t):
-    if "src/mods/presence.cpp" in t:
+    code = strip_cmake(t)
+    if has_token(code, "src/mods/presence.cpp"):
         return t, "already"
     anchor = 'list(APPEND D3_DECOMP_SOURCES "${PROJECT_SOURCE_DIR}/src/mods/dev.cpp")'
-    if anchor in t:
-        return t.replace(anchor, anchor + "\n" + DISCORD_BLOCK.strip("\n"), 1), "edited"
+    at = code.find(anchor)
+    if at >= 0:
+        return t[: at + len(anchor)] + "\n" + DISCORD_BLOCK.strip("\n") + t[at + len(anchor):], "edited"
     return t, "skipped: no mods/dev.cpp line"
 
 
 def edit_dev(t):
-    if "D3ModPresenceUpdate();" in t:
+    code = strip_cpp(t)
+    call = r"(?<![A-Za-z0-9_])D3ModPresenceUpdate\s*\(\s*\)\s*;"
+    if re.search(call, code):
         return t, "already"
-    anchor = "void D3ModDevToolsUpdate()\n{"
-    if anchor in t:
-        add = anchor + "\n    void D3ModPresenceUpdate();  // src/mods/presence.cpp\n    D3ModPresenceUpdate();"
-        return t.replace(anchor, add, 1), "edited"
+    m = re.search(r"void\s+D3ModDevToolsUpdate\s*\(\s*\)\s*\{", code)
+    if m:
+        add = "\n    void D3ModPresenceUpdate();  // src/mods/presence.cpp\n    D3ModPresenceUpdate();"
+        return t[: m.end()] + add + t[m.end():], "edited"
     return t, "skipped: no D3ModDevToolsUpdate()"
 
 
@@ -482,25 +607,47 @@ def save(path, text):
     path.write_text(text, encoding="utf-8", errors="surrogateescape")
 
 
-def check_symbols(tree):
-    """Every name our files use must still be in that tree, or say why it cannot be seen.
+def check_symbols(tree, decomp=None):
+    """Every name our files use must still be in that tree (or in the decomp tree).
 
-    The game's own headers (X/...) are not part of NSD3Recomp's GitHub repo: the setup
-    makes them from the player's eboot.bin. When they are absent, those names cannot be
-    checked here, so the report says so instead of failing.
+    A name only in a comment or string literal does not count. NSD3Recomp's GitHub repo
+    does not hold the game's own X/ headers; when --decomp is given, the public decomp
+    source is checked for those names. Without --decomp they are reported as unchecked,
+    which is the old local behavior. A --decomp path without src/X is an error (None).
     """
     text = []
     game_headers = False
     for p in (tree / "src").rglob("*"):
-        if p.is_file() and p.suffix in {".h", ".hpp", ".cpp", ".c", ".inl"}:
+        if p.is_file() and p.suffix in CODE_SUFFIXES:
             try:
-                text.append(load(p))
+                text.append(strip_cpp(load(p)))
             except OSError:
                 pass
             if any(part == "X" for part in p.parts) or "decomp" in p.parts:
                 game_headers = True
     blob = "\n".join(text)
-    missing = [s for s in SYMBOLS if s not in blob]
+    missing = [s for s in SYMBOLS if not has_token(blob, s)]
+    if decomp is not None:
+        decomp_path = pathlib.Path(decomp)
+        if not (decomp_path / "src" / "X").is_dir():
+            print("FAILED: the decomp source has no src/X: " + str(decomp_path))
+            return None
+        remaining = set(missing)
+        for p in (decomp_path / "src" / "X").rglob("*"):
+            if not remaining:
+                break
+            if not p.is_file() or p.suffix not in CODE_SUFFIXES:
+                continue
+            try:
+                raw = load(p)
+            except OSError:
+                continue
+            if not any(s in raw for s in remaining):
+                continue
+            code = strip_cpp(raw)
+            remaining = {s for s in remaining if not has_token(code, s)}
+        missing = [s for s in SYMBOLS if s in remaining]
+        return missing
     if missing and not game_headers:
         print("  " + str(len(missing)) + " name(s) come from the game's own headers, which this tree")
         print("  does not hold (the setup makes them from the game files), so they are not checked:")
@@ -509,10 +656,58 @@ def check_symbols(tree):
     return missing
 
 
+OVERWRITTEN = {"src/host/discord.cpp", "src/mods/presence.cpp"}
+ADDED_HEADERS = {"src/host/presence_activity.h", "src/host/sheet_json.h", "src/host/sheet_post.h"}
+CONFLICT_TOKENS = [
+    "d3_presence", "d3_sheet", "d3_sheet_enabled", "d3_discord_user_id", "d3_sheet_host",
+    "D3PresenceActivity", "D3Sheet", "D3ModPresenceUpdate",
+]
+CONFLICT_HEADERS = ["presence_activity.h", "sheet_json.h", "sheet_post.h"]
+
+
+def check_conflicts(tree):
+    """Find upstream code that our drop would break or that would replace a new file."""
+    problems = []
+    for rel in sorted(ADDED_HEADERS):
+        if (tree / rel).is_file():
+            problems.append(rel + ": upstream now has this file; our drop would overwrite it")
+    for rel in sorted(OVERWRITTEN):
+        if (tree / rel).is_file():
+            print(f"  {rel:<34} present upstream; will be replaced by D3RPC")
+    src = tree / "src"
+    if not src.is_dir():
+        return problems
+    for p in sorted(src.rglob("*")):
+        if not p.is_file() or p.suffix not in CODE_SUFFIXES:
+            continue
+        rel = str(p.relative_to(tree))
+        if rel in OVERWRITTEN or rel in ADDED_HEADERS:
+            continue
+        try:
+            raw = load(p)
+        except OSError:
+            continue
+        for line in raw.splitlines():
+            m = re.match(r'\s*#\s*include\s*[<"]([^>"]+)[>"]', line)
+            if m and any(m.group(1).endswith(h) for h in CONFLICT_HEADERS):
+                problems.append(rel + ": includes " + m.group(1) + " (D3RPC header collision)")
+        if not any(tok in raw for tok in CONFLICT_TOKENS):
+            continue
+        code = strip_cpp(raw)
+        allowed = {"D3ModPresenceUpdate"} if rel == "src/mods/dev.cpp" else set()
+        for tok in CONFLICT_TOKENS:
+            if tok in allowed:
+                continue
+            if has_token(code, tok):
+                problems.append(rel + ": references " + tok + " (incompatible with D3RPC's Discord/sheet code)")
+    return problems
+
+
 def main():
     here = pathlib.Path(__file__).resolve().parent.parent
     ap = argparse.ArgumentParser(description="Build the D3RPC drop-in tree from NSD3Recomp.")
     ap.add_argument("--tree", required=True, help="NSD3Recomp source checkout (holds CMakeLists.txt)")
+    ap.add_argument("--decomp", help="game decomp source checkout (holds src/X) for symbol checks")
     ap.add_argument("--out", default=str(here / "src" / "recomp"), help="where to write the drop-in")
     ap.add_argument("--check", action="store_true", help="write nothing; exit 3 if out of date")
     args = ap.parse_args()
@@ -559,7 +754,17 @@ def main():
         print("Upstream changed the lines this mod hangs on. Fix tools/sync.py first.")
         return 1
 
-    missing = check_symbols(tree)
+    conflicts = check_conflicts(tree)
+    if conflicts:
+        print("\nFAILED: upstream now conflicts with the D3RPC drop:")
+        for item in conflicts:
+            print("  " + item)
+        print("Upstream changed code our drop replaces or depends on. Fix the drop first.")
+        return 1
+
+    missing = check_symbols(tree, args.decomp)
+    if missing is None:
+        return 1
     if missing:
         print("\nFAILED: these names our mod uses are not in that tree any more:")
         for s in missing:

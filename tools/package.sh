@@ -24,6 +24,11 @@ windows_discord="$root/src/windows/host/discord.cpp"
 [ -f "$linux_discord" ] || { echo "No $linux_discord"; exit 2; }
 [ -f "$windows_discord" ] || { echo "No $windows_discord"; exit 2; }
 
+if [ "${D3RPC_REQUIRE_ASSETS:-0}" = "1" ] && ! compgen -G "$root/assets/diff_*.webp" > /dev/null; then
+    echo "FAIL: assets/*.webp are missing but D3RPC_REQUIRE_ASSETS=1" >&2
+    exit 2
+fi
+
 rm -rf "$dist"
 mkdir -p "$dist/work"
 

@@ -1,0 +1,305 @@
+#!/usr/bin/env python3
+"""Tests for tools/updater.py: release choice, waits, notes and release checks."""
+import datetime
+import hashlib
+import importlib.util
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+spec = importlib.util.spec_from_file_location("d3rpc_updater", ROOT / "tools" / "updater.py")
+updater = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(updater)
+
+UTC = datetime.timezone.utc
+
+
+def when(hours):
+    return datetime.datetime(2026, 12, 16, 12, 0, tzinfo=UTC) + datetime.timedelta(hours=hours)
+
+
+def iso(dt):
+    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def upstream_release(tag, published, rid=None, draft=False, prerelease=False, assets=True):
+    r = {
+        "id": rid or abs(hash(tag)) % 100000,
+        "tag_name": tag,
+        "published_at": iso(published),
+        "draft": draft,
+        "prerelease": prerelease,
+        "assets": [{"name": "sd3.zip"}] if assets else [],
+        "html_url": "https://github.com/upstream.invalid/NSD3Recomp/releases/tag/" + tag,
+    }
+    return r
+
+
+class ParseTests(unittest.TestCase):
+    def test_upstream_tag(self):
+        self.assertEqual(updater.parse_upstream_tag("v0.4.66"), (0, 4, 66))
+        self.assertEqual(updater.parse_upstream_tag("0.4.67"), (0, 4, 67))
+        for bad in ("v0.4.66-1", "v0.4", "nightly", "", None):
+            self.assertIsNone(updater.parse_upstream_tag(bad))
+
+    def test_version(self):
+        self.assertEqual(updater.parse_version("0.4.66-1\n"), ((0, 4, 66), 1))
+        for bad in ("0.4.66", "v0.4.66-1", "0.4.66-0-1", ""):
+            self.assertIsNone(updater.parse_version(bad))
+
+    def test_sha256sums(self):
+        text = "a" * 64 + "  D3RPC-linux.zip\n" + "b" * 64 + "  D3RPC-windows.zip\n"
+        sums = updater.parse_sha256sums(text)
+        self.assertEqual(sums["D3RPC-linux.zip"], "a" * 64)
+        self.assertEqual(sums["D3RPC-windows.zip"], "b" * 64)
+        self.assertEqual(updater.parse_sha256sums("junk\n"), {})
+
+
+class UpstreamChoiceTests(unittest.TestCase):
+    def test_ignores_drafts_and_prereleases(self):
+        releases = [
+            upstream_release("v0.4.66", when(-10)),
+            upstream_release("v0.4.67-draft", when(-1), draft=True),
+            upstream_release("v0.4.67-rc1", when(-1), prerelease=True),
+        ]
+        newest, previous = updater.choose_upstream(releases)
+        self.assertEqual(newest["tag_name"], "v0.4.66")
+        self.assertIsNone(previous)
+
+    def test_newest_by_version_and_previous(self):
+        releases = [
+            upstream_release("v0.4.9", when(-30)),
+            upstream_release("v0.4.10", when(-20)),
+            upstream_release("v0.4.66", when(-10)),
+        ]
+        newest, previous = updater.choose_upstream(releases)
+        self.assertEqual(newest["tag_name"], "v0.4.66")
+        self.assertEqual(previous["tag_name"], "v0.4.10")
+
+    def test_newer_unknown_tag_pauses(self):
+        releases = [
+            upstream_release("v0.4.66", when(-10)),
+            upstream_release("v0.4.67-beta", when(-1)),
+        ]
+        with self.assertRaises(updater.PauseRequired):
+            updater.choose_upstream(releases)
+
+    def test_release_without_assets_pauses(self):
+        releases = [upstream_release("v0.4.66", when(-10), assets=False)]
+        with self.assertRaises(updater.PauseRequired):
+            updater.choose_upstream(releases)
+
+    def test_release_for_base_uses_matching_version(self):
+        releases = [
+            upstream_release("v0.4.66", when(-30)),
+            upstream_release("v0.4.67", when(-1)),
+        ]
+        self.assertEqual(updater.upstream_release_for_base(releases, "0.4.66")["tag_name"],
+                         "v0.4.66")
+        self.assertEqual(updater.upstream_release_for_base(releases, "0.4.67")["tag_name"],
+                         "v0.4.67")
+        with self.assertRaises(updater.PauseRequired):
+            updater.upstream_release_for_base(releases, "0.4.99")
+
+
+class ActionTests(unittest.TestCase):
+    def releases(self):
+        return [
+            upstream_release("v0.4.65", when(-100)),
+            upstream_release("v0.4.66", when(-24)),
+        ]
+
+    def test_wait_two_hours_after_upstream(self):
+        releases = self.releases() + [upstream_release("v0.4.67", when(-1))]
+        action = updater.choose_action("0.4.66-1", releases, False, when(0),
+                                       when(-100), ["mods/x.cpp"])
+        self.assertEqual(action["action"], "none")
+        self.assertIn("waiting", action["reason"])
+
+    def test_two_hours_reached_builds_upstream(self):
+        releases = self.releases() + [upstream_release("v0.4.67", when(-2))]
+        action = updater.choose_action("0.4.66-1", releases, False, when(0),
+                                       when(-100), [])
+        self.assertEqual(action["action"], "build")
+        self.assertEqual(action["mode"], "upstream")
+        self.assertEqual(action["target_version"], "0.4.67-1")
+        self.assertEqual(action["previous_release"]["tag_name"], "v0.4.66")
+
+    def test_mod_changes_wait_twelve_hours(self):
+        action = updater.choose_action("0.4.66-1", self.releases(), False, when(0),
+                                       when(-11.9), ["mods/presence.cpp"])
+        self.assertEqual(action["action"], "none")
+        self.assertIn("12-hour", action["reason"])
+        action = updater.choose_action("0.4.66-1", self.releases(), False, when(0),
+                                       when(-12), ["mods/presence.cpp"])
+        self.assertEqual(action["action"], "build")
+        self.assertEqual(action["mode"], "mod")
+        self.assertEqual(action["target_version"], "0.4.66-2")
+
+    def test_mod_changes_without_pull_time_pause(self):
+        with self.assertRaises(updater.PauseRequired):
+            updater.choose_action("0.4.66-1", self.releases(), False, when(0),
+                                  None, ["mods/presence.cpp"])
+
+    def test_up_to_date_none(self):
+        action = updater.choose_action("0.4.66-1", self.releases(), False, when(0),
+                                       when(-24), [])
+        self.assertEqual(action["action"], "none")
+        self.assertIn("current", action["reason"])
+
+    def test_force(self):
+        action = updater.choose_action("0.4.66-1", self.releases(), True, when(0),
+                                       when(-24), [])
+        self.assertEqual(action["action"], "build")
+        self.assertEqual(action["mode"], "force")
+        self.assertEqual(action["target_version"], "0.4.66-2")
+        releases = self.releases() + [upstream_release("v0.4.67", when(-1))]
+        action = updater.choose_action("0.4.66-1", releases, True, when(0),
+                                       when(-24), [])
+        self.assertEqual(action["target_version"], "0.4.67-1")
+        self.assertEqual(action["mode"], "force")
+
+    def test_downgrade_guard_pauses(self):
+        releases = [upstream_release("v0.4.65", when(-10))]
+        with self.assertRaises(updater.PauseRequired):
+            updater.choose_action("0.4.66-1", releases, False, when(0),
+                                  when(-100), [])
+
+
+class ReleaseTextTests(unittest.TestCase):
+    def test_titles(self):
+        self.assertEqual(updater.release_title("v0.4.67"), "D3RPC for NSD3Recomp v0.4.67")
+        self.assertEqual(updater.old_release_title("0.4.66-1", "v0.4.66"),
+                         "D3RPC build 0.4.66-1 for NSD3Recomp v0.4.66")
+        current = {"tag_name": "v0.4.66-1", "name": "D3RPC for NSD3Recomp v0.4.66"}
+        old = {"tag_name": "v0.4.66-1", "name": "D3RPC build 0.4.66-1 for NSD3Recomp v0.4.66"}
+        wrong = {"tag_name": "v0.4.66-1", "name": "D3RPC build 0.4.65-1 for NSD3Recomp v0.4.66"}
+        wrong_upstream = {"tag_name": "v0.4.66-1",
+                          "name": "D3RPC for NSD3Recomp v0.4.67"}
+        self.assertTrue(updater.title_matches(current, "0.4.66-1"))
+        self.assertTrue(updater.title_matches(old, "0.4.66-1"))
+        self.assertFalse(updater.title_matches(wrong, "0.4.66-1"))
+        self.assertFalse(updater.title_matches(wrong_upstream, "0.4.66-1"))
+
+    def test_notes_link_and_mod_changes(self):
+        body = updater.release_notes(
+            "0.4.67-1", "v0.4.67",
+            "https://github.com/upstream.invalid/NSD3Recomp/releases/tag/v0.4.67",
+            "upstream", ["Fix buttons", "Update sheet JSON"])
+        self.assertIn(
+            "[NSD3Recomp version v0.4.67]"
+            "(https://github.com/upstream.invalid/NSD3Recomp/releases/tag/v0.4.67)", body)
+        self.assertIn("D3RPC build 0.4.67-1", body)
+        self.assertIn("Changes made to the D3RPC mod:", body)
+        self.assertIn("  - Fix buttons", body)
+        self.assertIn(updater.INSTALL_URL, body)
+
+    def test_notes_up_to_date_mod(self):
+        body = updater.release_notes("0.4.66-2", "v0.4.66",
+                                     "https://example.invalid/r", "mod", [])
+        self.assertIn("Same NSD3Recomp version", body)
+        self.assertIn("No D3RPC mod changes", body)
+        self.assertNotIn("Updated the D3RPC drop", body)
+
+    def test_pause_file(self):
+        text = updater.pause_file_text("bad\nthing happened", "https://run")
+        self.assertIn("AUTO UPDATES PAUSED", text)
+        self.assertIn("Reason: bad thing happened", text)
+        self.assertIn("https://run", text)
+
+    def test_hidden_marker(self):
+        self.assertTrue(updater.is_hidden_release({"name": "HIDDEN: D3RPC for NSD3Recomp v1"}))
+        self.assertTrue(updater.is_hidden_release(
+            {"name": "D3RPC for NSD3Recomp v1", "body": "> **Hidden by the D3RPC updater.** x"}))
+        self.assertFalse(updater.is_hidden_release(
+            {"name": "D3RPC for NSD3Recomp v1", "body": "ok"}))
+
+    def test_allowed_commit_paths(self):
+        self.assertTrue(updater.is_allowed_commit_path("VERSION"))
+        self.assertTrue(updater.is_allowed_commit_path("src/recomp/src/host/discord.cpp"))
+        self.assertTrue(updater.is_allowed_commit_path("src/windows/host/discord.cpp"))
+        self.assertFalse(updater.is_allowed_commit_path("mods/presence.cpp"))
+        self.assertFalse(updater.is_allowed_commit_path("src/recomp2/x"))
+
+
+class FakeGitHub:
+    def __init__(self, release, files):
+        self.release = release
+        self.files = files
+
+    def release_by_id(self, repo, release_id):
+        return self.release
+
+    def download_asset(self, asset):
+        return self.files[asset["name"]]
+
+
+def make_release(files, title="D3RPC for NSD3Recomp v0.4.66", body="notes"):
+    assets = []
+    for i, (name, data) in enumerate(files.items()):
+        assets.append({
+            "id": i + 1,
+            "name": name,
+            "size": len(data),
+            "url": "https://api.invalid/assets/%d" % (i + 1),
+        })
+    return {"id": 10, "name": title, "body": body, "assets": assets,
+            "tag_name": "v0.4.66-1", "draft": False}
+
+
+class VerifyReleaseTests(unittest.TestCase):
+    def local_files(self):
+        return {
+            "D3RPC-linux.zip": b"linux",
+            "D3RPC-windows.zip": b"windows",
+            "D3RPC-assets.zip": b"assets",
+            "SHA256SUMS.txt": b"sums",
+        }
+
+    def local_info(self, files, tmp):
+        info = {}
+        for name, data in files.items():
+            info[name] = {"size": len(data), "sha": hashlib.sha256(data).hexdigest()}
+        return info
+
+    def test_draft_local_verify_ok_and_bad_hash(self):
+        files = self.local_files()
+        release = make_release(files)
+        gh = FakeGitHub(release, files)
+        info = self.local_info(files, None)
+        self.assertEqual(updater.verify_remote_release(
+            gh, release, local_info=info, expected_title=release["name"],
+            expected_body=release["body"]), [])
+        info["D3RPC-linux.zip"]["sha"] = "0" * 64
+        problems = updater.verify_remote_release(
+            gh, release, local_info=info, expected_title=release["name"],
+            expected_body="other")
+        self.assertTrue(any("sha256" in p for p in problems), problems)
+        self.assertTrue(any("notes" in p for p in problems), problems)
+
+    def test_published_sums_verify(self):
+        files = self.local_files()
+        sums = []
+        for name, data in files.items():
+            if name != "SHA256SUMS.txt":
+                sums.append("%s  %s" % (hashlib.sha256(data).hexdigest(), name))
+        files["SHA256SUMS.txt"] = ("\n".join(sums) + "\n").encode()
+        release = make_release(files)
+        gh = FakeGitHub(release, files)
+        self.assertEqual(updater.verify_remote_release(gh, release), [])
+        files["D3RPC-windows.zip"] = b"tampered"
+        problems = updater.verify_remote_release(gh, release)
+        self.assertTrue(any("D3RPC-windows.zip" in p for p in problems), problems)
+
+    def test_missing_asset_reported(self):
+        files = self.local_files()
+        release = make_release(files)
+        release["assets"] = [a for a in release["assets"] if a["name"] != "D3RPC-assets.zip"]
+        gh = FakeGitHub(release, files)
+        problems = updater.verify_remote_release(gh, release)
+        self.assertTrue(any("asset names" in p for p in problems), problems)
+        self.assertTrue(any("SHA256SUMS" in p for p in problems) or any("asset names" in p for p in problems))
+
+
+if __name__ == "__main__":
+    unittest.main()

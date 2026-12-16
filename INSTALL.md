@@ -28,7 +28,9 @@ first: D3RPC cannot make a broken install work.
 ## Download
 
 Download the files from the
-[D3RPC releases page](https://github.com/AbyssalEntity/D3RPC/releases):
+[D3RPC releases page](https://github.com/AbyssalEntity/D3RPC/releases). Pick the
+release titled `D3RPC for NSD3Recomp <version>` for the NSD3Recomp version you have;
+its notes link to that NSD3Recomp release. Older releases keep their older titles:
 
 | File | Use |
 | --- | --- |

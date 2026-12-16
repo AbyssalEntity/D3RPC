@@ -27,6 +27,10 @@ trap cleanup EXIT
 
 for tool in openssl python3; do
     if ! command -v "$tool" >/dev/null 2>&1; then
+        if [ "${D3RPC_REQUIRE_TOOLS:-0}" = "1" ]; then
+            echo "FAIL: no $tool here"
+            exit 1
+        fi
         echo "skip: no $tool here"
         exit 0
     fi

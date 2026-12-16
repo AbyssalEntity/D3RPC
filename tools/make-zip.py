@@ -6,11 +6,18 @@
 The entries are the folder's own name and its files, as `zip -r` writes them
 (`D3RPC/...`), so an archive made here and one made with zip unpack the same.
 It keeps the build independent of a `zip` program being installed.
+
+Timestamps are fixed to 2020-01-01 (the date NSD3Recomp also uses) so the same
+source and files always give the same bytes. That lets the updater compare a
+rebuilt file with the file on the release page.
 """
 import hashlib
 import os
+import stat
 import sys
 import zipfile
+
+ZIP_DATE = (2020, 1, 1, 0, 0, 0)
 
 
 def main():
@@ -25,9 +32,19 @@ def main():
             dirs.sort()
             files.sort()
             rel = os.path.relpath(path, top).replace(os.sep, "/")
-            z.write(path, rel + "/")
+            entry = zipfile.ZipInfo(rel + "/", ZIP_DATE)
+            entry.create_system = 3
+            entry.external_attr = ((stat.S_IFDIR | 0o755) << 16) | 0x10
+            z.writestr(entry, b"")
             for name in files:
-                z.write(os.path.join(path, name), rel + "/" + name)
+                full = os.path.join(path, name)
+                info = os.stat(full)
+                entry = zipfile.ZipInfo(rel + "/" + name, ZIP_DATE)
+                entry.create_system = 3
+                entry.external_attr = (stat.S_IFREG | stat.S_IMODE(info.st_mode)) << 16
+                entry.compress_type = zipfile.ZIP_DEFLATED
+                with open(full, "rb") as f:
+                    z.writestr(entry, f.read())
 
     digest = hashlib.sha256()
     with open(archive, "rb") as f:

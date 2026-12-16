@@ -15,11 +15,32 @@ fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
+if [ "${D3RPC_REQUIRE_ASSETS:-0}" = "1" ] && [ ! -f "$root/assets/diff_normal.webp" ]; then
+    echo "FAIL: assets are missing but D3RPC_REQUIRE_ASSETS=1"
+    exit 1
+fi
+
 if ! "$root/tools/package.sh" "$work/dist" > "$work/package.log" 2>&1; then
     cat "$work/package.log"
     echo "FAIL: tools/package.sh failed"
     exit 1
 fi
+if ! "$root/tools/package.sh" "$work/dist2" > "$work/package2.log" 2>&1; then
+    cat "$work/package2.log"
+    echo "FAIL: the second tools/package.sh run failed"
+    exit 1
+fi
+for f in "$work/dist"/*; do
+    name=$(basename "$f")
+    if ! cmp -s "$f" "$work/dist2/$name"; then
+        echo "FAIL: the package is not reproducible: $name"
+        exit 1
+    fi
+done
+[ "$(ls "$work/dist" | LC_ALL=C sort)" = "$(ls "$work/dist2" | LC_ALL=C sort)" ] || {
+    echo "FAIL: the two package runs made different file names"
+    exit 1
+}
 
 python3 - "$root" "$work/dist" <<'PY'
 import hashlib

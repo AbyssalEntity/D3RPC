@@ -1,17 +1,29 @@
 name: Follow NSD3Recomp
 
-# Take the newest NSD3Recomp release, sync the drop-in from its source, test it
-# for Linux and Windows, and publish a release when NSD3Recomp is new or the drop
-# changed. Also check the drop against the previous NSD3Recomp release. Run it by
-# hand from the Actions tab until automatic checks are enabled.
+# Every 6 hours: find the newest published stable NSD3Recomp release, wait 2
+# hours, sync the drop-in, test it on Linux and Windows, then publish a hidden
+# draft, verify it, and make it public. D3RPC-only changes publish after 12
+# hours without an upstream pull. A failure pauses auto updates in
+# .github/updater-pause.txt and fails the run (GitHub sends the failed-run email).
+# Run by hand from the Actions tab to force a release or hide a bad one.
 
 on:
+  schedule:
+    - cron: '17 */6 * * *'
   workflow_dispatch:
     inputs:
       force:
-        description: 'Publish even when NSD3Recomp has nothing new'
+        description: 'Publish even without a change (bypasses the 2-hour and 12-hour waits)'
         type: boolean
         default: false
+      hide_tag:
+        description: 'Hide (unpublish) this release tag as bad, then pause auto updates'
+        type: string
+        default: ''
+      hide_reason:
+        description: 'Short reason for hiding the release'
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -21,230 +33,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  previous:
+  follow:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    outputs:
-      newest: ${{ steps.up.outputs.newest }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: two newest NSD3Recomp release tags
-        id: up
-        run: |
-          tags=$(git ls-remote --tags --refs NSD3Recomp \
-                | awk '{print $2}' | sed 's|refs/tags/||' \
-                | grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -2)
-          newest=$(printf '%s\n' "$tags" | tail -1)
-          previous=$(printf '%s\n' "$tags" | head -1)
-          if [ -z "$newest" ]; then echo "No release tag found"; exit 1; fi
-          if [ "$newest" = "$previous" ]; then
-            echo "Fewer than two NSD3Recomp releases; previous-release check skipped."
-            previous=""
-          fi
-          echo "newest=$newest" >> "$GITHUB_OUTPUT"
-          echo "previous=$previous" >> "$GITHUB_OUTPUT"
-          echo "Previous: ${previous:-none}"
-
-      - name: get previous source
-        if: steps.up.outputs.previous != ''
-        run: git clone --depth 1 --branch "${{ steps.up.outputs.previous }}" NSD3Recomp "$RUNNER_TEMP/upstream-previous"
-
-      - name: build the drop-in from the previous release
-        if: steps.up.outputs.previous != ''
-        run: python3 tools/sync.py --tree "$RUNNER_TEMP/upstream-previous"
-
-      - name: test the previous release's text and settings rule
-        if: steps.up.outputs.previous != ''
-        run: ./tests/run.sh ./src/recomp
-
-      - name: test the previous release's sheet send
-        if: steps.up.outputs.previous != ''
-        run: ./tests/sheet_send_test.sh ./src/recomp
-
-      - name: test the previous release's doctor report
-        if: steps.up.outputs.previous != ''
-        run: ./tests/doctor_test.sh
-
-      - name: test the previous release's connect failure lines
-        if: steps.up.outputs.previous != ''
-        run: ./tests/socket_fail_test.sh
-
-      - name: windows headers for the previous-release compile check
-        if: steps.up.outputs.previous != ''
+      - name: Windows cross compiler
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq g++-mingw-w64-x86-64
 
-      - name: compile check for the previous release
-        if: steps.up.outputs.previous != ''
+      - name: Follow NSD3Recomp
         env:
-          D3RPC_REQUIRE_WINDOWS: '1'
-        run: ./tools/compile-check.sh
-
-      - name: package check for the previous release
-        if: steps.up.outputs.previous != ''
-        run: ./tests/package_test.sh
-
-  sync:
-    needs: previous
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: get that source
-        run: |
-          echo "Upstream: ${{ needs.previous.outputs.newest }}"
-          git clone --depth 1 --branch "${{ needs.previous.outputs.newest }}" NSD3Recomp "$RUNNER_TEMP/upstream"
-
-      - name: build the drop-in from it
-        run: python3 tools/sync.py --tree "$RUNNER_TEMP/upstream"
-
-      - name: test the text and the settings rule
-        run: ./tests/run.sh ./src/recomp
-
-      - name: test the sheet's send
-        run: ./tests/sheet_send_test.sh ./src/recomp
-
-      - name: test the doctor report
-        run: ./tests/doctor_test.sh
-
-      - name: test the connect failure lines
-        run: ./tests/socket_fail_test.sh
-
-      - name: windows headers for the compile check
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq g++-mingw-w64-x86-64
-
-      - name: compile check for Linux and Windows
-        env:
-          D3RPC_REQUIRE_WINDOWS: '1'
-        run: ./tools/compile-check.sh
-
-      - name: package check for Linux and Windows
-        run: ./tests/package_test.sh
-
-      - name: is there anything new
-        id: ver
-        env:
+          GITHUB_TOKEN: ${{ github.token }}
           GH_TOKEN: ${{ github.token }}
+          D3RPC_REQUIRE_WINDOWS: '1'
+          D3RPC_REQUIRE_UPSTREAM: '1'
+          D3RPC_REQUIRE_TOOLS: '1'
+          D3RPC_REQUIRE_ASSETS: '1'
+          INPUT_FORCE: ${{ inputs.force }}
+          INPUT_HIDE_TAG: ${{ inputs.hide_tag }}
+          INPUT_HIDE_REASON: ${{ inputs.hide_reason }}
         run: |
-          tag="${{ needs.previous.outputs.newest }}"
-          base=${tag#v}
-          cur=$(tr -d '[:space:]' < VERSION)
-          case "$cur" in
-            *-*) curbase=${cur%-*}; curnum=${cur##*-} ;;
-            *)   curbase=$cur; curnum=0 ;;
-          esac
-          new=no
-          publish=no
-          upstream_changed=no
-          assets=no
-          if compgen -G "assets/diff_*.webp" >/dev/null; then
-            assets=yes
+          args=()
+          if [ "$INPUT_FORCE" = "true" ]; then args+=(--force); fi
+          if [ -n "$INPUT_HIDE_TAG" ]; then
+            args+=(--hide-tag "$INPUT_HIDE_TAG" --hide-reason "$INPUT_HIDE_REASON")
           fi
-          version=$cur
-          if [ "$base" != "$curbase" ]; then
-            echo "NSD3Recomp is new: $curbase -> $base."
-            new=yes
-            publish=yes
-            upstream_changed=yes
-            version=$base-1
-          elif [ "${{ inputs.force }}" = "true" ]; then
-            echo "Started by hand with force: publish."
-            new=yes
-            publish=yes
-            version=$base-$((curnum + 1))
-          elif [ -n "$(git status --porcelain --untracked-files=all -- src/recomp src/windows)" ]; then
-            echo "The drop changed for $tag."
-            new=yes
-            publish=yes
-            version=$base-$((curnum + 1))
-          else
-            echo "No source change for $tag."
-            # A run that committed but failed to publish leaves the release missing,
-            # short of a file, or with its old title. Publish it again next run.
-            info=$(gh release view "v$cur" --json name,assets --jq '.name, (.assets[].name)' 2>/dev/null || true)
-            want_title="D3RPC build $cur for NSD3Recomp $tag"
-            missing=""
-            [ "$(printf '%s\n' "$info" | sed -n 1p)" = "$want_title" ] || missing=" title"
-            held=$(printf '%s\n' "$info" | sed 1d)
-            need=$(printf '%s\n' D3RPC-linux.zip D3RPC-windows.zip SHA256SUMS.txt)
-            if [ "$assets" = "yes" ]; then
-              need=$(printf '%s\nD3RPC-assets.zip' "$need")
-            fi
-            while IFS= read -r name; do
-              printf '%s\n' "$held" | grep -qxF "$name" || missing="$missing $name"
-            done <<< "$need"
-            if [ -n "$missing" ]; then
-              echo "Release v$cur is not complete:$missing. Publish it again."
-              publish=yes
-            else
-              echo "Release v$cur is complete. Nothing to publish."
-            fi
-          fi
-          {
-            echo "new=$new"
-            echo "publish=$publish"
-            echo "upstream_changed=$upstream_changed"
-            echo "assets=$assets"
-            echo "version=$version"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: package
-        if: steps.ver.outputs.publish == 'yes'
-        run: |
-          if [ "${{ steps.ver.outputs.new }}" = "yes" ]; then
-            echo "${{ steps.ver.outputs.version }}" > VERSION
-          fi
-          ./tools/package.sh
-
-      - name: commit the new files
-        if: steps.ver.outputs.new == 'yes'
-        run: |
-          git config user.name "AbyssalEntity"
-          git config user.email "138816044+AbyssalEntity@users.noreply.github.com"
-          git add -A -- VERSION src/recomp src/windows
-          git commit -m "Sync with NSD3Recomp ${{ needs.previous.outputs.newest }}"
-          git push || { git pull --rebase --autostash && git push; }
-
-      - name: publish
-        if: steps.ver.outputs.publish == 'yes'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version="${{ steps.ver.outputs.version }}"
-          upstream="${{ needs.previous.outputs.newest }}"
-          tag="v$version"
-          title="D3RPC build $version for NSD3Recomp $upstream"
-          notes="$RUNNER_TEMP/release-notes.md"
-          {
-            echo "Build $version for NSD3Recomp $upstream."
-            echo
-            echo "Changes:"
-            if [ "${{ steps.ver.outputs.new }}" = "yes" ]; then
-              if [ "${{ steps.ver.outputs.upstream_changed }}" = "yes" ]; then
-                echo "- Updated the drop for NSD3Recomp $upstream."
-              fi
-              files=$(git show --pretty=format: --name-only HEAD -- src/recomp src/windows | sed '/^$/d; s/^/- /')
-              if [ -n "$files" ]; then
-                printf '%s\n' "$files"
-              elif [ "${{ steps.ver.outputs.upstream_changed }}" = "no" ]; then
-                echo "- No source changes; rebuilt the package."
-              fi
-            else
-              echo "- Published the missing files for this version."
-            fi
-            echo
-            echo "Install and help: https://github.com/AbyssalEntity/D3RPC/blob/main/INSTALL.md"
-          } > "$notes"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/*.zip dist/SHA256SUMS.txt --clobber
-            gh release edit "$tag" --title "$title" --notes-file "$notes"
-          else
-            gh release create "$tag" dist/*.zip dist/SHA256SUMS.txt --title "$title" --notes-file "$notes"
-          fi
+          python3 tools/updater.py "${args[@]}"
