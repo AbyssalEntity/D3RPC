@@ -168,7 +168,91 @@ else
 fi
 echo
 
-# Is the Discord program open? Look in the same places as check.sh.
+# What the log says about Discord, and the fix when it is a failure. The newest state line
+# wins; transient lines (rechecking, connection closed) do not hide it. A log with no
+# discord state line never got to Discord.
+log_state=""
+log_kind=""
+log_fix=""
+if [ -f "$log" ]; then
+    log_state=$(awk '
+        /^discord: connected[[:space:]]*$/ { s = "discord: connected" }
+        /^discord: cannot connect: / { s = $0 }
+        /^discord: Discord isn.t running/ { s = "discord: cannot connect: no Discord socket found (old build)" }
+        /^discord: Discord did not answer the handshake/ { s = "discord: cannot connect: the Discord socket gave no answer (old build)" }
+        /^discord: discord_app / { s = $0 }
+        END { if (s != "") print s }
+    ' "$log" 2>/dev/null | tr -d '\r')
+fi
+echo "Discord log check:"
+if [ ! -f "$log" ]; then
+    echo "  State: no log yet. Start the game once."
+    log_kind="no log yet"
+elif [ -z "$log_state" ]; then
+    echo "  State: no Discord line in the log (the game never got to Discord)."
+    case "$(printf '%s' "${on:-}" | tr '[:upper:]' '[:lower:]')" in
+        0|-|off|false)
+            log_kind="discord off"
+            log_fix="Discord presence is off in mods.txt (discord = $on). Set discord = 1, then start the game again."
+            ;;
+        '')
+            log_kind="discord not set"
+            log_fix="discord is not set in mods.txt. Add discord = 1, then start the game again."
+            ;;
+        *)
+            log_kind="no Discord line"
+            log_fix="The log has no Discord line, so the game never got to Discord. Check discord_app in mods.txt, load a hero, and look for a new discord: line."
+            ;;
+    esac
+else
+    case "$log_state" in
+        "discord: connected")
+            echo "  State: connected (the log says discord: connected)."
+            log_kind="connected"
+            ;;
+        *"refused the connection"*)
+            echo "  State: Discord refused the connection (stale socket file)."
+            log_kind="Discord refused connection"
+            log_fix="The Discord socket refused the connection. Quit Discord fully (tray icon -> Quit) and open it again. The game reconnects by itself within 15 seconds."
+            ;;
+        *"taken or busy"*)
+            echo "  State: the Discord socket is taken or busy."
+            log_kind="Discord socket taken"
+            log_fix="Another program may hold the Discord socket, or it did not answer as Discord. Restart Discord (quit from the tray, then open it again). The game reconnects by itself within 15 seconds."
+            ;;
+        *"gave no answer"*)
+            echo "  State: the Discord socket gave no answer."
+            log_kind="Discord socket empty"
+            log_fix="The Discord socket gave no answer. Restart Discord (quit from the tray, then open it again). The game reconnects by itself within 15 seconds."
+            ;;
+        *"closed the handshake"*)
+            echo "  State: Discord closed the handshake."
+            log_kind="Discord refused handshake"
+            log_fix="Discord refused the game's connection. Check discord_app in mods.txt (the application id), then restart Discord. The game reconnects by itself within 15 seconds."
+            ;;
+        *"no Discord socket found"*)
+            echo "  State: no Discord socket found."
+            log_kind="no Discord socket"
+            log_fix="Discord is closed or has no socket. Open Discord and sign in; the game reconnects by itself within 15 seconds."
+            ;;
+        *"discord_app"*)
+            echo "  State: discord_app is not a valid application id."
+            log_kind="discord_app bad"
+            log_fix="Set discord_app in mods.txt to the Discord application id (a number)."
+            ;;
+        *)
+            echo "  State: unknown Discord line in the log."
+            log_kind="unknown"
+            ;;
+    esac
+fi
+if [ -n "$log_fix" ]; then
+    echo "  Fix: $log_fix"
+fi
+echo
+
+# Is the Discord program open? Look in the same places as check.sh. A socket file can be
+# stale: when python3 is there, try a real connection, so a refused file is not called open.
 discord_sock=""
 for d in "${XDG_RUNTIME_DIR:-}" "${TMPDIR:-}" "${TMP:-}" "${TEMP:-}" /tmp; do
     [ -n "$d" ] || continue
@@ -178,8 +262,35 @@ for d in "${XDG_RUNTIME_DIR:-}" "${TMPDIR:-}" "${TMP:-}" "${TEMP:-}" /tmp; do
         done
     done
 done
+sock_state="none"
 if [ -n "$discord_sock" ]; then
+    sock_state="file"
+    case "$(uname -s 2>/dev/null || echo unknown)" in
+        MINGW*|MSYS*|CYGWIN*) : ;;   # named pipes on Windows, not a Unix socket
+        *)
+            if command -v python3 >/dev/null 2>&1; then
+                if python3 - "$discord_sock" >/dev/null 2>&1 <<'PY'
+import socket, sys
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.settimeout(1)
+s.connect(sys.argv[1])
+s.close()
+PY
+                then
+                    sock_state="open"
+                else
+                    sock_state="refused"
+                fi
+            fi
+            ;;
+    esac
+fi
+if [ "$sock_state" = "open" ]; then
     echo "Discord: open (socket $discord_sock)"
+elif [ "$sock_state" = "refused" ]; then
+    echo "Discord: socket file present, but it refuses connections ($discord_sock)"
+elif [ "$sock_state" = "file" ]; then
+    echo "Discord: socket file present ($discord_sock; not tested, python3 not found)"
 else
     echo "Discord: not open (no IPC socket found)"
 fi
@@ -200,12 +311,16 @@ echo
 code=0
 [ -f "$mods" ] || code=1
 result="RESULT: discord $state"
-if [ -n "$discord_sock" ]; then
-    result="$result; Discord open"
-else
-    result="$result; Discord not open"
-fi
+case "$sock_state" in
+    open) result="$result; Discord open" ;;
+    refused) result="$result; Discord socket refused" ;;
+    file) result="$result; Discord socket file present" ;;
+    *) result="$result; Discord not open" ;;
+esac
 result="$result; sheet $sheet_state"
+if [ -n "$log_kind" ]; then
+    result="$result; log: $log_kind"
+fi
 if [ -n "$recomp" ]; then
     if [ "$missing" -eq 0 ]; then
         result="$result; drop files complete"
@@ -213,7 +328,6 @@ if [ -n "$recomp" ]; then
         result="$result; drop files incomplete"
     fi
 fi
-[ -f "$log" ] || result="$result; no log yet"
 [ -f "$mods" ] || result="$result; no mods.txt yet"
 echo "$result."
 exit "$code"

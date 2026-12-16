@@ -4,7 +4,7 @@
 # lines, the picture keys, the difficulty's name in a language, the optional buttons (both,
 # button 2 alone, and a wrong URL), the user id the sheet is keyed by, that a closed Discord
 # connection reconnects and sends the same presence again without a new one, and that a
-# connected client is rechecked after the recheck interval.
+# connected Discord is rechecked after the recheck interval.
 #
 #   ./tests/wire_test.sh [root, default: this repo] [language, default: de]
 set -euo pipefail
@@ -38,13 +38,13 @@ cleanup()
 }
 trap cleanup EXIT
 sleep 1
-XDG_RUNTIME_DIR="$work/xdg" "$work/wire_test" "$lang" > "$work/client.log"
+XDG_RUNTIME_DIR="$work/xdg" "$work/wire_test" "$lang" > "$work/host.log"
 sleep 1
 
 # The sheet is keyed by Discord's own user id, which the READY frame carries.
-if ! grep -qx 'user: 246810121416182022' "$work/client.log"; then
+if ! grep -qx 'user: 246810121416182022' "$work/host.log"; then
     echo "FAIL: the READY frame's user id did not reach the sheet"
-    sed -n '1,10p' "$work/client.log"
+    sed -n '1,10p' "$work/host.log"
     exit 1
 fi
 
@@ -151,7 +151,7 @@ PY
 run_reconnect_test --close-after-first eof "Discord closed the socket"
 run_reconnect_test --close-frame-after-first close-frame "Discord sent a CLOSE frame"
 
-# 5. A connected client is rechecked every 15 minutes. With a 2-second test timer the host
+# 5. A connected Discord is rechecked every 15 minutes. With a 2-second test timer the host
 # must close and reopen the socket and send the same presence again, without a new one.
 dir="$work/xdg-recheck"
 mkdir -p "$dir"

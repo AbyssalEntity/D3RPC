@@ -64,6 +64,14 @@ jobs:
         if: steps.up.outputs.previous != ''
         run: ./tests/sheet_send_test.sh ./src/recomp
 
+      - name: test the previous release's doctor report
+        if: steps.up.outputs.previous != ''
+        run: ./tests/doctor_test.sh
+
+      - name: test the previous release's connect failure lines
+        if: steps.up.outputs.previous != ''
+        run: ./tests/socket_fail_test.sh
+
       - name: windows headers for the previous-release compile check
         if: steps.up.outputs.previous != ''
         run: |
@@ -100,6 +108,12 @@ jobs:
 
       - name: test the sheet's send
         run: ./tests/sheet_send_test.sh ./src/recomp
+
+      - name: test the doctor report
+        run: ./tests/doctor_test.sh
+
+      - name: test the connect failure lines
+        run: ./tests/socket_fail_test.sh
 
       - name: windows headers for the compile check
         run: |

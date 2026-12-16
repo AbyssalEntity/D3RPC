@@ -5,8 +5,8 @@
 // sheet_key set. The application id is discord_app; its art names are discord_image and the
 // difficulty keys from presence.cpp. A thread of its own connects, sends the newest presence
 // when it changes, checks the connection every 15 seconds, retries every 15 seconds while
-// Discord is closed, and reconnects every 15 minutes so a client that stops showing the card
-// is picked up again.
+// Discord is closed, and reconnects every 15 minutes so a card that stops showing is picked
+// up again.
 #include "presence_activity.h"
 #include "../compat/d3_mod_settings.h"
 #include "sheet_post.h"
@@ -40,11 +40,17 @@
 #define D3_DISCORD_SEND_SECONDS 15
 #endif
 
-// How often a connected client is closed and opened again, so a client that stays open but
-// stops showing the card, or another client started later, is picked up. A test build can
-// set a smaller value.
+// How often the Discord connection is closed and opened again, so a card that stops
+// showing while Discord stays open, or Discord opened later, is picked up. A test build
+// can set a smaller value.
 #ifndef D3_DISCORD_RECHECK_SECONDS
 #define D3_DISCORD_RECHECK_SECONDS 900
+#endif
+
+// How long a failed connection waits before it is tried again. A test build can set a
+// smaller value, to check that a repeated failure is still written only once.
+#ifndef D3_DISCORD_RETRY_SECONDS
+#define D3_DISCORD_RETRY_SECONDS 15
 #endif
 
 #ifndef D3_NO_DISCORD
@@ -156,6 +162,55 @@ std::string Escape(const char * s)
     return out;
 }
 
+// Why a connection is not up. Each reason has one clear log line, written once when the
+// state changes, so a support log says what went wrong and the doctor can name the fix.
+enum ConnectFailure
+{
+    kConnectedOk = 0,
+    kNoSocket,        // no discord-ipc-* pipe anywhere: Discord is closed or still starting
+    kRefused,         // not used on Windows: a named pipe disappears with its process
+    kTaken,           // the pipe is busy, blocked, or answered with something that is not Discord
+    kEmpty,           // connected, but the pipe gave no answer at all
+    kClosedByDiscord, // Discord answered the handshake with a CLOSE or error frame
+};
+
+void LogConnectFailure(int reason, const std::string & reply)
+{
+    switch (reason)
+    {
+    case kNoSocket:
+        fputs("discord: cannot connect: no Discord socket found (is Discord open?); trying again every 15 seconds\n", stderr);
+        break;
+    case kRefused:
+        fputs("discord: cannot connect: the Discord socket refused the connection (stale socket file); quit and reopen Discord; trying again every 15 seconds\n", stderr);
+        break;
+    case kTaken:
+        fputs("discord: cannot connect: the Discord socket is taken or busy (another program may hold it); restart Discord; trying again every 15 seconds\n", stderr);
+        break;
+    case kEmpty:
+        fputs("discord: cannot connect: the Discord socket gave no answer (empty reply); restart Discord; trying again every 15 seconds\n", stderr);
+        break;
+    default:
+    {
+        std::string text = reply;
+        if (text.size() > 200)
+        {
+            text.resize(200);
+        }
+        for (char & ch : text)
+        {
+            if (static_cast<unsigned char>(ch) < 0x20 || ch == 0x7f)
+            {
+                ch = ' ';
+            }
+        }
+        fprintf(stderr, "discord: cannot connect: Discord closed the handshake: %s; check discord_app and restart Discord; trying again every 15 seconds\n",
+                text.c_str());
+        break;
+    }
+    }
+}
+
 #ifdef _WIN32
 // The first pipe index to try. A test moves it off 0, where a Discord the player runs would
 // answer first and never be seen by the stand-in (tests: -DD3_DISCORD_PIPE_FIRST=5).
@@ -186,8 +241,12 @@ bool WaitForIo(Connection c, OVERLAPPED & ov, DWORD ms)
     return false;
 }
 
-Connection Open()
+// Tries every pipe index, so running Discord behind a busy pipe is still found. When none
+// answers, <failure> says why: no pipe (Discord is closed), or busy/blocked.
+Connection Open(int & failure)
 {
+    failure = kNoSocket;
+    bool sawTaken = false;
     // Discord that is starting leaves its pipe busy for a moment. Wait for it, rather than the
     // whole retry loop, which is fifteen seconds.
     const ULONGLONG deadline = GetTickCount64() + 2000;
@@ -203,12 +262,21 @@ Connection Open()
             {
                 return h;
             }
-            if (GetLastError() != ERROR_PIPE_BUSY || GetTickCount64() > deadline ||
+            const DWORD err = GetLastError();
+            if (err != ERROR_FILE_NOT_FOUND)
+            {
+                sawTaken = true;   // busy, blocked, or another pipe error
+            }
+            if (err != ERROR_PIPE_BUSY || GetTickCount64() > deadline ||
                 !WaitNamedPipeW(name, 200))
             {
                 break;
             }
         }
+    }
+    if (sawTaken)
+    {
+        failure = kTaken;
     }
     return kNone;
 }
@@ -292,8 +360,14 @@ bool IdleWait(Connection c, bool & bReadable)
 using Connection = int;
 const Connection kNone = -1;
 
-Connection Open()
+// Tries every path and index, so running Discord behind a stale discord-ipc-0 is still found.
+// When none answers, <failure> says why: no socket file, a refused (stale) file, a busy or
+// non-Discord socket, or another socket error.
+Connection Open(int & failure)
 {
+    failure = kNoSocket;
+    bool sawRefused = false;
+    bool sawTaken = false;
     const char * vars[] = {"XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"};
     std::string dirs[5];
     int count = 0;
@@ -324,6 +398,7 @@ Connection Open()
                 int s = socket(AF_UNIX, SOCK_STREAM, 0);
                 if (s < 0)
                 {
+                    failure = kTaken;
                     return kNone;
                 }
 #ifdef SO_NOSIGPIPE
@@ -349,13 +424,42 @@ Connection Open()
                         struct timeval wait;
                         wait.tv_sec = 2;
                         wait.tv_usec = 0;
-                        connected = select(s + 1, NULL, &write, NULL, &wait) > 0;
+                        const int ready = select(s + 1, NULL, &write, NULL, &wait);
+                        if (ready > 0)
+                        {
+                            int err = 0;
+                            socklen_t len = sizeof err;
+                            if (getsockopt(s, SOL_SOCKET, SO_ERROR, static_cast<void *>(&err), &len) == 0 && err == 0)
+                            {
+                                connected = true;
+                            }
+                            else if (err == ECONNREFUSED)
+                            {
+                                sawRefused = true;
+                            }
+                            else
+                            {
+                                sawTaken = true;
+                            }
+                        }
+                        else
+                        {
+                            sawTaken = true;   // the queue stayed full: Discord or another program is busy
+                        }
+                    }
+                    else if (errno == ECONNREFUSED)
+                    {
+                        sawRefused = true;   // a socket file with no listener: a stale file
+                    }
+                    else if (errno != ENOENT && errno != ENOTDIR)
+                    {
+                        sawTaken = true;     // busy, blocked, or another socket error
                     }
                     fcntl(s, F_SETFL, flags);   // a waiting socket again, with the timeouts below
                 }
                 if (connected)
                 {
-                    // A client that stops answering must not hang this thread: a send or a read
+                    // Discord that stops answering must not hang this thread: a send or a read
                     // gives up after five seconds, as a closed connection does, and the loop
                     // connects again.
                     struct timeval tv;
@@ -369,6 +473,7 @@ Connection Open()
             }
         }
     }
+    failure = sawTaken ? kTaken : (sawRefused ? kRefused : kNoSocket);
     return kNone;
 }
 
@@ -509,7 +614,7 @@ void Run()
     Connection c = kNone;
     std::string sent;
     int nonce = 0;
-    bool told = false;
+    int toldFailure = -1;   // the last failure reason written, or -1 for none
     bool toldApp = false;
     auto lastSent = std::chrono::steady_clock::now() - std::chrono::seconds(D3_DISCORD_SEND_SECONDS);
     auto lastRecheck = std::chrono::steady_clock::now();
@@ -544,7 +649,7 @@ void Run()
                 toldApp = true;
             }
             std::unique_lock<std::mutex> lock(g_mutex);
-            g_wake.wait_for(lock, std::chrono::seconds(15));
+            g_wake.wait_for(lock, std::chrono::seconds(D3_DISCORD_RETRY_SECONDS));
             continue;
         }
         toldApp = false;
@@ -561,9 +666,9 @@ void Run()
         if (c != kNone && wanted != "null" &&
             std::chrono::steady_clock::now() - lastRecheck >= std::chrono::seconds(D3_DISCORD_RECHECK_SECONDS))
         {
-            // A client can stay connected and stop showing the card, or a second client can
-            // start later. Close and open the socket again, then send the same presence.
-            fputs("discord: rechecking for a Discord client\n", stderr);
+            // Discord can stay connected and stop showing the card, or be opened again
+            // later. Close and open the socket again, then send the same presence.
+            fputs("discord: rechecking for Discord\n", stderr);
             Close(c);
             c = kNone;
             sent.clear();
@@ -577,34 +682,40 @@ void Run()
                 sent = wanted;   // nothing to show and nothing connected: nothing to do
                 continue;
             }
-            c = Open();
+            int failure = kConnectedOk;
+            c = Open(failure);
             if (c == kNone)
             {
-                if (!told)
+                if (failure != toldFailure)
                 {
-                    fputs("discord: Discord isn't running (or has no IPC socket); trying again every 15 seconds\n", stderr);
-                    told = true;
+                    LogConnectFailure(failure, "");
+                    toldFailure = failure;
                 }
                 std::unique_lock<std::mutex> lock(g_mutex);
-                g_wake.wait_for(lock, std::chrono::seconds(15));
+                g_wake.wait_for(lock, std::chrono::seconds(D3_DISCORD_RETRY_SECONDS));
                 continue;
             }
             uint32_t op = 0;
             std::string reply;
-            if (!Send(c, 0, "{\"v\":1,\"client_id\":\"" + Escape(app.c_str()) + "\"}") || !Receive(c, op, reply)
-                || op != 1)
+            const bool bSent = Send(c, 0, "{\"v\":1,\"client_id\":\"" + Escape(app.c_str()) + "\"}");
+            const bool bGot = bSent && Receive(c, op, reply);
+            if (!bGot || reply.empty() || op != 1)
             {
-                fprintf(stderr, "discord: Discord did not answer the handshake in 5 seconds (or refused it): %s\n",
-                        reply.c_str());
+                const int handshakeFailure = (!bGot || reply.empty()) ? kEmpty : (op == 2 ? kClosedByDiscord : kTaken);
+                if (handshakeFailure != toldFailure)
+                {
+                    LogConnectFailure(handshakeFailure, reply);
+                    toldFailure = handshakeFailure;
+                }
                 Close(c);
                 c = kNone;
                 std::unique_lock<std::mutex> lock(g_mutex);
-                g_wake.wait_for(lock, std::chrono::seconds(15));
+                g_wake.wait_for(lock, std::chrono::seconds(D3_DISCORD_RETRY_SECONDS));
                 continue;
             }
             d3_sheet_host::RememberUser(reply.c_str());   // the READY frame holds the user id
             fputs("discord: connected\n", stderr);
-            told = false;
+            toldFailure = -1;
             lastRecheck = std::chrono::steady_clock::now();
             sent.clear();
         }
@@ -703,7 +814,7 @@ extern "C" void d3_presence(const D3PresenceActivity * ptActivity)
         }
         if (partyMax > 0 && party >= 0 && partyMax >= party)   // (0 of 100 shows too: 0% XP)
         {
-            // The id makes clients show the numbers as a party of that size.
+            // The id makes Discord show the numbers as a party of that size.
             activity += ",\"party\":{\"id\":\"d3\",\"size\":[" + std::to_string(party) + "," + std::to_string(partyMax) + "]}";
         }
         // The pictures, by the names they were uploaded under (Rich Presence, Art Assets).

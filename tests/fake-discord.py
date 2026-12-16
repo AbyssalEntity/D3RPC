@@ -3,7 +3,7 @@
 
   python3 tests/fake-discord.py --dir /tmp/xdg            answer and print every presence
   python3 tests/fake-discord.py --dir /tmp/xdg --stall     accept, then never answer
-  python3 tests/fake-discord.py --dir /tmp/xdg --close-after-first  drop the client after one reply
+  python3 tests/fake-discord.py --dir /tmp/xdg --close-after-first  drop the game after one reply
   python3 tests/fake-discord.py --dir /tmp/xdg --close-frame-after-first  send CLOSE and keep it open
   python3 tests/fake-discord.py --dir /tmp/xdg --seconds 60
 
@@ -12,8 +12,8 @@ is where the game looks first. Every presence it receives is printed as one line
 so a test can look for a name, a picture key or a difficulty's hover.
 
 --stall is for the check that a Discord which stops answering cannot hang the game: the
-socket is accepted and then left unread and unanswered. --close-after-first closes each
-client after its first presence reply, so a test can check that the host reconnects and
+socket is accepted and then left unread and unanswered. --close-after-first closes the
+connection after its first presence reply, so a test can check that the host reconnects and
 sends the same presence again without a new one. --close-frame-after-first instead sends
 an opcode-2 CLOSE frame and keeps the socket open, so a queued CLOSE is tested too.
 """
@@ -82,7 +82,7 @@ def main():
     parser.add_argument("--dir", required=True, help="the folder to put discord-ipc-0 in")
     parser.add_argument("--stall", action="store_true", help="never answer")
     parser.add_argument("--close-after-first", action="store_true",
-                        help="close each client after its first presence reply")
+                        help="close the connection after its first presence reply")
     parser.add_argument("--close-frame-after-first", action="store_true",
                         help="send a CLOSE frame after the first presence reply and keep the socket open")
     parser.add_argument("--seconds", type=float, default=600, help="how long to listen")
@@ -98,8 +98,8 @@ def main():
     end = time.time() + args.seconds
     print("listening on " + path, flush=True)
 
-    # Each connection is answered on its own thread: a client that opens a second one (the game
-    # does while it looks for Discord) must not be left waiting behind the first.
+    # Each connection is answered on its own thread: the game can open a second one while it
+    # looks for Discord, and must not be left waiting behind the first.
     def serve(conn):
         try:
             answer(conn, args.stall, args.close_after_first, args.close_frame_after_first)

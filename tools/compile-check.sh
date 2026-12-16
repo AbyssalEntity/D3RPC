@@ -94,6 +94,18 @@ else
         sed -n '1,25p' "$work/cc.log"
         bad=1
     fi
+    # The Windows file also carries the Unix socket branch for a build of that file on
+    # another system; it must compile and stay in step with the shared discord.cpp.
+    if [ -f "$root/src/windows/host/discord.cpp" ]; then
+        if "$cxx" -std=c++17 -Wall -Wextra -fsyntax-only -I"$src/host" -I"$src/compat" \
+                "$root/src/windows/host/discord.cpp" 2>"$work/cc.log"; then
+            say_ok "discord.cpp, Windows file, Unix branch ($cxx)"
+        else
+            echo "FAIL  discord.cpp, Windows file, Unix branch ($cxx)"
+            sed -n '1,25p' "$work/cc.log"
+            bad=1
+        fi
+    fi
 fi
 
 # 3. The Discord code for Windows, when a cross compiler can find windows.h.

@@ -94,7 +94,7 @@ double sNow()   // steady on every system, Windows included (no POSIX clock_gett
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-// The rift's progress in percent, 0 to 100, or -1 when the game has no number for it. The client
+// The rift's progress in percent, 0 to 100, or -1 when the game has no number for it. The game
 // counts it in "experience percent" units, of the game's own flTieredLootRunXPPercentToComplete
 // (250 in the shipped data); that is the division the game's own rift bar does.
 int sRiftPercent()

@@ -143,14 +143,15 @@ so a Discord program that stops answering cannot hold it:
   15 seconds;
 * an idle connection is checked every 15 seconds: EOF, an error, or a CLOSE frame
   closes it and connects again without waiting for a new presence; a PING gets a PONG;
-* every 15 minutes a connected client is closed and opened again, and the same presence is
-  sent; a client that stays open but stops showing the card, or a second client started
-  later, is picked up;
+* every 15 minutes the Discord connection is closed and opened again, and the same presence
+  is sent; a card that stops showing while Discord stays open, or Discord opened later,
+  is picked up;
 * at most one `SET_ACTIVITY` goes every 15 seconds, well inside Discord's limit.
 
 `tests/fake-discord.py` is a stand-in Discord. `--stall` accepts the connection and
-never answers; with it, the game kept drawing 165 frames a second and its log said the
-handshake got no answer, one try every 15 seconds. Put its socket in a temporary folder.
+never answers; with it, the game kept drawing 165 frames a second and its log said
+`discord: cannot connect: the Discord socket gave no answer (empty reply); restart
+Discord; trying again every 15 seconds`. Put its socket in a temporary folder.
 `tests/wire_test.sh` points `XDG_RUNTIME_DIR` at the folder. For the game, set
 `TMPDIR` to the folder instead: the game needs the real `XDG_RUNTIME_DIR` for its
 display and looks in `TMPDIR` next.
@@ -160,7 +161,7 @@ the JSON back, so a picture key or a language's words can be checked without the
 It also checks the reconnect path: the stand-in closes the connection after one reply,
 or sends a CLOSE frame and keeps it open, and the host must reconnect and send the same
 presence again without a new one. A separate build with a 2-second recheck timer checks
-that a connected client is closed and opened again, and the same presence is sent.
+that the Discord connection is closed and opened again, and the same presence is sent.
 
 ## Pictures for your own Discord application
 
@@ -246,10 +247,14 @@ no button.
 checks that each holds its own system's `discord.cpp` and every file of the drop,
 with `LICENSE`, `NOTICE.txt`, correct manifests and `SHA256SUMS.txt`.
 `tests/doctor_test.sh` checks the doctor report on temporary data folders: hidden
-`sheet_key` values, CRLF settings and the on/off rule.
+`sheet_key` values, CRLF settings, the on/off rule and the `Fix:` line for each
+Discord log state.
+`tests/socket_fail_test.sh` checks the one-line `discord: cannot connect:` reasons
+(no socket, refused, empty, taken, handshake closed) against a stand-in.
 
 `tools/doctor.sh` prints one support report: the data folder, settings with
-`sheet_key` hidden, recent log lines, the Discord socket state and the drop file
+`sheet_key` hidden, recent log lines, the Discord socket state, the log's last
+`discord:` state with a `Fix:` line when connecting failed, and the drop file
 hashes. It only reads files and never changes them.
 
 `tools/find-data.sh` prints the data folder it found, so `tools/check.sh` and
