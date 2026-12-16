@@ -1,7 +1,0 @@
-AUTO UPDATES PAUSED
-Time: 2026-12-16 21:15 UTC
-Reason: a published release already exists for v0.4.66-4
-Workflow run: https://github.com/AbyssalEntity/D3RPC/actions/runs/49905000570
-
-Automatic and manual updater runs stop while this file exists. Fix the cause,
-then delete this file on main (or delete it in a commit) to let updates run again.
