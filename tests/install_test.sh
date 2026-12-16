@@ -366,9 +366,9 @@ ok "unlisted files and malformed manifest lines stop before any change"
 
 # 14. install.ps1 parses when PowerShell is available.
 if command -v pwsh >/dev/null 2>&1; then
-    pwsh -NoProfile -NonInteractive -Command \
-        '$t = $null; $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($args[0], [ref]$t, [ref]$e); if ($e -and $e.Count) { $e | ForEach-Object { [Console]::Error.WriteLine($_.Message) }; exit 1 }' \
-        "$root/tools/install.ps1" || fail "install.ps1 does not parse"
+    D3RPC_INSTALL_PS1="$root/tools/install.ps1" pwsh -NoProfile -NonInteractive -Command \
+        '$t = $null; $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($env:D3RPC_INSTALL_PS1, [ref]$t, [ref]$e); if ($e -and $e.Count) { $e | ForEach-Object { [Console]::Error.WriteLine($_.Message) }; exit 1 }' \
+        || fail "install.ps1 does not parse"
     ok "install.ps1 parses"
 else
     echo "skip  install.ps1 parse (pwsh not found)"
