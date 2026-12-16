@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# Sends one presence through the real host (src/host/discord.cpp) to a stand-in Discord, and
-# reads the JSON that arrived. Proves the whole way from the presence text to the wire: the
-# lines, the picture keys, the difficulty's name in a language, the optional buttons (both,
-# button 2 alone, and a wrong URL), the user id the sheet is keyed by, that a closed Discord
-# connection reconnects and sends the same presence again without a new one, and that a
-# connected Discord is rechecked after the recheck interval.
-#
-#   ./tests/wire_test.sh [root, default: this repo] [language, default: de]
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -16,8 +8,6 @@ src="$root/src/recomp/src"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# The idle check and send gap use 2-second timers here so the test stays quick; the normal
-# build keeps its 15-second timers.
 g++ -std=c++17 -Wall -DD3_DISCORD_IDLE_SECONDS=2 -DD3_DISCORD_SEND_SECONDS=2 \
     -I "$src/host" -I "$src/compat" \
     "$here/wire_test.cpp" "$src/host/discord.cpp" -o "$work/wire_test"
@@ -41,19 +31,15 @@ sleep 1
 XDG_RUNTIME_DIR="$work/xdg" "$work/wire_test" "$lang" > "$work/host.log"
 sleep 1
 
-# The sheet is keyed by Discord's own user id, which the READY frame carries.
 if ! grep -qx 'user: 246810121416182022' "$work/host.log"; then
     echo "FAIL: the READY frame's user id did not reach the sheet"
     sed -n '1,10p' "$work/host.log"
     exit 1
 fi
 
-# A second run with a button setting that is not https: it must send no button.
 WIRE_BUTTONS=bad XDG_RUNTIME_DIR="$work/xdg" "$work/wire_test" "$lang" > "$work/client2.log"
 sleep 1
 
-# A third run with only the second button set: the server invite is the useful
-# one, and it must arrive alone.
 WIRE_BUTTONS=second XDG_RUNTIME_DIR="$work/xdg" "$work/wire_test" "$lang" > "$work/client3.log"
 sleep 1
 
@@ -105,9 +91,6 @@ if problems:
 print("wire test: ok, %d frame(s), button 2 alone, buttons and the https check" % len(frames))
 PY
 
-# 4. Discord closes the connection while the presence stays the same: the host must
-# reconnect and send that same presence again, without waiting for a change. Check both
-# a closed socket and a queued opcode-2 CLOSE frame on an open socket.
 run_reconnect_test()
 {
     local mode=$1 label=$2 what=$3 dir="$work/xdg-$2"
@@ -151,8 +134,6 @@ PY
 run_reconnect_test --close-after-first eof "Discord closed the socket"
 run_reconnect_test --close-frame-after-first close-frame "Discord sent a CLOSE frame"
 
-# 5. A connected Discord is rechecked every 15 minutes. With a 2-second test timer the host
-# must close and reopen the socket and send the same presence again, without a new one.
 dir="$work/xdg-recheck"
 mkdir -p "$dir"
 python3 "$here/fake-discord.py" --dir "$dir" --seconds 16 > "$work/fake-recheck.log" 2>&1 &

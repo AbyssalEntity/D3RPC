@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Offline end-to-end tests for tools/updater.py: run, publish, response loss, auto-hide.
-
-Uses a temporary git clone with a local bare remote and a fake GitHub client.
-The source fetch, sync, test suite and packaging steps are replaced by small
-local stand-ins; the run decision, git commit/tag pushes, draft upload, release
-verification, publish, hide and pause-file paths are the real updater code.
-"""
 import datetime
 import hashlib
 import importlib.util
@@ -25,10 +18,8 @@ spec.loader.exec_module(updater)
 UTC = datetime.timezone.utc
 ASSETS = list(updater.EXPECTED_ASSETS)
 
-
 def iso(dt):
     return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-
 
 def make_files(version):
     files = {
@@ -41,7 +32,6 @@ def make_files(version):
                      for name, data in files.items()) + "\n"
     files["SHA256SUMS.txt"] = sums.encode()
     return files
-
 
 class FakeGitHub:
     def __init__(self, our_releases, upstream_releases, commits):
@@ -176,7 +166,6 @@ class FakeGitHub:
         if path.startswith("/repos/%s/commits" % updater.DEFAULT_DECOMP):
             return [{"sha": "decomp-commit"}]
         raise AssertionError("fake GitHub got an unexpected GET: " + path)
-
 
 class UpdaterRunTests(unittest.TestCase):
     def setUp(self):
@@ -447,7 +436,6 @@ class UpdaterRunTests(unittest.TestCase):
         self.assertEqual(self._git(["rev-parse", "origin/main^"], cwd=self.repo).strip(),
                          moved_sha)
         self.assertIn("moved remote test", self.remote_file(updater.PAUSE_PATH))
-
 
 if __name__ == "__main__":
     unittest.main()

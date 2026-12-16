@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
-# D3RPC: change the D3RPC settings in mods.txt from a terminal. The file's other lines,
-# its order and its comments stay as they are.
-#
-#   ./tools/settings.sh                       a menu (it finds the data folder itself)
-#   ./tools/settings.sh list                  every setting in the file
-#   ./tools/settings.sh get discord           one setting's value
-#   ./tools/settings.sh set discord_image=game
-#   ./tools/settings.sh unset discord_image
-#   ./tools/settings.sh /path/to/data list    when the folder is not found by itself
-#
-# The game reads mods.txt again within a second while it runs, so most changes need no restart.
-# The work is done by tools/d3rpc.py (Python 3).
+# Read or change D3RPC settings. Usage: settings.sh [data folder] list|get|set|unset|menu
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

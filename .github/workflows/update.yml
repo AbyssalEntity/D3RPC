@@ -1,12 +1,5 @@
 name: Follow NSD3Recomp
 
-# Every 6 hours: find the newest published stable NSD3Recomp release, wait 2
-# hours, sync the drop-in, test it on Linux and Windows, then publish a hidden
-# draft, verify it, and make it public. D3RPC-only changes publish after 12
-# hours without an upstream pull. A failure pauses auto updates in
-# .github/updater-pause.txt and fails the run (GitHub sends the failed-run email).
-# Run by hand from the Actions tab to force a release or hide a bad one.
-
 on:
   schedule:
     - cron: '17 */6 * * *'
@@ -35,10 +28,8 @@ concurrency:
 jobs:
   follow:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
-      # A scheduled run can wait in the concurrency queue while another run
-      # publishes. Always test the latest main, not the event's older commit.
       - uses: actions/checkout@v7
         with:
           ref: main
@@ -57,7 +48,7 @@ jobs:
             sleep 10
           done
           for try in 1 2 3; do
-            if sudo env DEBIAN_FRONTEND=noninteractive timeout 600 \
+            if sudo env DEBIAN_FRONTEND=noninteractive timeout 900 \
               apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 \
               install -y -qq g++-mingw-w64-x86-64 python3-aiohttp python3-websockets; then
               break

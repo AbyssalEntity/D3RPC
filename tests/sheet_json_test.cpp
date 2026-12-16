@@ -1,10 +1,3 @@
-// Test for the sheet JSON (src/host/sheet_json.h): the endpoint's own format, one line, every
-// text whole UTF-8, no broken number, and never a byte past the end of the caller's buffer.
-// Sheet v2 adds optional fields; the v1 fields keep their names and types. The exact JSON
-// pinned below is the same text the bot's own test parses (board_test.py).
-//
-//   g++ -std=c++17 -Wall -I src/recomp/src/host tests/sheet_json_test.cpp -o /tmp/sheet_json_test
-//   /tmp/sheet_json_test
 #include "sheet_json.h"
 
 #include <stdio.h>
@@ -83,7 +76,6 @@ int Count(const char * szText, const char * szPart)
     return n;
 }
 
-// The game's labels for the equipped slots, in cgtPlayerInventorySlotsEquippedOnly's order.
 const char * const kSlots[D3_SHEET_SLOTS] = {
     "Head", "Torso", "Right Hand", "Left Hand", "Hands", "Waist", "Feet",
     "Shoulders", "Legs", "Bracers", "Left Finger", "Right Finger", "Neck",
@@ -112,13 +104,12 @@ D3Sheet Sample()
     return t;
 }
 
-}  // namespace
+}
 
 int main()
 {
     char szJson[D3_SHEET_MAX];
 
-    // 1. The exact text: this is the shape the bot's sheet_of() reads.
     const D3Sheet tSample = Sample();
     const size_t nSample = D3SheetBuildJson(szJson, sizeof szJson, tSample);
     Check("the exact JSON the bot takes", szJson,
@@ -129,7 +120,6 @@ int main()
           "\"name\":\"The Furnace\",\"ancient\":false,\"primal\":false}]}");
     CheckNumber("the length returned is the text's length", nSample, strlen(szJson));
 
-    // 2. Thirteen items: every one is sent, the commas are right, and the text stays whole UTF-8.
     D3Sheet tFull = Sample();
     tFull.nItems = D3_SHEET_SLOTS;
     for (int i = 0; i < D3_SHEET_SLOTS; i++)
@@ -145,7 +135,6 @@ int main()
     CheckTrue("no doubled comma", strstr(szJson, ",,") == NULL);
     CheckTrue("the whole text is UTF-8", IsUtf8(szJson));
 
-    // 3. Names: escaped, kept whole, or left out, never cut.
     D3Sheet tName = Sample();
     tName.nItems = 1;
     tName.tItems[0].szSlot = "Neck";
@@ -164,12 +153,12 @@ int main()
     CheckTrue("a broken UTF-8 name is still a sheet", nBroken > 0);
     CheckNumber("a broken UTF-8 name leaves the item out",
                 (size_t)Count(szJson, "\"slot\":"), 0);
-    tName.tItems[0].szName = "Bad\xED\xA0\x80Name";   // a UTF-16 surrogate half
+    tName.tItems[0].szName = "Bad\xED\xA0\x80Name";
     D3SheetBuildJson(szJson, sizeof szJson, tName);
     CheckNumber("a surrogate name leaves the item out", (size_t)Count(szJson, "\"slot\":"), 0);
     char szLongItem[128];
     memset(szLongItem, 'b', D3_SHEET_ITEM + 1);
-    szLongItem[D3_SHEET_ITEM + 1] = 0;   // one byte over the item limit, and no broken character
+    szLongItem[D3_SHEET_ITEM + 1] = 0;
     tName.tItems[0].szName = szLongItem;
     D3SheetBuildJson(szJson, sizeof szJson, tName);
     CheckNumber("an item name over its limit is left out", (size_t)Count(szJson, "\"slot\":"), 0);
@@ -182,7 +171,6 @@ int main()
     D3SheetBuildJson(szJson, sizeof szJson, tName);
     CheckNumber("an item with no slot is left out", (size_t)Count(szJson, "\"slot\":"), 0);
 
-    // 4. The hero's name: left out whole, never cut, when it cannot go.
     tName.nItems = 0;
     tName.szHero = "Invalid Hero Name passed to PlayerGetHeroName";
     D3SheetBuildJson(szJson, sizeof szJson, tName);
@@ -197,7 +185,6 @@ int main()
     D3SheetBuildJson(szJson, sizeof szJson, tName);
     CheckTrue("a hero name over its limit goes as empty", strstr(szJson, "\"hero\":\"\"") != NULL);
 
-    // 5. Numbers: the bot drops anything over 2^40, so the builder sends 0 there itself.
     const uint64_t kMax = (uint64_t)1 << 40;
     tName.szHero = "Kadala";
     tName.uDamage = kMax;
@@ -210,7 +197,6 @@ int main()
     CheckTrue("0 stays 0", strstr(szJson, "\"healing\":0") != NULL);
     CheckTrue("a number over 2^40 goes as 0", strstr(szJson, "\"mainstat\":0") != NULL);
 
-    // 6. A sheet without a real Discord id is not built at all.
     const char * const kBadUsers[] = {"", "Tide", "12345x", "123 456", "123456789012345678901"};
     for (const char * szBad : kBadUsers)
     {
@@ -220,7 +206,6 @@ int main()
     tName.szUser = "123456789012345678";
     CheckNumber("a null buffer gives no sheet", D3SheetBuildJson(NULL, sizeof szJson, tName), 0);
 
-    // 7. The buffer's end: nothing is written past it, and half a JSON is thrown away.
     D3Sheet tGuard = Sample();
     tGuard.nItems = D3_SHEET_SLOTS;
     for (int i = 0; i < D3_SHEET_SLOTS; i++)
@@ -249,7 +234,6 @@ int main()
     CheckTrue("one byte less is not enough", D3SheetBuildJson(szExact, nWant, tSample) == 0);
     CheckTrue("nothing is written past the exact end", (unsigned char)szExact[nWant + 1] == 0xAA);
 
-    // 8. The item count is clamped, not trusted.
     tName.nItems = -3;
     D3SheetBuildJson(szJson, sizeof szJson, tName);
     CheckTrue("a negative count gives an empty list", strstr(szJson, "\"items\":[]") != NULL);
@@ -258,7 +242,6 @@ int main()
     CheckNumber("a count over thirteen sends thirteen", (size_t)Count(szJson, "\"slot\":"),
                 D3_SHEET_SLOTS);
 
-    // 9. Sheet v2: every new field, in the exact JSON the bot reads.
     D3Sheet tV2 = Sample();
     tV2.szClass = "Barbarian";
     tV2.nLevel = 70;
@@ -325,7 +308,6 @@ int main()
     CheckTrue("v2 keeps the v1 fields",
               strstr(szJson, "\"damage\":4270000,\"toughness\":31000000,\"healing\":120000,\"mainstat\":21400") != NULL);
 
-    // 10. Optional v2 fields are left out when unset.
     D3Sheet tMin = Sample();
     D3SheetBuildJson(szJson, sizeof szJson, tMin);
     CheckTrue("minimal sheet has no class", strstr(szJson, "\"class\":") == NULL);
@@ -341,7 +323,6 @@ int main()
     CheckTrue("minimal sheet has no stats", strstr(szJson, "\"stats\":") == NULL);
     CheckTrue("minimal sheet has no skills", strstr(szJson, "\"skills\":") == NULL);
 
-    // 11. Only the stats whose bit is set are sent, and decimals keep up to two digits.
     D3Sheet tStat = Sample();
     tStat.uStats = D3_SHEET_STAT_ATTACK_SPEED | D3_SHEET_STAT_LIFE;
     tStat.flAttackSpeed = 1.8;
@@ -359,7 +340,6 @@ int main()
     CheckTrue("decimals keep up to two digits",
               strstr(szJson, "\"crit_chance\":0.05,\"crit_damage\":12.34,\"cooldown_reduction\":0.0") != NULL);
 
-    // 12. Unusable v2 texts are left out, never cut; valid ones stay.
     D3Sheet tBad = Sample();
     tBad.szClass = "Bad\xFF" "Class";
     tBad.bHasParty = true;
@@ -380,7 +360,6 @@ int main()
     CheckTrue("a game error skill name is left out", strstr(szJson, "Invalid Skill") == NULL);
     CheckTrue("a valid passive is kept", strstr(szJson, "\"passive\":[\"Ruthless\"]") != NULL);
 
-    // 13. Counts are clamped, not trusted.
     D3Sheet tClamp = Sample();
     tClamp.bHasParty = true;
     tClamp.nParty = 9;
@@ -403,7 +382,6 @@ int main()
     CheckNumber("active skill count is clamped", (size_t)Count(szJson, "\"name\":\"S\""), D3_SHEET_SKILLS);
     CheckNumber("passive skill count is clamped", (size_t)Count(szJson, "\"T\""), D3_SHEET_PASSIVES);
 
-    // 14. A full v2 sheet (13 items, 6 skills, 4 passives, 3 party, all stats) fits 16 KB.
     D3Sheet tBig = tV2;
     tBig.nItems = D3_SHEET_SLOTS;
     for (int i = 0; i < D3_SHEET_SLOTS; i++)
@@ -436,7 +414,6 @@ int main()
     CheckNumber("the full v2 sheet has 13 items", (size_t)Count(szJson, "\"slot\":"), D3_SHEET_SLOTS);
     CheckTrue("the full v2 sheet closes the JSON", nBig > 0 && strcmp(szJson + nBig - 3, "}]}") == 0);
 
-    // 15. Quality 0 is left out; a positive quality is sent.
     D3Sheet tQ = Sample();
     tQ.nItems = 1;
     tQ.tItems[0].szSlot = "Head";

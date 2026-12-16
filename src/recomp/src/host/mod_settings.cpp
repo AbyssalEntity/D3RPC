@@ -1,13 +1,3 @@
-// The mods' settings (src/compat/d3_mod_settings.h): <save>/mods.txt over the build's values.
-//
-// The settings are kept as one immutable table at a time. Whoever reads a setting more
-// than a second after the last check looks at the file's time; when it has changed, a new
-// table is read and swapped in. Old tables are kept, never freed: changes are rare (a few
-// per menu visit), and so a caller's text stays valid with no locking on the read side.
-//
-// Nothing here uses the game's heap (its operator new and malloc): the game's allocator reads
-// mod settings while it sets itself up (D3ModGraphicsBudget), so a first read that allocated
-// from it, under g_mutex, would wait on g_mutex forever. Everything is on the host's heap.
 #include "../compat/d3_mod_settings.h"
 #include "../compat/d3_host_malloc.h"
 #include "season_rotation.h"
@@ -40,10 +30,8 @@
 #include <utility>
 #include <vector>
 
-extern "C" const char * d3_save_dir(void);  // src/nn/fs/fs.cpp
+extern "C" const char * d3_save_dir(void);
 
-// The computer's memory in bytes, 0 if unknown (src/mods/settings_game.cpp sizes the textures'
-// cache from it).
 extern "C" unsigned long long d3_host_ram_bytes(void)
 {
 #if defined(_WIN32)
@@ -94,7 +82,6 @@ T * HostNew()
     return new (HostAllocator<T>().allocate(1)) T();
 }
 
-// The build's values (the D3_MOD_* options), written by CMakeLists.txt.
 const char * const kDefaults[][2] = {
 #include "mod_defaults.inc"
     {nullptr, nullptr},
@@ -105,21 +92,19 @@ struct Table {
 };
 
 std::atomic<const Table *> g_table{nullptr};
-const Table * g_start;              // as the game started
+const Table * g_start;
 std::atomic<unsigned> g_generation{0};
 std::atomic<long long> g_checked{0};
-std::mutex g_mutex;                 // reading or writing the file
+std::mutex g_mutex;
 long long g_fileTime = -1;
-// The file's lines. Made on first use: the game's static initialisers may ask for a setting
-// before this file's own would have run.
+
 Pairs & Chosen()
 {
     static Pairs * chosen = HostNew<Pairs>();
     return *chosen;
 }
 #define g_chosen Chosen()
-// Values given on the command line (--set name=value, src/host/main.cpp): over the file's for
-// this run only, never written to mods.txt.
+
 Pairs & Overrides()
 {
     static Pairs * overrides = HostNew<Pairs>();
@@ -128,9 +113,7 @@ Pairs & Overrides()
 
 Str Path()
 {
-    // D3_MODS_FILE: one mods.txt for several save folders. RecompLauncher's games list
-    // (recomplauncher.json) gives its Switch and PS4 games a save folder each, as their saves
-    // differ, and one settings file, which its settings page writes.
+
     const char * file = getenv("D3_MODS_FILE");
     if (file && *file)
         return Str(file);
@@ -174,8 +157,6 @@ Str Trim(const Str & s)
     return s.substr(a, b - a);
 }
 
-// Whether this is a Steam Deck: Steam sets SteamDeck=1 in its games' environment there, and the
-// board is Valve's Jupiter (LCD) or Galileo (OLED). D3_STEAM_DECK=1 or 0 says so instead.
 bool IsSteamDeck()
 {
     static const bool deck = [] {
@@ -211,14 +192,10 @@ bool IsSteamDeck()
     return deck;
 }
 
-// Defaults for the machine, over the build's and under the player's choices (issue #162): a
-// Steam Deck's 15 W chip holds 60 in rifts with MSAA and ambient occlusion off, FSR 1 on and
-// dynamic resolution taking the busiest fights.
 const char * const kSteamDeckDefaults[][2] = {
     {"msaa", "1"}, {"filter_ao", "0"}, {"fsr", "1"}, {"dynamic_res", "1"}, {nullptr, nullptr},
 };
 
-// The chosen values over the build's. Called with g_mutex held.
 void Publish()
 {
     Table * t = HostNew<Table>();
@@ -281,7 +258,6 @@ void Publish()
     g_generation++;
 }
 
-// Called with g_mutex held.
 void ReadFile()
 {
     Str path = Path();
@@ -301,7 +277,7 @@ void ReadFile()
     while (fgets(line, sizeof line, f))
     {
         Str s = Trim(line);
-        // "name value", or "name = value" as RecompLauncher writes it (an INI file).
+
         if (s.empty() || s[0] == '#' || s[0] == ';' || s[0] == '[')
         {
             continue;
@@ -384,16 +360,6 @@ void WriteFile()
     g_fileTime = FileTime(path);
 }
 
-// ---- safe start ----
-// A setting that only takes effect at the next start (render size, sharper textures, the
-// season...) could stop the game before its menus show, and with them the way to change it
-// back. So each start leaves mods-starting.txt in the save folder until it has drawn for a
-// while (d3_mods_started_ok), then keeps the settings it started with as mods-lastgood.txt.
-// A start that finds mods-starting.txt still there (the last one crashed, hung or was closed
-// before getting that far) and settings that differ from the last good ones puts those
-// back, or the build's when no start has got that far yet; the settings tried are kept as
-// mods-failed.txt and the Options menu's Mods pages say so (d3_mods_reverted).
-
 Str Sibling(const char * name)
 {
     return Str(d3_save_dir()) + "/" + name;
@@ -446,7 +412,6 @@ void WriteAll(const Str & path, const Str & text)
     }
 }
 
-// The settings in a mods.txt's text, without its comments, blank lines and spacing.
 Str Settings(const Str & text)
 {
     Str out, line;
@@ -468,10 +433,9 @@ Str Settings(const Str & text)
 }
 
 std::atomic<int> g_reverted{0};
-Str * g_startText;              // mods.txt as this start read it
+Str * g_startText;
 std::atomic<bool> g_startOk{false};
 
-// One --set argument's "name=value" into the overrides, as d3_mod_override does.
 void EarlyOverride(const char * setting)
 {
     const char * equals = strchr(setting, '=');
@@ -491,10 +455,6 @@ void EarlyOverride(const char * setting)
     Overrides().emplace_back(name, Str(equals + 1));
 }
 
-// The command line's --set settings (src/host/main.cpp), with g_mutex held, before the first
-// read. The game's allocator reads settings while it sets itself up, before main() has taken
-// them, and sizes its graphics heap then (D3ModGraphicsBudget): a render size or shadow size
-// given with --set has to count already, or the heap is too small for it.
 void EarlyOverrides()
 {
     static bool taken;
@@ -563,11 +523,10 @@ void EarlyOverrides()
     }
 }
 
-// With g_mutex held, before the first read.
 void SafeStart()
 {
     g_startText = HostNew<Str>();
-    // The setup's run that writes the data layouts and quits (D3_DUMP_TYPES) never draws.
+
     if (getenv("D3_DUMP_TYPES"))
     {
         ReadAll(Path(), *g_startText);
@@ -599,14 +558,8 @@ void SafeStart()
     WriteAll(marker, "This start of the game has not got to the title screen yet (mods.txt's safe start).\n");
 }
 
-// ---- rotating seasons ----
-// With season_rotate set to a number of days, each start works out which season it is
-// (season_rotation.h) and, when a new one has begun, sets season to it before anything reads
-// the settings, so the game starts in the new season. season_started keeps "<season>:<day>",
-// the season the rotation last set and the UTC day it began; a season chosen by hand since
-// has no recorded start and is counted from the day it was chosen.
-int g_rotationSeason;  // the season rotation chose at this start (0: rotation off)
-long g_rotationEnds;   // the UTC day its successor starts
+int g_rotationSeason;
+long g_rotationEnds;
 
 Pair * FindChosen(const char * name)
 {
@@ -648,8 +601,6 @@ void SetChosen(const char * name, const Str & value)
     }
 }
 
-// With g_mutex held, after the first ReadFile and before the table is published as the start's.
-// Returns true when it changed the settings.
 bool RotateSeason()
 {
     const int days = atoi(ChosenOrDefault("season_rotate"));
@@ -660,8 +611,7 @@ bool RotateSeason()
     const long today = static_cast<long>(time(nullptr) / 86400);
     D3SeasonRotation::State now{atoi(ChosenOrDefault("season")), -1};
     int recordedSeason = 0;
-    // Days as int in the formats: Windows builds make long 64 bits (tools/lp64_launcher.py)
-    // while its C library's %ld is 32, so a %ld would read or print half of one.
+
     int recordedDay = -1;
     if (sscanf(ChosenOrDefault("season_started"), "%d:%d", &recordedSeason, &recordedDay) == 2 &&
         recordedSeason == now.nSeason)
@@ -688,8 +638,7 @@ const Table & Current()
 {
     const Table * t = g_table.load();
 #ifdef D3_DEDICATED_PROBE
-    // Game initializers ask for mods before the executable validates its
-    // scratch save. The probe neither reads nor changes any settings file.
+
     if (!t)
     {
         std::lock_guard<std::mutex> lock(g_mutex);
@@ -711,15 +660,15 @@ const Table & Current()
             if (RotateSeason())
             {
                 WriteFile();
-                ReadAll(Path(), *g_startText);  // kept as the last good settings once started
-                g_start = nullptr;  // the start's table is the one with the new season
+                ReadAll(Path(), *g_startText);
+                g_start = nullptr;
                 Publish();
             }
             for (const auto & kv : g_table.load()->values)
             {
                 if (!kv.second.empty())
                 {
-                    // The key is not written to the log: a log gets shared in a support message.
+
                     fprintf(stderr, "mods: %s %s\n", kv.first.c_str(),
                             kv.first == "sheet_key" ? "(hidden)" : kv.second.c_str());
                 }
@@ -748,7 +697,7 @@ const char * Find(const Table & t, const char * name)
     return "";
 }
 
-}  // namespace
+}
 
 extern "C" const char * d3_mod_str(const char * name)
 {
@@ -770,7 +719,7 @@ int ToInt(const char * s, int fallback)
     return *s && end != s ? static_cast<int>(n) : fallback;
 }
 
-}  // namespace
+}
 
 extern "C" int d3_mod_int(const char * name, int fallback)
 {
@@ -794,7 +743,7 @@ namespace {
 
 int IsOn(const char * s)
 {
-    return d3_mod_text_on(s);   // one rule for the file, the menu and the command line
+    return d3_mod_text_on(s);
 }
 
 int ListHas(const char * s, const char * item)
@@ -817,7 +766,7 @@ int ListHas(const char * s, const char * item)
     return 0;
 }
 
-}  // namespace
+}
 
 extern "C" int d3_mod_on(const char * name)
 {
@@ -855,7 +804,7 @@ extern "C" void d3_mod_set(const char * name, const char * value)
 #ifndef D3_DEDICATED_PROBE
     Current();
     std::lock_guard<std::mutex> lock(g_mutex);
-    // A value chosen in the game wins over one from the command line from now on.
+
     for (auto it = Overrides().begin(); it != Overrides().end(); ++it)
     {
         if (it->first == name)
@@ -910,9 +859,7 @@ extern "C" void d3_mod_override(const char * name, const char * value)
     }
     fprintf(stderr, "mods: %s %s (from the command line, for this run only)\n", name,
             strcmp(name, "sheet_key") == 0 ? "(hidden)" : value);
-    // Usually before anything has read a setting. If something has, the start's values are
-    // made again too: the game itself has not started yet, so settings read at the start
-    // (render size, frame cap) still follow the command line.
+
     if (g_table.load())
     {
         const bool atStart = g_table.load() == g_start;
@@ -955,7 +902,7 @@ extern "C" void d3_mod_set_item(const char * name, const char * item, int on)
     {
         list += (list.empty() ? "" : ",") + Str(item);
     }
-    // An empty list is written as "-", so that it is not taken for "the build's value".
+
     d3_mod_set(name, list.empty() ? "-" : list.c_str());
 }
 

@@ -1,22 +1,4 @@
 #!/usr/bin/env python3
-"""A stand-in for Discord's desktop program, for testing the presence without Discord.
-
-  python3 tests/fake-discord.py --dir /tmp/xdg            answer and print every presence
-  python3 tests/fake-discord.py --dir /tmp/xdg --stall     accept, then never answer
-  python3 tests/fake-discord.py --dir /tmp/xdg --close-after-first  drop the game after one reply
-  python3 tests/fake-discord.py --dir /tmp/xdg --close-frame-after-first  send CLOSE and keep it open
-  python3 tests/fake-discord.py --dir /tmp/xdg --seconds 60
-
-Point the game's XDG_RUNTIME_DIR at the same folder. It makes discord-ipc-0 there, which
-is where the game looks first. Every presence it receives is printed as one line of JSON,
-so a test can look for a name, a picture key or a difficulty's hover.
-
---stall is for the check that a Discord which stops answering cannot hang the game: the
-socket is accepted and then left unread and unanswered. --close-after-first closes the
-connection after its first presence reply, so a test can check that the host reconnects and
-sends the same presence again without a new one. --close-frame-after-first instead sends
-an opcode-2 CLOSE frame and keeps the socket open, so a queued CLOSE is tested too.
-"""
 import argparse
 import json
 import os
@@ -25,7 +7,6 @@ import struct
 import sys
 import threading
 import time
-
 
 def read_exactly(conn, count):
     data = b""
@@ -36,11 +17,9 @@ def read_exactly(conn, count):
         data += part
     return data
 
-
 def frame(op, payload):
     data = payload.encode("utf-8") if isinstance(payload, str) else payload
     return struct.pack("<II", op, len(data)) + data
-
 
 def answer(conn, stall, close_after_first, close_frame_after_first):
     while True:
@@ -52,7 +31,7 @@ def answer(conn, stall, close_after_first, close_frame_after_first):
         if body is None:
             return
         if stall:
-            continue  # read, but never answer: the game must not wait for this
+            continue
         if op == 0:
             conn.sendall(frame(1, json.dumps({
                 "cmd": "DISPATCH", "evt": "READY", "nonce": None,
@@ -76,7 +55,6 @@ def answer(conn, stall, close_after_first, close_frame_after_first):
                     pass
                 return
 
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--dir", required=True, help="the folder to put discord-ipc-0 in")
@@ -98,8 +76,6 @@ def main():
     end = time.time() + args.seconds
     print("listening on " + path, flush=True)
 
-    # Each connection is answered on its own thread: the game can open a second one while it
-    # looks for Discord, and must not be left waiting behind the first.
     def serve(conn):
         try:
             answer(conn, args.stall, args.close_after_first, args.close_frame_after_first)
@@ -117,7 +93,6 @@ def main():
         threading.Thread(target=serve, args=(conn,), daemon=True).start()
     server.close()
     os.unlink(path)
-
 
 if __name__ == "__main__":
     try:

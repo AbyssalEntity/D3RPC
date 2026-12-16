@@ -1,21 +1,4 @@
 #!/usr/bin/env python3
-"""D3RPC board: Discord commands that say who is playing Diablo III with the mod.
-
-Add the bot to a server and type /board. It registers its commands in every server it
-joins. Everything except /online reads this server only; /online adds the other servers,
-without their names. It never posts on its own and never edits a message.
-
-  python3 board.py [--config bot.txt]
-
-A host needs DISCORD_TOKEN. Optional settings, in bot.txt or environment variables of
-the same name in capital letters: token, app, keepalive, reconnect, sheet_port,
-sheet_key, public_url, state_file. README.txt has the details.
-
-The sheet endpoint is the one way the game sends more than a card: the mod posts one
-short JSON for each player to <address>/sheet; /player reads it. The bot answers only
-POSTs that carry the key, and writes nothing to Discord from it.
-"""
-
 import argparse
 import asyncio
 import hashlib
@@ -31,33 +14,27 @@ import time
 import aiohttp
 from aiohttp import web
 
-STARTED = time.monotonic()   # the moment the program started, for the keepalive line
-
+STARTED = time.monotonic()
 
 def _build_stamp():
-    """A short hash of this file, so a host log shows which code is live."""
     with open(os.path.abspath(__file__), "rb") as f:
         return hashlib.sha256(f.read()).hexdigest()[:12]
-
 
 BUILD = _build_stamp()
 
 API = "https://discord.com/api/v10"
 GATEWAY = "wss://gateway.discord.gg/?v=10&encoding=json"
 DEFAULT_APP = "962491557716566056"
-# GUILDS, GUILD_MEMBERS, GUILD_PRESENCES: the last two are the portal's "privileged" toggles.
 INTENTS = (1 << 0) | (1 << 1) | (1 << 8)
-MAX_CHARS = 1900           # Discord's limit is 2000; keep a margin
-SHEET_LIFE = 300           # a sheet is used for 5 minutes after it arrives
-SHEET_MAX = 16384          # bytes of one POST; a version 2 sheet can reach 4 to 6 KB
-SHEET_SLOTS = 13           # the game's equipped slots
-SHEET_PLAYERS = 2000       # the most sheets kept at once
-RANKS_MAX = 2000           # the most saved rank records kept
-RANKS_SEEN_STEP = 300      # seconds between saved last_seen updates for one player
+MAX_CHARS = 1900
+SHEET_LIFE = 300
+SHEET_MAX = 16384
+SHEET_SLOTS = 13
+SHEET_PLAYERS = 2000
+RANKS_MAX = 2000
+RANKS_SEEN_STEP = 300
 RANKS_FILE = "board_state.json"
 
-# The picture keys the mod uploads. A card without an app id (the local Discord
-# client often leaves it out) is still ours when it carries one of these.
 KNOWN_LARGE = {"game", "act1", "act2", "act3", "act4", "act5"}
 KNOWN_SMALL = "diff_"
 PLAYER_COLOR = 0x2C3E50
@@ -66,7 +43,6 @@ CLASS_COLORS = {
     "Monk": 0xE67E22, "Witch Doctor": 0x27AE60, "Wizard": 0x2980B9,
     "Necromancer": 0x16A085,
 }
-# The class thumbnail file names in classes/, served at /class/<key>.png.
 CLASS_KEYS = {
     "Barbarian": "barbarian", "Crusader": "crusader", "Demon Hunter": "demon_hunter",
     "Monk": "monk", "Witch Doctor": "witch_doctor", "Wizard": "wizard",
@@ -74,13 +50,7 @@ CLASS_KEYS = {
 }
 CLASSES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "classes")
 
-
 def _class_art_rev(classes_dir=CLASSES_DIR):
-    """A short hash of the class pictures, used as the URL version tag.
-
-    Discord keeps the old picture for the old URL. When a classes/*.png file
-    changes, the hash changes with it, so Discord fetches the new picture.
-    """
     names = sorted(name for name in os.listdir(classes_dir) if name.endswith(".png"))
     digest = hashlib.sha256()
     for name in names:
@@ -90,8 +60,6 @@ def _class_art_rev(classes_dir=CLASSES_DIR):
                 digest.update(chunk)
     return digest.hexdigest()[:8]
 
-
-# Version tag on the thumbnail URL, made from the class pictures themselves.
 CLASS_ART_REV = _class_art_rev()
 
 PRIVATE_O = {"type": 5, "name": "private", "description": "Show the answer only to you",
@@ -114,24 +82,20 @@ RIFT_O = {"type": 5, "name": "rift", "description": "Only members in a Greater R
 SORT_O = {"type": 3, "name": "sort", "description": "How to sort", "required": False,
           "choices": [{"name": s, "value": s} for s in ("paragon", "level", "name")]}
 HELP_O = {"type": 3, "name": "command", "description": "One command for a full page",
-          "required": False, "choices": []}          # filled once the names exist
-
-
+          "required": False, "choices": []}
 
 ENV = {
     "DISCORD_TOKEN": "token",
     "BOARD_APP": "app",
     "BOARD_KEEPALIVE": "keepalive",
     "BOARD_RECONNECT": "reconnect",
-    "PORT": "sheet_port",           # the host gives this one, when a web address is on
+    "PORT": "sheet_port",
     "BOARD_SHEET_KEY": "sheet_key",
     "BOARD_PUBLIC_URL": "public_url",
     "BOARD_STATE_FILE": "state_file",
 }
 
-
 def number(cfg, name, default, low):
-    """A numeric setting; a bad, non-finite or small value uses the default or floor."""
     raw = setting(cfg, name, str(default))
     try:
         value = float(raw)
@@ -146,9 +110,7 @@ def number(cfg, name, default, low):
         return float(low)
     return value
 
-
 def duration(seconds):
-    """A time in words: 42s, 5m 10s, 3h 12m, 2d 4h."""
     seconds = int(seconds)
     if seconds >= 86400:
         return "%dd %dh" % (seconds // 86400, seconds % 86400 // 3600)
@@ -158,25 +120,17 @@ def duration(seconds):
         return "%dm %ds" % (seconds // 60, seconds % 60)
     return "%ds" % seconds
 
-
 def setting(cfg, name, default):
-    """A setting from the file or the environment, or the default."""
     value = (cfg.get(name) or "").strip()
     return value or default
 
-
 def as_dict(value):
-    """A dict, or an empty one: Discord can send a field with the wrong shape."""
     return value if isinstance(value, dict) else {}
 
-
 def as_list(value):
-    """A list, or an empty one: Discord can send a field with the wrong shape."""
     return value if isinstance(value, list) else []
 
-
 def read_config(path):
-    """bot.txt for your own computer; an environment variable wins over it."""
     cfg = {}
     if os.path.exists(path):
         try:
@@ -195,12 +149,7 @@ def read_config(path):
             cfg[name] = value
     return cfg
 
-
 def card_of(presence, app=DEFAULT_APP):
-    """The mod's card in a presence, or None. The app id is the surest sign; some
-    clients leave it out, so the pictures are the second test. A card found by its
-    pictures alone must carry a line of text, so another game cannot slip in.
-    """
     activities = as_list(as_dict(presence).get("activities"))
     for activity in activities:
         if not isinstance(activity, dict):
@@ -211,7 +160,7 @@ def card_of(presence, app=DEFAULT_APP):
         if not isinstance(activity, dict):
             continue
         if activity.get("application_id"):
-            continue          # a different app, and not ours by name either
+            continue
         assets = as_dict(activity.get("assets"))
         large = str(assets.get("large_image") or "")
         small = str(assets.get("small_image") or "")
@@ -220,7 +169,6 @@ def card_of(presence, app=DEFAULT_APP):
         if activity.get("details") or activity.get("state"):
             return activity
     return None
-
 
 CLASS_NAMES = {
     "barb": "Barbarian", "barbarian": "Barbarian",
@@ -232,14 +180,10 @@ CLASS_NAMES = {
     "necro": "Necromancer", "necromancer": "Necromancer",
 }
 
-
 def class_name(text):
-    """The full class name from the short one on the card, or '' when it is not a class."""
     return CLASS_NAMES.get(" ".join((text or "").split()).lower(), "")
 
-
 def number_after(text, word):
-    """The first number after a word: 'LVL 70' with 'lvl' gives 70, and 0 when absent."""
     low = (text or "").lower()
     at = low.find(word)
     if at < 0:
@@ -256,19 +200,11 @@ def number_after(text, word):
             break
     return int(digits) if digits else 0
 
-
 def _card_text(card, key):
-    """One text field of a card, or empty when the value is missing or not a string."""
     value = as_dict(card).get(key)
     return value.strip() if isinstance(value, str) else ""
 
-
 def facts_of(card):
-    """What line 2 and line 1 say, as values: class, level, Paragon, hardcore, rift.
-
-    The mod writes the parts with a dot between them, but a missing part or another
-    order must not break a command, so each part is read on its own.
-    """
     facts = {"class": "", "level": 0, "paragon": 0, "hardcore": False, "rift": 0}
     state = _card_text(card, "state")
     parts = [p.strip() for p in state.replace("·", "|").split("|")]
@@ -293,28 +229,18 @@ def facts_of(card):
     facts["rift"] = number_after(_card_text(card, "details"), "rift")
     return facts
 
-
 def option(options, name, default=None):
-    """The value of one option of a command, or the default."""
     for held in options or []:
         if held.get("name") == name:
             return held.get("value")
     return default
 
-
 def row_of(name, card):
-    """One line of the board: who, what they do now, and who they are.
-
-    Line 1 and line 2 of the card, and nothing else: the party size and the ids
-    are more than an answer needs.
-    """
     parts = [_card_text(card, "details"), _card_text(card, "state")]
     parts = [part for part in parts if part]
     return "**%s** — %s" % (name, " · ".join(parts)) if parts else "**%s**" % name
 
-
 def cards_of(players, app=DEFAULT_APP):
-    """(name, card) for each member with a card, A to Z by name."""
     rows = []
     for _, (name, presence) in sorted(players.items(), key=lambda kv: kv[1][0].lower()):
         card = card_of(presence, app)
@@ -322,18 +248,12 @@ def cards_of(players, app=DEFAULT_APP):
             rows.append((name, card))
     return rows
 
-
 def board_text(players, app=DEFAULT_APP):
-    """The board for one server, from {member id: (name, status and activities)}."""
     rows = [row_of(name, card) for name, card in cards_of(players, app)]
     return panel(MARK["board"], "Diablo III — who is playing", rows,
                  note="%d playing" % len(rows))
 
-
 def online_text(by_server, app=DEFAULT_APP):
-    """Every server at once. A member in two servers is listed once, and no server
-    name is shown: a server may be private, and its name is not ours to print.
-    """
     rows = []
     seen = set()
     for players in by_server.values():
@@ -348,7 +268,6 @@ def online_text(by_server, app=DEFAULT_APP):
     rows.sort(key=lambda text: text.lower())
     return panel(MARK["online"], "Diablo III — all servers", rows,
                  note="%d playing" % len(rows))
-
 
 HELP = {
     "board": ("who is playing Diablo III in this server", [PRIVATE_O],
@@ -395,25 +314,17 @@ HELP = {
              "**/help** — this list. Pick a command in `command:` for its full page."),
 }
 
-# One character for each command: every list line starts with it, and /help shows
-# it next to the command, so an answer names itself before you read a word. The
-# test checks that each command has one, and that no two share one.
 MARK = {"board": "🎲", "online": "🌐", "presence": "🔍", "who": "👤", "player": "📋",
         "me": "🪪", "top": "🏆", "ranks": "🏅", "ping": "📡", "invite": "🔗", "help": "🧾"}
-PAGE = "📖"      # the page of /help: no command of its own, but the same shape
+PAGE = "📖"
 
-# One table for every command: the short text, its options and its page. NAMES,
-# MENU and COMMANDS are built from it, so the menu, the list and the pages cannot
-# drift apart, and no command can be missing from one of them.
 NAMES = list(HELP)
 HELP_O["choices"] = [{"name": n, "value": n} for n in NAMES]
 MENU = {name: HELP[name][0][0].upper() + HELP[name][0][1:] for name in NAMES}
 COMMANDS = [{"name": name, "description": MENU[name], "type": 1, "options": HELP[name][1]}
             for name in NAMES]
 
-
 def card_rows(players, app, keep=None):
-    """(name, card, facts) for each member with a card, A to Z by name."""
     rows = []
     for name, card in cards_of(players, app):
         facts = facts_of(card)
@@ -421,28 +332,19 @@ def card_rows(players, app, keep=None):
             rows.append((name, card, facts))
     return rows
 
-
 def panel(mark, title, rows, empty="nobody is playing right now.", note=""):
-    """One answer in one style: the command's character and a bold title, a blank
-    line, one marked line per member, and the count after a blank line. Every
-    answer is built here, so the layouts cannot drift apart.
-    """
     head = "%s **%s**" % (mark, title)
     if not rows:
         return "%s\n\n%s %s" % (head, mark, empty)
     body = cut(["%s %s" % (mark, row) for row in rows])
     return "%s\n\n%s%s" % (head, body, "\n\n_%s_" % note if note else "")
 
-
 def ranked(mark, rows, title, empty="nobody is playing right now."):
-    """A title, then one numbered line for each member: a small leaderboard."""
     return panel(mark, title, ["%d. %s" % (at + 1, row_of(name, card))
                                for at, (name, card, _) in enumerate(rows)], empty)
 
-
 def top_text(players, sort="paragon", app=DEFAULT_APP, wanted_class="", hardcore=None,
              minimum=0, rift_only=False):
-    """The players here as a numbered list, filtered and sorted three ways."""
     wanted = class_name(wanted_class) or clean_text(wanted_class, 40)
 
     def keep(facts):
@@ -477,12 +379,7 @@ def top_text(players, sort="paragon", app=DEFAULT_APP, wanted_class="", hardcore
         title = "Diablo III — %s" % (order if sort in ("level", "name") else "by Paragon")
     return ranked(MARK["top"], rows, title)
 
-
 def member_card(players, members, guild_id, user_id, app=DEFAULT_APP):
-    """(name, card, here) for one member. card is None when there is no card, and
-    here is False when the member is not in this server at all. /who, /me and /player
-    read a member through this one function, so they cannot say different things.
-    """
     held = (players.get(guild_id) or {}).get(user_id)
     if held is not None:
         return held[0], card_of(held[1], app), True
@@ -491,57 +388,22 @@ def member_card(players, members, guild_id, user_id, app=DEFAULT_APP):
         return names[user_id], None, True
     return names.get(user_id) or "?", None, False
 
-
 def who_text(players, members, guild_id, user_id, app=DEFAULT_APP, mark=MARK["who"]):
-    """One member's card, or why there is none. Always one line."""
     name, card, here = member_card(players, members, guild_id, user_id, app)
     if card is not None:
         return "%s %s" % (mark, row_of(name, card))
     if here:
         return "%s **%s** — is here, but not playing Diablo III now." % (mark, name)
     if name == "?":
-        # The bot has no name for this id: a member list it never got in full.
         return "%s That member — is not in this server." % mark
     return "%s **%s** — is not in this server." % (mark, name)
 
-
 def clean_text(value, most=40):
-    """One text of a posted sheet: one short line, or empty. A new line would
-    break the shape of an answer, so every gap becomes one space.
-    """
     if not isinstance(value, str):
         return ""
     return " ".join(value.split())[:most]
 
-
-def clean_number(value, most=1 << 40):
-    """One number of a posted sheet, or 0. A wrong value must not reach an answer."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return 0
-    if isinstance(value, float) and not math.isfinite(value):
-        return 0
-    try:
-        number = int(value)
-    except (ValueError, OverflowError):
-        return 0
-    return number if 0 <= number <= most else 0
-
-
-def short_number(value):
-    """A big number in a few characters: 950, 12.3k, 4.27M, 1.02B."""
-    if value >= 1000000000:
-        return "%.2fB" % (value / 1e9)
-    if value >= 1000000:
-        return "%.2fM" % (value / 1e6)
-    if value >= 10000:
-        return "%.1fk" % (value / 1e3)
-    if value >= 1000:
-        return "%.2fk" % (value / 1e3)
-    return str(value)
-
-
 def clean_opt_number(value, most=1 << 40):
-    """One optional number of a posted sheet: the number, or None when missing or wrong."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     if isinstance(value, float) and not math.isfinite(value):
@@ -552,9 +414,21 @@ def clean_opt_number(value, most=1 << 40):
         return None
     return number if 0 <= number <= most else None
 
+def clean_number(value, most=1 << 40):
+    return clean_opt_number(value, most) or 0
+
+def short_number(value):
+    if value >= 1000000000:
+        return "%.2fB" % (value / 1e9)
+    if value >= 1000000:
+        return "%.2fM" % (value / 1e6)
+    if value >= 10000:
+        return "%.1fk" % (value / 1e3)
+    if value >= 1000:
+        return "%.2fk" % (value / 1e3)
+    return str(value)
 
 def clean_decimal(value, most=1000000000.0):
-    """One non-negative decimal of a posted sheet, or None when missing or wrong."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     try:
@@ -565,16 +439,7 @@ def clean_decimal(value, most=1000000000.0):
         return None
     return round(value, 2)
 
-
 def sheet_of(body):
-    """One posted sheet (version 1, 2 or newer), with only the fields an answer reads, or None.
-
-    Unknown fields are dropped, text is cut short, and a wrong version or user id is
-    refused. Version 1 keeps exactly its old fields; version 2 adds optional fields,
-    and a missing or wrong field is left out without breaking the rest of the sheet.
-    A newer version is read with the version 2 fields: later sheets keep these names
-    and meanings and add optional fields, so this bot needs no update for them.
-    """
     if not isinstance(body, dict):
         return None
     version = body.get("v")
@@ -617,20 +482,16 @@ def sheet_of(body):
     cls = clean_text(body.get("class"), 24)
     if cls:
         sheet["class"] = class_name(cls) or cls
-    level = clean_opt_number(body.get("level"), 100)
-    if level:
-        sheet["level"] = level
-    paragon = clean_opt_number(body.get("paragon"), 20000)
-    if paragon:
-        sheet["paragon"] = paragon
+    for key, most in (("level", 100), ("paragon", 20000)):
+        value = clean_opt_number(body.get(key), most)
+        if value:
+            sheet[key] = value
     if body.get("hardcore") is True:
         sheet["hardcore"] = True
-    season = clean_opt_number(body.get("season"), 1000)
-    if season:
-        sheet["season"] = season
-    played = clean_opt_number(body.get("played_seconds"), 1 << 40)
-    if played:
-        sheet["played_seconds"] = played
+    for key, most in (("season", 1000), ("played_seconds", 1 << 40)):
+        value = clean_opt_number(body.get(key), most)
+        if value:
+            sheet[key] = value
     deaths = clean_opt_number(body.get("deaths"), 1 << 30)
     if deaths is not None:
         sheet["deaths"] = deaths
@@ -698,34 +559,26 @@ def sheet_of(body):
             sheet["skills"] = skills
     return sheet
 
-
 def keep_sheet(sheets, sheet, now=None):
-    """Store one sheet under its Discord user id, and drop the stale ones."""
     now = time.time() if now is None else now
     sheets[sheet["user"]] = (now, sheet)
     for user in [user for user, (at, _) in sheets.items() if now - at > SHEET_LIFE]:
         del sheets[user]
-    if len(sheets) > SHEET_PLAYERS:      # a big bot must not grow without a limit
+    if len(sheets) > SHEET_PLAYERS:
         for user in sorted(sheets, key=lambda user: sheets[user][0])[:len(sheets) - SHEET_PLAYERS]:
             del sheets[user]
 
-
 def fresh_sheet(sheets, user_id, now=None):
-    """The sheet of one member, or None when there is none or it is old."""
     held = (sheets or {}).get(str(user_id))
     if held is None:
         return None
     at, sheet = held
     return sheet if (time.time() if now is None else now) - at <= SHEET_LIFE else None
 
-
 def default_state_path():
-    """Where the saved ranks live when no state_file setting is given."""
     return os.path.join(os.path.dirname(os.path.abspath(__file__)), RANKS_FILE)
 
-
 def trim_ranks(ranks, limit=RANKS_MAX):
-    """Keep the newest saved players, and drop the oldest records."""
     if len(ranks) <= limit:
         return False
     keep = sorted(ranks.items(), key=lambda kv: (-int(kv[1].get("last_seen") or 0), str(kv[0])))[:limit]
@@ -733,9 +586,7 @@ def trim_ranks(ranks, limit=RANKS_MAX):
     ranks.update(dict(keep))
     return True
 
-
 def keep_bad_ranks(path):
-    """Move a bad ranks file aside, so a later save cannot overwrite it."""
     bad = path + ".bad"
     try:
         os.replace(path, bad)
@@ -743,9 +594,7 @@ def keep_bad_ranks(path):
     except OSError:
         pass
 
-
 def load_ranks(path):
-    """Read the small rank store. A missing or bad file starts empty, never crashes."""
     if not path or not os.path.isfile(path):
         return {}
     try:
@@ -797,9 +646,7 @@ def load_ranks(path):
     trim_ranks(ranks)
     return ranks
 
-
 def save_ranks(ranks, path):
-    """Write the rank store with one atomic replace, so a stop cannot cut it in half."""
     if not path:
         return False
     data = {"version": 1, "players": {key: dict(rec) for key, rec in sorted(ranks.items())}}
@@ -824,9 +671,7 @@ def save_ranks(ranks, path):
             pass
         return False
 
-
 def update_ranks(ranks, user_id, name, card, now=None):
-    """Keep one small record per Discord user and mode from a card line 2."""
     user_id = str(user_id or "")
     if not user_id.isdigit() or len(user_id) > 20 or card is None:
         return False
@@ -857,9 +702,7 @@ def update_ranks(ranks, user_id, name, card, now=None):
     old["last_seen"] = rec["last_seen"]
     return True
 
-
 def sheet_status(sheets, user_id, now=None):
-    """A short, private sheet status for /presence: age and items, or none."""
     held = (sheets or {}).get(str(user_id))
     if held is None:
         return "none"
@@ -871,9 +714,7 @@ def sheet_status(sheets, user_id, now=None):
         return "expired · %s · %s old" % (label, duration(age))
     return "%s · %s old" % (label, duration(age))
 
-
 def ranks_text(ranks, hardcore=False):
-    """The saved cross-server board, split into hardcore and softcore."""
     word = "hardcore" if hardcore else "softcore"
     title = "Diablo III — %s ranks" % word.capitalize()
     empty = "no %s players saved yet." % word
@@ -906,20 +747,15 @@ def ranks_text(ranks, hardcore=False):
         count = shown if shown < count else count - 1
     return render(0, "")
 
-
 def _trim_decimal(value, places=2):
-    """A decimal without needless zeros: 1.80 -> 1.8, 55.0 -> 55."""
     text = ("%." + str(places) + "f") % float(value)
     text = text.rstrip("0").rstrip(".")
     return text or "0"
 
-
 QUALITY_NAMES = {3: "Magic", 4: "Magic", 5: "Magic", 6: "Rare", 7: "Rare",
                  8: "Rare", 9: "Legendary", 10: "Special", 11: "Set"}
 
-
 def sheet_gear_name(item):
-    """The gear field name: the slot, with its quality mark when the sheet has one."""
     slot = item.get("slot") or "Item"
     if item.get("primal"):
         mark = "Primal"
@@ -931,9 +767,7 @@ def sheet_gear_name(item):
         mark = ""
     return "%s · %s" % (slot, mark) if mark else slot
 
-
 def sheet_hero_state(sheet):
-    """The hero line from a version 2 sheet, when the card has no line of its own."""
     if not sheet or sheet.get("v") != 2:
         return ""
     parts = []
@@ -947,33 +781,23 @@ def sheet_hero_state(sheet):
         parts.append("HC")
     return " · ".join(parts)
 
-
 def sheet_stat_lines(sheet):
-    """(offence, defence) text for a version 2 sheet's stats, or ('', '')."""
     stats = (sheet or {}).get("stats") or {}
     offence = []
-    if stats.get("attack_speed"):
-        offence.append("Attack speed %s" % _trim_decimal(stats["attack_speed"]))
-    if stats.get("crit_chance"):
-        offence.append("Crit chance %s%%" % _trim_decimal(stats["crit_chance"]))
-    if stats.get("crit_damage"):
-        offence.append("Crit damage %s%%" % _trim_decimal(stats["crit_damage"]))
-    if stats.get("cooldown_reduction"):
-        offence.append("Cooldown %s%%" % _trim_decimal(stats["cooldown_reduction"]))
-    if stats.get("area_damage"):
-        offence.append("Area damage %s%%" % _trim_decimal(stats["area_damage"]))
+    for key, label, suffix in (
+            ("attack_speed", "Attack speed", ""), ("crit_chance", "Crit chance", "%"),
+            ("crit_damage", "Crit damage", "%"),
+            ("cooldown_reduction", "Cooldown", "%"),
+            ("area_damage", "Area damage", "%")):
+        if stats.get(key):
+            offence.append("%s %s%s" % (label, _trim_decimal(stats[key]), suffix))
     defence = []
-    if stats.get("life"):
-        defence.append("Life %s" % short_number(int(stats["life"])))
-    if stats.get("armor"):
-        defence.append("Armor %s" % short_number(int(stats["armor"])))
-    if stats.get("all_resist"):
-        defence.append("All resist %s" % short_number(int(stats["all_resist"])))
+    for key, label in (("life", "Life"), ("armor", "Armor"), ("all_resist", "All resist")):
+        if stats.get(key):
+            defence.append("%s %s" % (label, short_number(int(stats[key]))))
     return " · ".join(offence), " · ".join(defence)
 
-
 def sheet_skill_text(sheet):
-    """The active skills with runes and the passives of a version 2 sheet."""
     skills = (sheet or {}).get("skills") or {}
     lines = []
     active = []
@@ -989,9 +813,7 @@ def sheet_skill_text(sheet):
         lines.append("Passive: " + " · ".join(passive))
     return "\n".join(lines)
 
-
 def sheet_progress_text(sheet, hero_state=""):
-    """Played time, deaths, season, currency and session counts of a version 2 sheet."""
     if not sheet or sheet.get("v") != 2:
         return ""
     parts = []
@@ -1021,26 +843,20 @@ def sheet_progress_text(sheet, hero_state=""):
         parts.append("Session: " + ", ".join(bits))
     return " · ".join(parts)
 
-
 def _clip(text, limit):
-    """Text cut to a Discord limit, with an ellipsis when it was cut."""
     text = str(text or "")
     if len(text) <= limit:
         return text
     return text[:max(0, limit - 1)] + "…"
 
-
 def _clean_field(field):
-    """One embed field inside Discord's name and value limits, or None when empty."""
     name = _clip(field.get("name") or "", 256)
     value = _clip(field.get("value") or "", 1024)
     if not name or not value:
         return None
     return {"name": name, "value": value, "inline": bool(field.get("inline", True))}
 
-
 def _embed_length(embed):
-    """The characters Discord counts for one embed (the 6000 limit)."""
     total = len(embed.get("title") or "")
     total += len(as_dict(embed.get("author")).get("name") or "")
     total += len(as_dict(embed.get("footer")).get("text") or "")
@@ -1048,66 +864,59 @@ def _embed_length(embed):
         total += len(field.get("name") or "") + len(field.get("value") or "")
     return total
 
-
-def sheet_rows(card, sheet=None):
-    """The lines of one sheet, from the parts of a card the mod sends: where, the
-    hero's line, and then the two hovers and the bar when the mod fills them.
-
-    The card has no field for gear or stats, so those come from the mod: four
-    numbers and the equipped items of the posted sheet, when there is one. A
-    version 2 sheet adds stats, skills and progress.
-    """
-    rows = []
+def _player_fields(card, sheet=None, facts=None):
+    fields = []
     details = _card_text(card, "details")
     state = _card_text(card, "state")
     if not state and sheet and sheet.get("v") == 2:
         state = sheet_hero_state(sheet)
     if details:
-        rows.append("**Where** — %s" % details)
+        fields.append(("Where", details))
     if state:
-        rows.append("**Hero** — %s" % state)
+        fields.append(("Hero", state))
     assets = card.get("assets") or {}
     if assets.get("small_text"):
-        rows.append("**Difficulty** — %s" % assets["small_text"])
+        fields.append(("Difficulty", assets["small_text"]))
     if assets.get("large_text"):
-        rows.append("**Mission** — %s" % assets["large_text"])
+        fields.append(("Mission", assets["large_text"]))
     size = (card.get("party") or {}).get("size") or []
     if len(size) == 2:
-        # A group of two or more, or a bar of 100: the rift's progress, or the level's.
         if size[1] == 100:
-            word = "Rift" if facts_of(card)["rift"] else "Level"
-            rows.append("**%s progress** — %d%%" % (word, size[0]))
+            facts = facts or facts_of(card)
+            word = "Rift" if facts["rift"] else "Level"
+            fields.append(("%s progress" % word, "%d%%" % size[0]))
         else:
-            rows.append("**Group** — %d of %d players" % (size[0], size[1]))
+            fields.append(("Group", "%d of %d players" % (size[0], size[1])))
     for key, label in (("damage", "Damage"), ("toughness", "Toughness"),
                        ("healing", "Healing"), ("mainstat", "Main stat")):
         if sheet and sheet.get(key):
-            rows.append("**%s** — %s" % (label, short_number(sheet[key])))
+            fields.append((label, short_number(sheet[key])))
     if sheet and sheet.get("v") == 2:
         offence, defence = sheet_stat_lines(sheet)
         if offence:
-            rows.append("**Offence** — %s" % offence)
+            fields.append(("Offence", offence))
         if defence:
-            rows.append("**Defence** — %s" % defence)
+            fields.append(("Defence", defence))
         skills = sheet_skill_text(sheet)
         if skills:
-            rows.append("**Skills** — %s" % skills.replace("\n", " / "))
+            fields.append(("Skills", skills))
     for item in (sheet or {}).get("items") or []:
-        rows.append("**%s** — %s" % (sheet_gear_name(item), item["name"]))
+        fields.append((sheet_gear_name(item), item["name"]))
     if sheet and sheet.get("v") == 2:
         progress = sheet_progress_text(sheet, state)
         if progress:
-            rows.append("**Progress** — %s" % progress)
+            fields.append(("Progress", progress))
+    return fields
+
+def sheet_rows(card, sheet=None):
+    rows = []
+    for name, value in _player_fields(card, sheet):
+        if name == "Skills":
+            value = value.replace("\n", " / ")
+        rows.append("**%s** — %s" % (name, value))
     return rows
 
-
 def player_text(players, members, guild_id, user_id, app=DEFAULT_APP, sheet=None):
-    """One member's player information: every part of their card, in one place.
-
-    A card carries two lines, two hover texts and one bar. The gear and the
-    stats come from the sheet the mod posts to the endpoint; without one, the
-    answer says so.
-    """
     mark = MARK["player"]
     name, card, here = member_card(players, members, guild_id, user_id, app)
     if card is None:
@@ -1118,27 +927,17 @@ def player_text(players, members, guild_id, user_id, app=DEFAULT_APP, sheet=None
         return "%s **%s** — is not in this server." % (mark, name)
     title = "Diablo III — %s" % name
     if sheet and sheet.get("hero"):
-        title = "%s (%s)" % (title, sheet["hero"])   # the hero's name, from the mod
+        title = "%s (%s)" % (title, sheet["hero"])
     note = ("" if sheet else
             "No gear and no stats yet: the mod has not sent a sheet. "
             "A Discord card has no room for them.")
     rows = sheet_rows(card, sheet)
     if not rows:
-        # panel drops the note when it has no rows, and this note is the point here.
         answer = panel(mark, title, [], "the card carries no text yet.")
         return answer + ("\n\n_%s_" % note if note else "")
     return panel(mark, title, rows, note=note)
 
-
 def player_embed(players, members, guild_id, user_id, app=DEFAULT_APP, sheet=None, base_url=""):
-    """One member's player information as a Discord embed, or None when there is no card.
-
-    The colour is the class colour; the thumbnail is the class picture the bot
-    serves at /class/<key>.png?v=<rev> when it knows its public address; the gear is a
-    field of its own, inline, so Discord sets the items in columns (three to a
-    row on a wide window). A version 2 sheet adds Offence, Defence, Skills and a
-    progress footer. The plain-text form is still player_text.
-    """
     name, card, here = member_card(players, members, guild_id, user_id, app)
     if card is None:
         return None
@@ -1148,48 +947,13 @@ def player_embed(players, members, guild_id, user_id, app=DEFAULT_APP, sheet=Non
     title = "Diablo III — %s" % name
     if sheet and sheet.get("hero"):
         title = "%s (%s)" % (title, sheet["hero"])
-    fields = []
-    details = _card_text(card, "details")
-    state = _card_text(card, "state")
-    if not state and sheet and sheet.get("v") == 2:
-        state = sheet_hero_state(sheet)
-    if details:
-        fields.append({"name": "Where", "value": details, "inline": True})
-    if state:
-        fields.append({"name": "Hero", "value": state, "inline": True})
-    assets = card.get("assets") or {}
-    if assets.get("small_text"):
-        fields.append({"name": "Difficulty", "value": assets["small_text"], "inline": True})
-    if assets.get("large_text"):
-        fields.append({"name": "Mission", "value": assets["large_text"], "inline": True})
-    size = (card.get("party") or {}).get("size") or []
-    if len(size) == 2:
-        if size[1] == 100:
-            word = "Rift" if facts["rift"] else "Level"
-            fields.append({"name": "%s progress" % word, "value": "%d%%" % size[0],
-                           "inline": True})
-        else:
-            fields.append({"name": "Group", "value": "%d of %d players" % (size[0], size[1]),
-                           "inline": True})
-    for key, label in (("damage", "Damage"), ("toughness", "Toughness"),
-                       ("healing", "Healing"), ("mainstat", "Main stat")):
-        if sheet and sheet.get(key):
-            fields.append({"name": label, "value": short_number(sheet[key]), "inline": True})
-    if sheet and sheet.get("v") == 2:
-        offence, defence = sheet_stat_lines(sheet)
-        if offence:
-            fields.append({"name": "Offence", "value": offence, "inline": True})
-        if defence:
-            fields.append({"name": "Defence", "value": defence, "inline": True})
-        skills = sheet_skill_text(sheet)
-        if skills:
-            fields.append({"name": "Skills", "value": skills, "inline": True})
-    for item in (sheet or {}).get("items") or []:
-        fields.append({"name": sheet_gear_name(item), "value": item["name"], "inline": True})
+    fields = [{"name": name, "value": value, "inline": True}
+              for name, value in _player_fields(card, sheet, facts)]
     embed = {"author": {"name": "%s /player" % MARK["player"]},
              "title": _clip(title, 256),
              "color": CLASS_COLORS.get(cls, PLAYER_COLOR)}
     if sheet and sheet.get("v") == 2:
+        state = _card_text(card, "state") or sheet_hero_state(sheet)
         progress = sheet_progress_text(sheet, state)
         if progress:
             embed["footer"] = {"text": _clip(progress, 2048)}
@@ -1201,19 +965,14 @@ def player_embed(players, members, guild_id, user_id, app=DEFAULT_APP, sheet=Non
         embed["footer"] = {"text": note}
 
     def tidy():
-        cleaned = []
-        for field in fields:
-            clean = _clean_field(field)
-            if clean is not None:
-                cleaned.append(clean)
+        cleaned = [_clean_field(field) for field in fields]
+        cleaned = [field for field in cleaned if field is not None]
         if cleaned:
             embed["fields"] = cleaned[:25]
         else:
             embed.pop("fields", None)
 
     tidy()
-    # Discord's limits: 25 fields, 1024 per value, 6000 characters in the whole embed.
-    # Drop the least useful extra sections first, then shorten the longest values.
     for optional in ("Skills", "Defence", "Offence"):
         if len(embed.get("fields") or []) <= 25 and _embed_length(embed) <= 6000:
             break
@@ -1236,9 +995,7 @@ def player_embed(players, members, guild_id, user_id, app=DEFAULT_APP, sheet=Non
                                % (key, CLASS_ART_REV)}
     return embed
 
-
 def invite_text(application_id):
-    """The invite link, with the scopes and permissions the bot needs."""
     if not application_id:
         return ("%s **Add the bot**\n\nThe bot has no application id yet. "
                 "Try again in a moment." % MARK["invite"])
@@ -1247,13 +1004,7 @@ def invite_text(application_id):
             "&scope=bot%%20applications.commands&permissions=3072"
             % (MARK["invite"], application_id))
 
-
 async def ping_text(ws):
-    """Up time, build stamp, and the time Discord takes to answer on this connection.
-
-    It measures the live connection, not a web request: no REST call, nothing to
-    rate limit, and nothing that can hold up the next command for long.
-    """
     began = time.monotonic()
     try:
         await asyncio.wait_for(ws.ping(), timeout=2)
@@ -1263,9 +1014,7 @@ async def ping_text(ws):
     return "%s **D3RPC is up %s**\n\n%s\nBuild `%s`." % (
         MARK["ping"], duration(time.monotonic() - STARTED), note, BUILD)
 
-
 def help_text():
-    """The command list, and the one setting that hides a card from everyone."""
     lines = ["%s **D3RPC — commands**" % MARK["help"], ""]
     for name in NAMES:
         lines.append("%s **/%s** — %s" % (MARK[name], name, HELP[name][0]))
@@ -1276,24 +1025,12 @@ def help_text():
             "Settings → Activity Sharing → \"Share my activity\" on, and "
             "\"Friends & All Servers\" as the default.")
 
-
 def help_page(name):
-    """One command's page, or the list when the name is not known."""
     if name in HELP:
         return "%s **D3RPC — /%s**\n\n%s" % (PAGE, name, HELP[name][2])
     return help_text()
 
-
 def presence_text(players, app=DEFAULT_APP, skip_id=None, sheets=None, now=None):
-    """What the bot holds for each member: for when a card does not show.
-
-    A found card shows its two lines, so the checklist can name them. A member
-    without one shows every activity the bot kept, briefly, because that is the
-    whole diagnosis. Three activities are enough: more is noise, and an answer
-    must stay short. When sheets is given, each member also shows sheet age,
-    item count, or none; the key is never part of a sheet.
-    skip_id leaves the bot itself out; it is a member of every server it is in.
-    """
     mark = MARK["presence"]
     lines = []
     for user_id, (name, presence) in sorted(players.items(), key=lambda kv: kv[1][0].lower()):
@@ -1302,8 +1039,6 @@ def presence_text(players, app=DEFAULT_APP, skip_id=None, sheets=None, now=None)
         status = presence.get("status") or "?"
         card = card_of(presence, app)
         if card is not None:
-            # A card with the app id alone has no line of text: say so, or the
-            # checklist would read "None / None" and learn nothing.
             if card.get("details") or card.get("state"):
                 lines.append("%s **%s** — %s · ✔ card" % (mark, name, status))
                 lines.append("   %r / %r" % (card.get("details"), card.get("state")))
@@ -1329,19 +1064,13 @@ def presence_text(players, app=DEFAULT_APP, skip_id=None, sheets=None, now=None)
                "Try again in a moment." % (mark, mark)
     return "%s **What the bot sees**\n\n%s" % (mark, cut(lines))
 
-
 def cut(lines):
     body = "\n".join(lines)
     if len(body) > MAX_CHARS:
         body = body[:MAX_CHARS].rsplit("\n", 1)[0] + "\n…"
     return body
 
-
 def command_reply(text, private=False, embed=None):
-    """The answer to a command. Type 4 is a message; 64 flags it as only for the caller.
-
-    An embed is sent in place of the text, or beside it.
-    """
     data = {}
     if text:
         data["content"] = text
@@ -1351,11 +1080,7 @@ def command_reply(text, private=False, embed=None):
         data["flags"] = 64
     return {"type": 4, "data": data}
 
-
 async def register(session, api, token, application_id, guild_id):
-    """Put the commands in one server's list. A server command shows at once, so the
-    bot does this for every server it is in, and needs no setting for it.
-    PUT replaces the list, so a reconnect cannot add a second copy."""
     url = "%s/applications/%s/guilds/%s/commands" % (api, application_id, guild_id)
     headers = {"Authorization": "Bot " + token}
     try:
@@ -1375,13 +1100,7 @@ async def register(session, api, token, application_id, guild_id):
         print("board: cannot add the commands to server %s: %s" % (guild_id, error), flush=True)
     return False
 
-
 async def answer(session, api, interaction, content, private, embed=None):
-    """The answer goes to the interaction's own address, and needs no token.
-
-    A failed answer is logged and dropped. It must not reach the caller's except,
-    which would close a healthy gateway session over one bad POST.
-    """
     if not isinstance(interaction, dict):
         return
     url = "%s/interactions/%s/%s/callback" % (api, interaction.get("id"), interaction.get("token"))
@@ -1393,14 +1112,7 @@ async def answer(session, api, interaction, content, private, embed=None):
     except (aiohttp.ClientError, asyncio.TimeoutError, OSError, RuntimeError) as error:
         print("board: the answer failed: %s" % error, flush=True)
 
-
 def key_ok(key, sent):
-    """Whether a POST may be taken: a key must be set, and the POST must carry it.
-
-    With no key, every POST is refused. The endpoint sits on a public address,
-    and a sheet with no key would take any fake a stranger sends. Keys are
-    compared as UTF-8 bytes, so any text works and a wrong type cannot raise.
-    """
     if not isinstance(key, str) or not key or not isinstance(sent, str):
         return False
     try:
@@ -1408,13 +1120,7 @@ def key_ok(key, sent):
     except UnicodeEncodeError:
         return False
 
-
 def site_base(proto, host):
-    """The public address from a request's headers, or '' when it looks wrong.
-
-    The bot host forwards the public host and protocol. A local test sends Host
-    127.0.0.1 and http, which is fine for reading the JSON, not for Discord.
-    """
     proto = (proto or "https").split(",")[0].strip().lower()
     host = (host or "").split(",")[0].strip()
     if proto not in ("http", "https") or not host or len(host) > 255:
@@ -1423,14 +1129,8 @@ def site_base(proto, host):
         return ""
     return "%s://%s" % (proto, host.rstrip("/"))
 
-
 def sheet_app(sheets, key, site=None):
-    """The endpoint's application, with the one POST it takes. No key: 403 always.
-
-    It also serves the class thumbnails from /class/<key>.png, and remembers the
-    public address it was reached at for their URLs.
-    """
-    seen = set()               # user ids that have had their one log line
+    seen = set()
     here = CLASSES_DIR
 
     def remember(request):
@@ -1438,7 +1138,6 @@ def sheet_app(sheets, key, site=None):
             host = request.headers.get("X-Forwarded-Host") or request.headers.get("Host")
             proto = request.headers.get("X-Forwarded-Proto")
             if not proto:
-                # A public host behind a proxy is https even if the proxy speaks http.
                 local = (host or "").startswith(("127.0.0.1", "localhost", "[::1]"))
                 proto = request.scheme if local else "https"
             base = site_base(proto, host)
@@ -1457,11 +1156,11 @@ def sheet_app(sheets, key, site=None):
         if sheet is None:
             return web.json_response({"ok": False, "why": "sheet"}, status=400)
         if sheet["user"] not in seen and len(seen) >= SHEET_PLAYERS:
-            seen.clear()    # keep the first-sheet log memory bounded
+            seen.clear()
         first = sheet["user"] not in seen
         keep_sheet(sheets, sheet)
         seen.add(sheet["user"])
-        if first:      # one line for each player, not one every ten seconds
+        if first:
             print("board: the first sheet for %s: %s, %d items"
                   % (sheet["user"], sheet["hero"] or "no hero name", len(sheet["items"])),
                   flush=True)
@@ -1481,15 +1180,7 @@ def sheet_app(sheets, key, site=None):
     app.router.add_get("/class/{name}.png", class_png)
     return app
 
-
 async def serve_sheets(cfg, sheets, site=None):
-    """The sheet endpoint: the mod posts one short JSON for each player here.
-
-    One POST every few seconds from each game, and nothing written to Discord:
-    the answer to /player reads what arrived. Only a POST with the key is taken,
-    and with no key every POST is refused. The host gives the port in PORT,
-    with the web address that routes to it.
-    """
     raw = setting(cfg, "sheet_port", "")
     if not raw:
         return
@@ -1512,7 +1203,6 @@ async def serve_sheets(cfg, sheets, site=None):
             else:
                 print("board: public_url = %r must be http(s)://host; "
                       "class thumbnails use the sheet POST's address" % raw, flush=True)
-    # On a host the address must answer other machines; a test keeps it local.
     host = setting(cfg, "sheet_host", "0.0.0.0" if os.environ.get("PORT") else "127.0.0.1")
     runner = web.AppRunner(sheet_app(sheets, key, site))
     try:
@@ -1525,31 +1215,29 @@ async def serve_sheets(cfg, sheets, site=None):
     print("board: sheet endpoint on %s:%d%s" % (host, port, "" if key else
                                                 "; no sheet_key: every POST is refused"), flush=True)
 
-
 async def run(cfg):
     app = setting(cfg, "app", DEFAULT_APP)
     api = setting(cfg, "api", API)
-    members = {}               # server id -> {user id: display name}
-    players = {}               # server id -> {user id: (display name, status and activities)}
-    sheets = {}                # user id -> (time it arrived, the sheet the mod posted)
+    members = {}
+    players = {}
+    sheets = {}
     state_path = setting(cfg, "state_file", default_state_path())
-    ranks = load_ranks(state_path)   # saved minor card stats, shared across servers
+    ranks = load_ranks(state_path)
     if ranks:
         print("board: %d saved rank record(s) loaded" % len(ranks), flush=True)
-    site = {"base": ""}        # the public address, for class thumbnails
-    registered = set()         # server ids that have the commands
-    status = {"count": -1, "at": 0.0}   # the bot's own Discord status
-    wait = number(cfg, "reconnect", 15, 1)          # seconds before a new connection
+    site = {"base": ""}
+    registered = set()
+    status = {"count": -1, "at": 0.0}
+    wait = number(cfg, "reconnect", 15, 1)
     application_id = ""
-    self_id = ""               # the bot's own user id; it is a member too, and is not listed
+    self_id = ""
     bad_frame_told = False
 
-    every = number(cfg, "keepalive", 600, 1)        # seconds between two keepalive steps
+    every = number(cfg, "keepalive", 600, 1)
     if every < 60:
         print("board: keepalive = %g seconds is below one minute; use that only to test"
               % every, flush=True)
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as session:
-        # One task for the life of the process: a host must never see the bot idle.
         asyncio.create_task(keepalive(session, api, cfg["token"], every, app, players))
         asyncio.create_task(serve_sheets(cfg, sheets, site))
         while True:
@@ -1570,7 +1258,7 @@ async def run(cfg):
                         if not isinstance(frame, dict):
                             continue
                         op = frame.get("op")
-                        if op == 10:                       # HELLO
+                        if op == 10:
                             hello = frame.get("d")
                             if not isinstance(hello, dict) or not isinstance(
                                     hello.get("heartbeat_interval"), (int, float)):
@@ -1599,10 +1287,8 @@ async def run(cfg):
                             user = as_dict(data.get("user"))
                             application_id = str(application.get("id") or "")
                             print("board: connected as %s" % user.get("username"), flush=True)
-                            status["count"], status["at"] = -1, 0.0   # a new session starts clean
+                            status["count"], status["at"] = -1, 0.0
                             self_id = str(user.get("id") or "")
-                            # A server the bot was removed from while it was offline is not
-                            # in this list any more. Drop it, or it stays in /online forever.
                             guilds = [g for g in as_list(data.get("guilds")) if isinstance(g, dict)]
                             listed = {str(guild.get("id")) for guild in guilds}
                             for gone in [gid for gid in players if gid not in listed]:
@@ -1619,10 +1305,6 @@ async def run(cfg):
                                 continue
                             await ready_guild(session, api, cfg["token"], application_id, registered,
                                               guild_id)
-                            # GUILD_CREATE carries the members who are there now. Build the
-                            # guild again from it, so a member who left while the bot was
-                            # offline cannot keep a card. An empty list is left alone: some
-                            # large servers send members in a second message.
                             listed_members = as_list(data.get("members"))
                             if listed_members:
                                 members[guild_id] = {}
@@ -1643,8 +1325,6 @@ async def run(cfg):
                             user = as_dict(data.get("user"))
                             members.setdefault(guild_id, {})[user.get("id")] = display_name(data)
                         elif kind == "GUILD_MEMBER_REMOVE":
-                            # The member left, or was removed: their last card must go too,
-                            # or they would sit in the list forever.
                             guild_id = str(data.get("guild_id") or "")
                             user_id = as_dict(data.get("user")).get("id")
                             members.get(guild_id, {}).pop(user_id, None)
@@ -1653,10 +1333,10 @@ async def run(cfg):
                         elif kind == "GUILD_DELETE":
                             guild_id = str(data.get("id"))
                             if data.get("unavailable"):
-                                continue      # a short outage; the server itself comes back
+                                continue
                             players.pop(guild_id, None)
                             members.pop(guild_id, None)
-                            registered.discard(guild_id)   # a new invite registers again
+                            registered.discard(guild_id)
                             print("board: left server %s" % guild_id, flush=True)
                             await maybe_status(ws, status, players, app)
                         elif kind == "GUILD_MEMBER_UPDATE":
@@ -1675,48 +1355,40 @@ async def run(cfg):
                         elif kind == "INTERACTION_CREATE":
                             await handle(session, api, data, players, members, app, self_id,
                                          application_id, ws, sheets, site, ranks)
-                # A close without an error used to reconnect at once, which turns a wrong
-                # token or a missing intent into a tight loop against Discord.
                 print("board: the connection closed (code %s); trying again in %g seconds"
                       % (getattr(ws, "close_code", None), wait), flush=True)
             except (aiohttp.ClientError, asyncio.TimeoutError, OSError, RuntimeError) as error:
                 print("board: the connection failed (%s); trying again in %g seconds"
                       % (error, wait), flush=True)
-            except Exception as error:          # noqa: BLE001 - one bad event must not stop the bot
+            except Exception as error:
                 print("board: the connection failed (%s); trying again in %g seconds"
                       % (error, wait), flush=True)
             finally:
-                # The heartbeat belongs to one connection. Cancel it before the wait, or
-                # it wakes on the closed socket and logs "Task exception was never retrieved".
                 if beat_task is not None:
                     beat_task.cancel()
                     try:
                         await beat_task
                     except asyncio.CancelledError:
                         pass
-                    except Exception as error:      # noqa: BLE001 - a heartbeat must not stop the loop
+                    except Exception as error:
                         print("board: the heartbeat ended (%s)" % error, flush=True)
             await asyncio.sleep(wait)
 
-
 async def handle(session, api, interaction, players, members, app, self_id="",
                  application_id="", ws=None, sheets=None, site=None, ranks=None):
-    """One command in, one answer out. A bad command must never end the process."""
     if not isinstance(interaction, dict):
         return
     try:
         await dispatch(session, api, interaction, players, members, app, self_id,
                        application_id, ws, sheets, site, ranks)
-    except Exception as error:          # noqa: BLE001 - the last guard before the process
+    except Exception as error:
         name = as_dict(interaction.get("data")).get("name")
         print("board: the command /%s failed: %s" % (name, error), flush=True)
         await answer(session, api, interaction,
                      "⚠️ **D3RPC** — that did not work. The log has the reason.", True)
 
-
 async def dispatch(session, api, interaction, players, members, app, self_id="",
                    application_id="", ws=None, sheets=None, site=None, ranks=None):
-    """The commands themselves; /board and /online are public unless private is asked."""
     if not isinstance(interaction, dict):
         return
     data = as_dict(interaction.get("data"))
@@ -1771,9 +1443,7 @@ async def dispatch(session, api, interaction, players, members, app, self_id="",
         return
     await answer(session, api, interaction, text, private)
 
-
 def playing_count(players, app=DEFAULT_APP):
-    """How many people are playing, counting a member once across all servers."""
     seen = set()
     for guild_players in players.values():
         for user_id, (name, presence) in guild_players.items():
@@ -1781,20 +1451,13 @@ def playing_count(players, app=DEFAULT_APP):
                 seen.add(user_id)
     return len(seen)
 
-
 async def maybe_status(ws, status, players, app=DEFAULT_APP):
-    """The bot says how many are playing, in its own Discord status.
-
-    Only when the number changes, and not more often than once every 10 seconds:
-    Discord limits how often a bot may change its status, and the number moves
-    only when someone starts, stops, joins or leaves.
-    """
     count = playing_count(players, app)
     now = time.time()
     if count == status["count"]:
         return
     if count and now - status["at"] < 10:
-        return          # the limit is for the busy case; 'no one' is worth saying at once
+        return
     text = "%d playing D3RPC" % count if count else "no one playing D3RPC"
     try:
         await ws.send_json({"op": 3, "d": {"status": "online", "since": None,
@@ -1805,17 +1468,13 @@ async def maybe_status(ws, status, players, app=DEFAULT_APP):
     status["count"], status["at"] = count, now
     print("board: status says %s" % text, flush=True)
 
-
 async def ready_guild(session, api, token, application_id, registered, guild_id):
-    """One server, one registration. A reconnect does not add the commands twice."""
     if not guild_id or guild_id in registered or not application_id:
         return
     if await register(session, api, token, application_id, guild_id):
         registered.add(guild_id)
 
-
 def display_name(record):
-    """The name to show for one member record: nickname, display name, user name."""
     record = as_dict(record)
     user = as_dict(record.get("user"))
     for value in (record.get("nick"), user.get("global_name"), user.get("username")):
@@ -1823,12 +1482,7 @@ def display_name(record):
             return value
     return "?"
 
-
 def kept_card(activity):
-    """Only the parts of one activity that an answer reads; the rest is dropped.
-
-    Only strings are kept, so one malformed Discord field cannot break an answer.
-    """
     if not isinstance(activity, dict):
         return {}
     kept = {}
@@ -1846,9 +1500,7 @@ def kept_card(activity):
         kept["assets"] = parts
     return kept
 
-
 def see(players, members, guild_id, presence, app=DEFAULT_APP, ranks=None, state_path=""):
-    """Keep one member's name, status and trimmed activities; valid cards update ranks."""
     presence = as_dict(presence)
     user = as_dict(presence.get("user"))
     user_id = user.get("id")
@@ -1866,18 +1518,12 @@ def see(players, members, guild_id, presence, app=DEFAULT_APP, ranks=None, state
             if state_path:
                 save_ranks(ranks, state_path)
     if first and kept["activities"]:
-        # The first real presence of each member, once, in one short line. The
-        # details are in /presence; the log only says what arrived and if it is ours.
         count = len(kept["activities"])
         print("board: first presence for %s in server %s: %s · %d activit%s · %s"
               % (name, guild_id, kept["status"], count, "y" if count == 1 else "ies",
                  "card found" if card_of(kept, app) is not None else "no card"), flush=True)
 
-
 async def keepalive(session, api, token, every, app, players):
-    """Proof of life: a log line and one read of the bot's own profile. It writes
-    nothing to a server; the only writes are commands, answers and its own status.
-    """
     while True:
         await asyncio.sleep(every)
         try:
@@ -1893,14 +1539,7 @@ async def keepalive(session, api, token, every, app, players):
             print("board: keepalive failed (%s); the next one is in %g seconds" % (error, every),
                   flush=True)
 
-
 async def beat(ws, every):
-    """Send the gateway heartbeat for one connection until it closes.
-
-    run() cancels this task when its connection ends. If the socket closes just
-    before that, the send fails: end the task quietly instead of leaving an
-    unhandled error in the log.
-    """
     while True:
         await asyncio.sleep(every)
         if ws.closed:
@@ -1909,10 +1548,9 @@ async def beat(ws, every):
             await ws.send_json({"op": 1, "d": None})
         except (aiohttp.ClientError, OSError, RuntimeError):
             return
-        except Exception as error:          # noqa: BLE001 - a heartbeat must not leave a task error
+        except Exception as error:
             print("board: the heartbeat stopped (%s)" % error, flush=True)
             return
-
 
 def main():
     parser = argparse.ArgumentParser()
@@ -1928,7 +1566,6 @@ def main():
     except KeyboardInterrupt:
         pass
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

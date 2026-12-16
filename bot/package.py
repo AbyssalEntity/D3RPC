@@ -27,23 +27,18 @@ FILES = [
     "bot.py", "board.py", "requirements.txt", "LICENSE", "NOTICE.txt",
 ] + ["classes/" + name for name in CLASSES]
 
-
 def build(out, here=None):
     here = os.path.abspath(here or os.path.dirname(os.path.abspath(__file__)))
-    problems = []
-    for rel in FILES:
-        if not os.path.isfile(os.path.join(here, rel)):
-            problems.append("missing file: " + rel)
+    missing = [rel for rel in FILES if not os.path.isfile(os.path.join(here, rel))]
     class_dir = os.path.join(here, "classes")
     found = sorted(name for name in os.listdir(class_dir) if name.endswith(".png")) \
         if os.path.isdir(class_dir) else []
-    if found != sorted(CLASSES):
-        missing = sorted(set(CLASSES) - set(found))
-        extra = sorted(set(found) - set(CLASSES))
-        if missing:
-            problems.append("missing class pictures: " + ", ".join(missing))
-        if extra:
-            problems.append("extra class pictures: " + ", ".join(extra))
+    extra = sorted(set(found) - set(CLASSES))
+    problems = []
+    if missing:
+        problems.append("missing files: " + ", ".join(missing))
+    if extra:
+        problems.append("extra class pictures: " + ", ".join(extra))
     if problems:
         raise SystemExit("FAIL: " + "; ".join(problems))
 
@@ -66,7 +61,6 @@ def build(out, here=None):
             digest.update(block)
     return digest.hexdigest(), os.path.getsize(out)
 
-
 def main():
     if len(sys.argv) > 2:
         raise SystemExit(__doc__)
@@ -75,7 +69,6 @@ def main():
         else os.path.join(here, "d3rpc-board.zip")
     digest, _ = build(out, here)
     print("%s  %s" % (digest, os.path.basename(out)))
-
 
 if __name__ == "__main__":
     main()

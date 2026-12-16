@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# D3RPC: a compile check of the part of the drop that does not need the game's own
-# headers. It catches a broken edit in the Discord code on Linux and, when a Windows
-# cross compiler is there, on Windows too. It fails if no C++ compiler is present.
-#
-# The other two files (presence.cpp, mod_settings.cpp) include the game's headers, so
-# they only compile inside a full NSD3Recomp tree. sheet_post.h's network code is compiled
-# for real by tests/sheet_send_test.sh on Linux and by the Windows build.
-#
-#   ./tools/compile-check.sh [repo root, default: the one above this folder]
-#   D3RPC_REQUIRE_WINDOWS=1 ./tools/compile-check.sh   fail, do not skip, without a Windows compiler
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -25,7 +15,6 @@ fi
 
 say_ok() { echo "ok    $1"; }
 
-# 0. The settings log must not print sheet_key: a game log gets shared in a support message.
 leak=0
 for pattern in \
     'fprintf(stderr, "mods: %s %s\n", kv.first.c_str(), kv.second.c_str());' \
@@ -43,10 +32,6 @@ else
     say_ok "mod_settings.cpp keeps sheet_key out of the log"
 fi
 
-# 0b. presence.cpp must call the sheet-settings check that logs the one-time sheet-off line,
-#     and must see its declaration through sheet_json.h. sheet_post.h holds the definition
-#     and is included by discord.cpp alone (its d3_sheet is not inline), so presence.cpp
-#     including it would define d3_sheet twice. A real game build caught this once.
 if grep -qF "d3_sheet_enabled()" "$src/mods/presence.cpp" && \
    grep -qF '#include "../host/sheet_json.h"' "$src/mods/presence.cpp" && \
    grep -qF "bool d3_sheet_enabled();" "$src/host/sheet_json.h"; then
@@ -56,8 +41,7 @@ else
     bad=1
 fi
 
-# One header, on its own, with the given compiler.
-check_header() { # <header> <label> <compiler and flags...>
+check_header() {
     local header=$1 label=$2
     shift 2
     printf '#include "%s"\n' "$header" > "$work/tu.cpp"
@@ -70,7 +54,6 @@ check_header() { # <header> <label> <compiler and flags...>
     fi
 }
 
-# 1 and 2. The Linux compiler, the headers and the Discord code for this system.
 cxx=""
 for candidate in ${CXX:-g++} clang++; do
     if command -v "$candidate" >/dev/null 2>&1; then
@@ -94,8 +77,7 @@ else
         sed -n '1,25p' "$work/cc.log"
         bad=1
     fi
-    # The Windows file also carries the Unix socket branch for a build of that file on
-    # another system; it must compile and stay in step with the shared discord.cpp.
+
     if [ -f "$root/src/windows/host/discord.cpp" ]; then
         if "$cxx" -std=c++17 -Wall -Wextra -fsyntax-only -I"$src/host" -I"$src/compat" \
                 "$root/src/windows/host/discord.cpp" 2>"$work/cc.log"; then
@@ -108,9 +90,6 @@ else
     fi
 fi
 
-# 2b. mod_settings.cpp against an upstream NSD3Recomp source tree, when given. The
-# drop file includes upstream's d3_host_malloc.h and season_rotation.h plus CMake's
-# generated mod_defaults.inc; a tiny generated stub is enough for a syntax check.
 upstream=${D3RPC_UPSTREAM:-}
 if [ -n "$upstream" ]; then
     if [ -z "$cxx" ]; then
@@ -142,9 +121,6 @@ else
     echo "skip  mod_settings.cpp against upstream headers: D3RPC_UPSTREAM is not set"
 fi
 
-# 3. The Discord code for Windows, when a cross compiler can find windows.h.
-# That is src/windows/host/discord.cpp, the file the Windows zip holds; the shared one is
-# the fallback for a tree without it.
 win_src="$root/src/windows/host/discord.cpp"
 win_name="discord.cpp, Windows"
 if [ ! -f "$win_src" ]; then
@@ -176,8 +152,7 @@ else
         sed -n '1,25p' "$work/cc.log"
         bad=1
     fi
-    # The headers the Windows build uses. sheet_post.h holds the WinHTTP code, so a
-    # Windows compiler must see it too, not only the Linux one.
+
     for header in presence_activity.h sheet_json.h sheet_post.h; do
         check_header "$header" "Windows, $win_cc" $win_cc
     done

@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-"""Checks the bot's text without Discord: fake presences in, the answers out.
-
-  python3 board_test.py
-"""
 import asyncio
 import json
 import os
@@ -23,11 +19,9 @@ from board import (BUILD, COMMANDS, DEFAULT_APP, HELP, MARK, NAMES, PAGE, RANKS_
 
 APP = DEFAULT_APP
 
-
 def presence(user_id, username, activities=None, status="online"):
     return {"user": {"id": user_id, "username": username, "global_name": username.capitalize()},
             "status": status, "activities": activities or []}
-
 
 def card(details, state=None, app=APP, large="game", small=None):
     activity = {"name": "Diablo III", "type": 0, "details": details}
@@ -39,9 +33,7 @@ def card(details, state=None, app=APP, large="game", small=None):
         activity["assets"] = {k: v for k, v in (("large_image", large), ("small_image", small)) if v}
     return activity
 
-
 failed = 0
-
 
 def check(name, got, want):
     global failed
@@ -51,8 +43,6 @@ def check(name, got, want):
     else:
         print("ok   %s" % name)
 
-
-# One player in the story, one in a rift, one other game.
 players = {
     "1": ("Arno", presence("1", "arno", [card("New Tristram · Act 1", "Necro · LVL 61")])),
     "2": ("Tide", presence("2", "tide", [card("Greater Rift 87", "Barb · LVL 70 · Paragon 812 · HC")])),
@@ -92,7 +82,6 @@ check("shape: a bad user gives a name", display_name({"user": "bad"}), "?")
 asyncio.run(handle(None, None, "bad", {}, {}, APP))
 check("shape: a bad interaction is ignored", True, True)
 
-# Discord leaves the app id out for a game on the pipe.
 no_app = card("New Tristram · Act 1", "Necro · LVL 61", app=None,
               large="act1", small="diff_torment6")
 check("a card with no app id is still ours", card_of({"activities": [no_app]}, APP), no_app)
@@ -100,7 +89,6 @@ check("another game with a picture is not ours",
       card_of({"activities": [{"name": "X", "application_id": "1", "details": "hi",
                                "assets": {"large_image": "cover"}}]}, APP), None)
 
-# A real card in a server carried the mod's app id, so the id alone counts.
 plain = card("In the menus", app=APP, large=None)
 check("a card with the app id counts even without pictures",
       card_of({"activities": [plain]}, APP), plain)
@@ -109,7 +97,6 @@ check("a card with the app id and the pictures is ours",
       card_of({"activities": [with_pictures]}, APP), with_pictures)
 check("a card with pictures and no app id is ours",
       card_of({"activities": [card("In the menus", app=None, large="game")]}, APP) is not None, True)
-# A real card from a server: the picture is an asset id, not a name.
 asset_card = {"name": "Diablo III Ultimate Evil Edition", "application_id": APP,
               "details": "Idle in the menus",
               "assets": {"large_image": "1581560428398387271"}}
@@ -126,7 +113,6 @@ check("another app with an id of its own is not ours",
 check("empty board", board_text({}, APP),
       "🎲 **Diablo III — who is playing**\n\n🎲 nobody is playing right now.")
 
-# Every server at once, each member once, with the server after the name.
 two = {"10": {"1": players["1"]}, "20": {"2": players["2"]}}
 lines = online_text(two, APP).splitlines()
 check("online: title", lines[0], "🌐 **Diablo III — all servers**")
@@ -154,7 +140,6 @@ check("help keeps debug details out of the list",
           "Every command except /online reads only this server.")), True)
 check("help is short enough for one message", len(helped) < 1900, True)
 
-# The debug text says what the bot holds, and why a card was or was not found.
 debug = presence_text(players, APP)
 check("presence: names every member in the server data", debug.count("**") >= 8, True)
 check("presence: says when the card was found", "✔ card" in debug, True)
@@ -169,7 +154,6 @@ check("presence: empty", presence_text({}, APP),
       "🔍 **What the bot sees**\n\n🔍 no member data yet. Try again in a moment.")
 check("presence help names the sheet status", "sheet" in help_page("presence").lower(), True)
 
-# The bot's own status counts people, once each, across every server.
 check("presence: the bot itself is left out",
       "Diablo Bot" not in presence_text({"9": ("Diablo Bot", presence("9", "bot"))}, APP, "9"), True)
 
@@ -197,7 +181,6 @@ check("duration: seconds", duration(42), "42s")
 check("duration: an hour", duration(3 * 3600 + 12 * 60), "3h 12m")
 check("duration: two days", duration(2 * 86400 + 4 * 3600), "2d 4h")
 
-# What line 1 and line 2 give, as values: the new commands filter and sort on these.
 check("facts: the whole line",
       facts_of(card("Greater Rift 87", "Barb · LVL 70 · Paragon 812 · HC")),
       {"class": "Barbarian", "level": 70, "paragon": 812, "hardcore": True, "rift": 87})
@@ -245,7 +228,6 @@ level_order = {
 check("top: level first beats Paragon",
       top_text(level_order, "level").splitlines()[2].startswith("🏆 1. **A**"), True)
 check("top: name first", top_text(players, "name").splitlines()[2].startswith("🏆 1. **Arno**"), True)
-# A numbered list is one entry per line, never one long line.
 check("top: each numbered entry has its own line",
       top_text(players).splitlines()[2:],
       ["🏆 1. **Tide** — Greater Rift 87 · Barb · LVL 70 · Paragon 812 · HC",
@@ -263,7 +245,6 @@ check("who: an id with no name at all", who_text({"10": players}, {}, "10", "77"
 check("me: an id card of your own",
       who_text({"10": players}, {}, "10", "2", mark="🪪").startswith("🪪 **Tide**"), True)
 
-# /player: one member's player information, from every part of the card the mod sends.
 check("player: the sheet of one member", player_text({"10": players}, {}, "10", "2"),
       "📋 **Diablo III — Tide**\n\n📋 **Where** — Greater Rift 87\n"
       "📋 **Hero** — Barb · LVL 70 · Paragon 812 · HC\n\n"
@@ -298,7 +279,6 @@ check("player: the rift's progress bar", sheet_rows(progress), ["**Where** — G
 level = card("New Tristram · Act 1", "Necro · LVL 12")
 level["party"] = {"size": [9, 100]}
 check("player: the level's progress bar", sheet_rows(level)[-1], "**Level progress** — 9%")
-# The sheet the mod posts to the endpoint: only the fields an answer reads.
 posted = {"v": 1, "user": "2", "hero": "Kadala", "damage": 4270000, "toughness": 31000000,
           "healing": 120000, "mainstat": 21400, "long": "x" * 500,
           "items": [{"slot": "Head", "name": "Mask of the Searing Sky", "junk": "x"},
@@ -342,8 +322,6 @@ check("number: 21.4k", short_number(21400), "21.4k")
 check("number: 4.27M", short_number(4270000), "4.27M")
 check("number: 1.02B", short_number(1020000000), "1.02B")
 
-# The contract with the mod: the exact JSON its builder makes (tests/sheet_json_test.cpp)
-# must be taken, and a public address must take nothing without its key.
 MOD_SHEET = ('{"v":1,"user":"123456789012345678","hero":"Kadala",'
              '"damage":4270000,"toughness":31000000,"healing":120000,'
              '"mainstat":21400,"items":[{"slot":"Head","name":"Mask of the Searing Sky"},'
@@ -352,7 +330,6 @@ from_mod = sheet_of(json.loads(MOD_SHEET))
 check("sheet: the mod's own JSON is taken",
       [from_mod["hero"], from_mod["damage"], from_mod["items"][1]["name"]],
       ["Kadala", 4270000, "The Furnace"])
-# The exact v2 JSON string built by tests/sheet_json_test.cpp (D3SheetBuildJson).
 MOD_SHEET2_CPP = ('{"v":2,"user":"123456789012345678","hero":"Kadala",'
                   '"damage":4270000,"toughness":31000000,"healing":120000,"mainstat":21400,'
                   '"class":"Barbarian","level":70,"paragon":812,"hardcore":true,'
@@ -392,7 +369,6 @@ check("bad presence: only string fields are kept",
       [bad_card.get("details"), bad_card.get("state"), bad_card["assets"]],
       [None, None, {"small_text": "Torment I"}])
 
-# Version 2 sheet: optional fields, wrong fields left out, nothing breaks the card.
 MOD_SHEET2 = ('{"v":2,"user":"123456789012345678","hero":"Kadala",'
               '"damage":4270000,"toughness":31000000,"healing":120000,'
               '"mainstat":21400,"class":"Barbarian","level":70,"paragon":812,'
@@ -610,7 +586,6 @@ keep_sheet(stale, sheet, now=100)
 keep_sheet(stale, sheet_of({"v": 1, "user": "3", "hero": "Tide"}), now=1000)
 check("sheet: the stale ones are dropped", sorted(stale), ["3"])
 
-# /presence sheet diagnostics: age and item count, or none, never the key.
 debug_sheets = {}
 keep_sheet(debug_sheets, sheet, now=100)
 check("sheet status: fresh age and items",
@@ -623,7 +598,6 @@ debug_with_sheets = presence_text(players, APP, sheets=debug_sheets, now=112)
 check("presence: shows sheet status", "sheet: 2 items · 12s old" in debug_with_sheets, True)
 check("presence: shows no sheet", "sheet: none" in debug_with_sheets, True)
 
-# Saved cross-server ranks: minimal card stats, split by hardcore and softcore.
 ranks = {}
 hard = card("Greater Rift 87", "Barb · LVL 70 · Paragon 812 · HC")
 soft = card("New Tristram · Act 1", "Necro · LVL 61")
@@ -746,7 +720,6 @@ check("player: a card with no text says so",
       "_No gear and no stats yet: the mod has not sent a sheet. "
       "A Discord card has no room for them._")
 
-# What the bot keeps: a name per member, and only what an answer reads.
 kept, names = {}, {"10": {"5": "Nova"}}
 see(kept, names, "10", presence("5", "nova", [card("In the menus", "Wizard · LVL 70")]))
 check("storage: a stored name is the display name", kept["10"]["5"][0], "Nova")
@@ -793,7 +766,6 @@ check("each answer starts with its command's character",
            ("ranks", ranks_text(ranks)),
            ("invite", invite_text("42")), ("help", help_text()))), True)
 
-# A full server must stay inside one message, decorations included.
 many = {"%d" % n: ("Player%03d" % n, presence(str(n), "p%d" % n, [
     card("Greater Rift 87", "Barb · LVL 70 · Paragon 812 · HC")])) for n in range(120)}
 for name, text in (("board", board_text(many)), ("top", top_text(many)),
@@ -814,7 +786,6 @@ for mode in (True, False):
     check("length: /ranks stays under 2000 with 120 players (%s)" % ("hardcore" if mode else "softcore"),
           len(shown_text) < 2000 and note_ok, True)
 
-# The endpoint itself: no key means 403 for a body that would otherwise be good.
 async def endpoint_checks():
     from aiohttp.test_utils import TestClient, TestServer
     sheets = {}

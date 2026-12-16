@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Checks tools/doctor.sh on temporary data folders. No game files are touched.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -11,7 +10,6 @@ trap 'rm -rf "$work"' EXIT
 fail() { echo "FAIL: $1"; exit 1; }
 ok() { echo "ok   $1"; }
 
-# A folder with spaces, settings, a log, and all seven drop files.
 data="$work/My Data Folder"
 recomp="$work/My Game Folder"
 mkdir -p "$data/saves" "$data/logs"
@@ -50,13 +48,10 @@ printf '%s\n' "$out" | grep -Fq "log: connected" || fail "connected RESULT state
 case "$out" in *"Fix:"*) fail "a connected log should not print a Fix line" ;; esac
 ok "report, hashes, log lines, one RESULT line and hidden key"
 
-# The log's newest Discord state names the problem and the doctor prints a Fix for it.
 log_data="$work/Log Data"
 mkdir -p "$log_data/saves" "$log_data/logs"
 printf 'discord = 1\n' > "$log_data/saves/mods.txt"
 
-# A connected line below a later failure must not hide the failure; a transient line after
-# the failure must not hide it either.
 printf '%s\n' \
     'discord: connected' \
     'discord: the connection closed; reconnecting' \
@@ -69,8 +64,7 @@ printf '%s\n' "$out" | grep -Fq "Quit Discord fully (tray icon -> Quit) and open
 printf '%s\n' "$out" | grep -Fq "log: Discord refused connection" || fail "refused RESULT state missing"
 ok "log: refused socket prints the restart/settings fix"
 
-# Each other failure has its own state and fix.
-check_fix() { # <log line> <state in RESULT> <fix part>
+check_fix() {
     printf '%s\n' "$1" > "$log_data/logs/d3.log"
     out=$("$doctor" "$log_data")
     printf '%s\n' "$out" | grep -Fq "log: $2" || fail "state '$2' missing for: $1"
@@ -84,14 +78,13 @@ check_fix "discord: cannot connect: Discord closed the handshake: {\"code\":4000
     "Discord refused handshake" "Discord refused the game's connection"
 check_fix "discord: cannot connect: no Discord socket found (is Discord open?); trying again every 15 seconds" \
     "no Discord socket" "Discord is closed or has no socket"
-# A log from an older build (no "cannot connect" line) still gets the no-socket fix.
+
 check_fix "discord: Discord isn't running (or has no IPC socket); trying again every 15 seconds" \
     "no Discord socket" "Discord is closed or has no socket"
 check_fix "discord: discord_app \"abc\" isn't an application id (a number)" \
     "discord_app bad" "Set discord_app in mods.txt"
 ok "log: taken, empty, handshake, no socket and bad discord_app get fixes"
 
-# A log with no Discord line at all: the game never got to Discord.
 printf '%s\n' 'sheet: posted the sheet (HTTP 200)' > "$log_data/logs/d3.log"
 out=$("$doctor" "$log_data")
 printf '%s\n' "$out" | grep -Fq "State: no Discord line in the log" || fail "no-line state missing"
@@ -99,7 +92,6 @@ printf '%s\n' "$out" | grep -Fq "Fix: The log has no Discord line" || fail "no-l
 printf '%s\n' "$out" | grep -Fq "log: no Discord line" || fail "no-line RESULT state missing"
 ok "log: a log with no Discord line says the game never got to Discord"
 
-# Discord turned off in mods.txt: the no-line fix says to turn it on, not to restart.
 printf 'discord = 0\n' > "$log_data/saves/mods.txt"
 out=$("$doctor" "$log_data")
 printf '%s\n' "$out" | grep -Fq "log: discord off" || fail "discord off log state missing"
@@ -107,7 +99,6 @@ printf '%s\n' "$out" | grep -Fq "Fix: Discord presence is off in mods.txt" || fa
 printf 'discord = 1\n' > "$log_data/saves/mods.txt"
 ok "log: discord off settings get the turn-it-on fix"
 
-# No log yet, found automatically through D3_DATA.
 data2="$work/No Log Data"
 mkdir -p "$data2/saves"
 cat > "$data2/saves/mods.txt" <<'EOF'
@@ -125,7 +116,6 @@ case "$out" in *"no log yet; no log yet"*) fail "RESULT repeats no log yet" ;; e
 case "$out" in *OTHER_SENTINEL_999*) fail "doctor printed a sheet_key value without a log" ;; esac
 ok "missing log and automatic data folder"
 
-# CRLF files and a key with trailing spaces still hide the trimmed key cleanly.
 data_crlf="$work/CRLF Data"
 mkdir -p "$data_crlf/saves" "$data_crlf/logs"
 printf 'discord = 1\r\nsheet_url = https://example.invalid/sheet\r\nsheet_key = SENTINEL_CRLF_KEY  \r\n' > "$data_crlf/saves/mods.txt"
@@ -137,7 +127,6 @@ printf '%s\n' "$out" | grep -Fq "sheet_key          (set, hidden)" || fail "CRLF
 printf '%s\n' "$out" | grep -Fq "RESULT: discord on" || fail "CRLF discord setting not read cleanly"
 ok "trailing-space key and CRLF settings are clean"
 
-# The game also reads "name value"; the doctor must read it too.
 data_space="$work/Space Data"
 mkdir -p "$data_space/saves"
 printf 'discord 1\ndiscord_app 962491557716566056\n' > "$data_space/saves/mods.txt"
@@ -145,7 +134,6 @@ out=$("$doctor" "$data_space")
 printf '%s\n' "$out" | grep -Fq "RESULT: discord on" || fail "name value settings are not read"
 ok "name value settings are read"
 
-# The game treats any value except empty, 0, -, off or false (any case) as on.
 for value in TRUE On yes; do
     data_on="$work/On Data $value"
     mkdir -p "$data_on/saves"
@@ -162,7 +150,6 @@ for value in 0 - off FALSE; do
 done
 ok "on/off values match the game rule in any letter case"
 
-# A data folder without mods.txt prints a report and fails with exit 1.
 data3="$work/Empty Data"
 mkdir -p "$data3/saves" "$data3/logs"
 status=0
@@ -172,7 +159,6 @@ printf '%s\n' "$out" | grep -Fq "no " || fail "missing mods.txt message missing"
 printf '%s\n' "$out" | grep -Fq "RESULT: discord not set in mods.txt" || fail "missing mods.txt result missing"
 ok "missing mods.txt report and exit 1"
 
-# Wrong data folder paths fail with exit 2 and a clear message.
 wrong="$work/Wrong Folder"
 mkdir -p "$wrong"
 for target in "$wrong" "$work/Does Not Exist"; do
@@ -186,7 +172,6 @@ out=$("$doctor" "$data" "$work/No Game Here" 2>&1) || status=$?
 [ "$status" -eq 2 ] || fail "wrong game path exit was $status, wanted 2"
 ok "wrong data and game paths fail cleanly"
 
-# The live socket check: a stale socket file is not reported as open, and a live one is.
 if ls /tmp/discord-ipc-* >/dev/null 2>&1; then
     echo "skip  live socket checks: /tmp has discord-ipc-*"
 elif ! command -v python3 >/dev/null 2>&1; then
@@ -204,7 +189,7 @@ PY
     printf '%s\n' "$out" | grep -Fq "Discord: socket file present, but it refuses connections" || fail "stale socket not named as refused"
     printf '%s\n' "$out" | grep -Fq "RESULT: discord on; Discord socket refused" || fail "stale socket RESULT wrong"
     case "$out" in *"Discord open"*) fail "stale socket reported as open" ;; esac
-    # A live listener answers the probe.
+
     python3 - "$sock_work/open/discord-ipc-0" <<'PY' &
 import socket, sys
 s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

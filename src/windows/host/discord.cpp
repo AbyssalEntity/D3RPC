@@ -1,12 +1,3 @@
-// Discord presence: the player's card, on their Discord profile (setting discord, on by
-// default; src/mods/presence.cpp builds the text). This talks to Discord's desktop program
-// over its local IPC socket (a named pipe on Windows, a Unix socket elsewhere); nothing goes
-// over the network except the sheet (src/host/sheet_post.h), and only with sheet_url and
-// sheet_key set. The application id is discord_app; its art names are discord_image and the
-// difficulty keys from presence.cpp. A thread of its own connects, sends the newest presence
-// when it changes, checks the connection every 15 seconds, retries every 15 seconds while
-// Discord is closed, and reconnects every 15 minutes so a card that stops showing is picked
-// up again.
 #include "presence_activity.h"
 #include "../compat/d3_mod_settings.h"
 #include "sheet_post.h"
@@ -28,27 +19,18 @@
 #define D3_NO_DISCORD 1
 #endif
 
-// How often an unchanged presence checks that its Discord connection is still open. A test
-// build can set a smaller value.
 #ifndef D3_DISCORD_IDLE_SECONDS
 #define D3_DISCORD_IDLE_SECONDS 15
 #endif
 
-// The shortest gap between two SET_ACTIVITY frames: Discord allows about five in twenty
-// seconds. A test build can set a smaller value.
 #ifndef D3_DISCORD_SEND_SECONDS
 #define D3_DISCORD_SEND_SECONDS 15
 #endif
 
-// How often the Discord connection is closed and opened again, so a card that stops
-// showing while Discord stays open, or Discord opened later, is picked up. A test build
-// can set a smaller value.
 #ifndef D3_DISCORD_RECHECK_SECONDS
 #define D3_DISCORD_RECHECK_SECONDS 900
 #endif
 
-// How long a failed connection waits before it is tried again. A test build can set a
-// smaller value, to check that a repeated failure is still written only once.
 #ifndef D3_DISCORD_RETRY_SECONDS
 #define D3_DISCORD_RETRY_SECONDS 15
 #endif
@@ -75,14 +57,11 @@ namespace {
 
 #ifndef D3_NO_DISCORD
 
-// The presence thread is detached, so it can still be inside wait_for when the game quits.
-// These two are made once and never destroyed: a static destroyed under that thread would
-// crash at exit. The program ends soon after, so what stays is of no use to anyone.
 std::mutex & g_mutex = *new std::mutex;
 std::condition_variable & g_wake = *new std::condition_variable;
-std::string g_wanted;      // the newest presence, as SET_ACTIVITY's activity (or "null")
+std::string g_wanted;
 bool g_started;
-std::atomic<long long> g_since{0};  // when the game started, Unix seconds: Discord shows the time played
+std::atomic<long long> g_since{0};
 
 std::string Escape(const char * s);
 
@@ -162,16 +141,14 @@ std::string Escape(const char * s)
     return out;
 }
 
-// Why a connection is not up. Each reason has one clear log line, written once when the
-// state changes, so a support log says what went wrong and the doctor can name the fix.
 enum ConnectFailure
 {
     kConnectedOk = 0,
-    kNoSocket,        // no discord-ipc-* pipe anywhere: Discord is closed or still starting
-    kRefused,         // not used on Windows: a named pipe disappears with its process
-    kTaken,           // the pipe is busy, blocked, or answered with something that is not Discord
-    kEmpty,           // connected, but the pipe gave no answer at all
-    kClosedByDiscord, // Discord answered the handshake with a CLOSE or error frame
+    kNoSocket,
+    kRefused,
+    kTaken,
+    kEmpty,
+    kClosedByDiscord,
 };
 
 void LogConnectFailure(int reason, const std::string & reply)
@@ -212,8 +189,7 @@ void LogConnectFailure(int reason, const std::string & reply)
 }
 
 #ifdef _WIN32
-// The first pipe index to try. A test moves it off 0, where a Discord the player runs would
-// answer first and never be seen by the stand-in (tests: -DD3_DISCORD_PIPE_FIRST=5).
+
 #ifndef D3_DISCORD_PIPE_FIRST
 #define D3_DISCORD_PIPE_FIRST 0
 #endif
@@ -221,34 +197,27 @@ void LogConnectFailure(int reason, const std::string & reply)
 using Connection = HANDLE;
 const Connection kNone = INVALID_HANDLE_VALUE;
 
-// One event for the overlapped send and read. Only the presence thread holds the connection,
-// so one event is enough. It is made once and never closed, as the connection is the last
-// thing the program uses it for.
 HANDLE IoEvent()
 {
     static HANDLE s_event = CreateEventW(NULL, TRUE, FALSE, NULL);
     return s_event;
 }
 
-// Waits for one overlapped operation, at most <ms> milliseconds.
 bool WaitForIo(Connection c, OVERLAPPED & ov, DWORD ms)
 {
     if (WaitForSingleObject(ov.hEvent, ms) == WAIT_OBJECT_0)
     {
         return true;
     }
-    CancelIoEx(c, &ov);   // a Discord that stopped answering: this frame is lost, not waited for
+    CancelIoEx(c, &ov);
     return false;
 }
 
-// Tries every pipe index, so running Discord behind a busy pipe is still found. When none
-// answers, <failure> says why: no pipe (Discord is closed), or busy/blocked.
 Connection Open(int & failure)
 {
     failure = kNoSocket;
     bool sawTaken = false;
-    // Discord that is starting leaves its pipe busy for a moment. Wait for it, rather than the
-    // whole retry loop, which is fifteen seconds.
+
     const ULONGLONG deadline = GetTickCount64() + 2000;
     for (int i = D3_DISCORD_PIPE_FIRST; i < D3_DISCORD_PIPE_FIRST + 10; i++)
     {
@@ -265,7 +234,7 @@ Connection Open(int & failure)
             const DWORD err = GetLastError();
             if (err != ERROR_FILE_NOT_FOUND)
             {
-                sawTaken = true;   // busy, blocked, or another pipe error
+                sawTaken = true;
             }
             if (err != ERROR_PIPE_BUSY || GetTickCount64() > deadline ||
                 !WaitNamedPipeW(name, 200))
@@ -283,8 +252,7 @@ Connection Open(int & failure)
 
 bool WriteAll(Connection c, const void * data, size_t n)
 {
-    // A pipe write waits forever, as a pipe read does. Overlapped, with the same five seconds
-    // as the read, so a Discord that stops reading cannot hold the presence thread.
+
     const char * p = static_cast<const char *>(data);
     while (n)
     {
@@ -312,7 +280,7 @@ bool WriteAll(Connection c, const void * data, size_t n)
 
 bool ReadAll(Connection c, void * data, size_t n)
 {
-    // A whole frame has five seconds, as the socket reads have on the other systems.
+
     char * p = static_cast<char *>(data);
     const ULONGLONG deadline = GetTickCount64() + 5000;
     while (n)
@@ -322,7 +290,7 @@ bool ReadAll(Connection c, void * data, size_t n)
         ResetEvent(ov.hEvent);
         if (!ReadFile(c, p, static_cast<DWORD>(n), NULL, &ov) && GetLastError() != ERROR_IO_PENDING)
         {
-            return false;   // the pipe closed
+            return false;
         }
         const ULONGLONG now = GetTickCount64();
         if (now >= deadline || !WaitForIo(c, ov, static_cast<DWORD>(deadline - now)))
@@ -345,7 +313,6 @@ void Close(Connection c)
     CloseHandle(c);
 }
 
-// True when the pipe is still open; bReadable says whether a frame is waiting.
 bool IdleWait(Connection c, bool & bReadable)
 {
     DWORD available = 0;
@@ -360,9 +327,6 @@ bool IdleWait(Connection c, bool & bReadable)
 using Connection = int;
 const Connection kNone = -1;
 
-// Tries every path and index, so running Discord behind a stale discord-ipc-0 is still found.
-// When none answers, <failure> says why: no socket file, a refused (stale) file, a busy or
-// non-Discord socket, or another socket error.
 Connection Open(int & failure)
 {
     failure = kNoSocket;
@@ -405,8 +369,7 @@ Connection Open(int & failure)
                 int one = 1;
                 setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 #endif
-                // A connect waits in the socket's queue: Discord that is busy must not hang this
-                // thread, so the socket waits two seconds for it and no more.
+
                 const int flags = fcntl(s, F_GETFL, 0);
                 bool connected = false;
                 if (flags >= 0 && fcntl(s, F_SETFL, flags | O_NONBLOCK) == 0)
@@ -444,24 +407,22 @@ Connection Open(int & failure)
                         }
                         else
                         {
-                            sawTaken = true;   // the queue stayed full: Discord or another program is busy
+                            sawTaken = true;
                         }
                     }
                     else if (errno == ECONNREFUSED)
                     {
-                        sawRefused = true;   // a socket file with no listener: a stale file
+                        sawRefused = true;
                     }
                     else if (errno != ENOENT && errno != ENOTDIR)
                     {
-                        sawTaken = true;     // busy, blocked, or another socket error
+                        sawTaken = true;
                     }
-                    fcntl(s, F_SETFL, flags);   // a waiting socket again, with the timeouts below
+                    fcntl(s, F_SETFL, flags);
                 }
                 if (connected)
                 {
-                    // Discord that stops answering must not hang this thread: a send or a read
-                    // gives up after five seconds, as a closed connection does, and the loop
-                    // connects again.
+
                     struct timeval tv;
                     tv.tv_sec = 5;
                     tv.tv_usec = 0;
@@ -518,7 +479,6 @@ void Close(Connection c)
     close(c);
 }
 
-// True when the socket is still open; bReadable says whether a frame is waiting.
 bool IdleWait(Connection c, bool & bReadable)
 {
     struct pollfd pfd;
@@ -563,7 +523,6 @@ bool Send(Connection c, uint32_t op, const std::string & json)
     return WriteAll(c, head, 8) && WriteAll(c, json.data(), json.size());
 }
 
-// One frame back. Its text is only looked at for an error, which is logged.
 bool Receive(Connection c, uint32_t & op, std::string & json)
 {
     unsigned char head[8];
@@ -581,8 +540,6 @@ bool Receive(Connection c, uint32_t & op, std::string & json)
     return n == 0 || ReadAll(c, &json[0], n);
 }
 
-// An idle connection must still be usable: no EOF, no error, no CLOSE frame. Other frames
-// that arrive while idle are read and dropped; a PING gets its PONG.
 bool ConnectionAlive(Connection c)
 {
     for (;;)
@@ -614,7 +571,7 @@ void Run()
     Connection c = kNone;
     std::string sent;
     int nonce = 0;
-    int toldFailure = -1;   // the last failure reason written, or -1 for none
+    int toldFailure = -1;
     bool toldApp = false;
     auto lastSent = std::chrono::steady_clock::now() - std::chrono::seconds(D3_DISCORD_SEND_SECONDS);
     auto lastRecheck = std::chrono::steady_clock::now();
@@ -655,8 +612,7 @@ void Run()
         toldApp = false;
         if (c != kNone && wanted == sent && !ConnectionAlive(c))
         {
-            // Discord closed the connection while the presence did not change. Reconnect now
-            // instead of waiting for the next presence: the card comes back by itself.
+
             fputs("discord: the connection closed; reconnecting\n", stderr);
             Close(c);
             c = kNone;
@@ -666,8 +622,7 @@ void Run()
         if (c != kNone && wanted != "null" &&
             std::chrono::steady_clock::now() - lastRecheck >= std::chrono::seconds(D3_DISCORD_RECHECK_SECONDS))
         {
-            // Discord can stay connected and stop showing the card, or be opened again
-            // later. Close and open the socket again, then send the same presence.
+
             fputs("discord: rechecking for Discord\n", stderr);
             Close(c);
             c = kNone;
@@ -679,7 +634,7 @@ void Run()
         {
             if (wanted == "null")
             {
-                sent = wanted;   // nothing to show and nothing connected: nothing to do
+                sent = wanted;
                 continue;
             }
             int failure = kConnectedOk;
@@ -713,7 +668,7 @@ void Run()
                 g_wake.wait_for(lock, std::chrono::seconds(D3_DISCORD_RETRY_SECONDS));
                 continue;
             }
-            d3_sheet_host::RememberUser(reply.c_str());   // the READY frame holds the user id
+            d3_sheet_host::RememberUser(reply.c_str());
             fputs("discord: connected\n", stderr);
             toldFailure = -1;
             lastRecheck = std::chrono::steady_clock::now();
@@ -731,7 +686,7 @@ void Run()
         char head[96];
         snprintf(head, sizeof head, "{\"cmd\":\"SET_ACTIVITY\",\"nonce\":\"%d\",\"args\":{\"pid\":%u,\"activity\":", ++nonce,
                  pid);
-        // Discord takes about five updates in twenty seconds; one every fifteen cannot be refused.
+
         const auto due = lastSent + std::chrono::seconds(D3_DISCORD_SEND_SECONDS);
         if (std::chrono::steady_clock::now() < due)
         {
@@ -742,33 +697,29 @@ void Run()
         std::string reply;
         if (!Send(c, 1, head + wanted + "}}") || !Receive(c, op, reply))
         {
-            // A closed connection, or one that stopped answering for five seconds: either way
-            // this update is dropped, never waited for, and the loop connects again.
+
             fputs("discord: the connection closed or Discord stopped answering; this update is "
                   "dropped, trying again in 15 seconds\n",
                   stderr);
             Close(c);
             c = kNone;
-            sent.clear();   // sent again once connected again
+            sent.clear();
             continue;
         }
         if (reply.find("\"evt\":\"ERROR\"") != std::string::npos)
         {
             fprintf(stderr, "discord: %s\n", reply.c_str());
-            sent.clear();   // not sent after all: try it again after the pause
+            sent.clear();
             continue;
         }
         sent = wanted;
     }
 }
 
-#endif  // D3_NO_DISCORD
+#endif
 
-}  // namespace
+}
 
-// details: the first line (NULL: show nothing); state: the second; party: a number of partyMax
-// (the hero's experience percent when alone, the players in the game when not; partyMax 0 shows
-// nothing). Cheap: the text is handed to the presence thread, which sends it when it changes.
 extern "C" void d3_presence(const D3PresenceActivity * ptActivity)
 {
 #ifdef D3_NO_DISCORD
@@ -802,7 +753,7 @@ extern "C" void d3_presence(const D3PresenceActivity * ptActivity)
     }
     if (!g_since)
     {
-        g_since = static_cast<long long>(time(NULL));   // only this caller's thread writes it
+        g_since = static_cast<long long>(time(NULL));
     }
     std::string activity = "null";
     if (details)
@@ -812,20 +763,19 @@ extern "C" void d3_presence(const D3PresenceActivity * ptActivity)
         {
             activity += ",\"state\":\"" + Escape(state) + "\"";
         }
-        if (partyMax > 0 && party >= 0 && partyMax >= party)   // (0 of 100 shows too: 0% XP)
+        if (partyMax > 0 && party >= 0 && partyMax >= party)
         {
-            // The id makes Discord show the numbers as a party of that size.
+
             activity += ",\"party\":{\"id\":\"d3\",\"size\":[" + std::to_string(party) + "," + std::to_string(partyMax) + "]}";
         }
-        // The pictures, by the names they were uploaded under (Rich Presence, Art Assets).
+
         std::string assets;
-        // The mod names the large picture when it has one for where the hero is (the keys act1 to
-        // act5 and rift); the setting discord_image is the one for everywhere else.
+
         const char * image = largeImage && *largeImage ? largeImage : d3_mod_str("discord_image");
         if (*image)
         {
             assets += "\"large_image\":\"" + Escape(image) + "\"";
-            if (largeText && *largeText)   // the mission there is one: no hover otherwise
+            if (largeText && *largeText)
             {
                 assets += ",\"large_text\":\"" + Escape(largeText) + "\"";
             }

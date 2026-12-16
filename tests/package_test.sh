@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Checks what tools/package.sh builds: both system zips, their files, manifests
-# and checksums. It builds in a temporary folder; dist/ is untouched.
-#
-#   ./tests/package_test.sh [root, default: this repo]
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -53,15 +49,12 @@ root, dist = sys.argv[1], sys.argv[2]
 problems = []
 PREFIX = "D3RPC/"
 
-
 def sha256(data):
     return hashlib.sha256(data).hexdigest()
-
 
 def read(path):
     with open(path, "rb") as f:
         return f.read()
-
 
 sums = {}
 with open(os.path.join(dist, "SHA256SUMS.txt"), encoding="utf-8") as f:

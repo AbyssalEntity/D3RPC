@@ -1,32 +1,20 @@
-// The sheet's send: one HTTPS POST to the bot's endpoint (POST /sheet) with X-Sheet-Key.
-// src/mods/presence.cpp builds the JSON (src/host/sheet_json.h); Discord's user id comes from
-// its READY frame, which discord.cpp passes in. Nothing is posted until sheet_url and
-// sheet_key are both set; with either missing, one log line says the sheet is off. A sheet is
-// posted when it changes, and again every 60 to 90 seconds so the bot, which keeps one for
-// five minutes, still has it. The network code adds no link library: WinHTTP on Windows,
-// dlopen of libssl/libcrypto on Linux; a system without one sends nothing and says so once.
 #ifndef D3_SHEET_POST_H
 #define D3_SHEET_POST_H
 
-#include "sheet_json.h"                   // D3Sheet's JSON, d3_sheet, d3_discord_user_id
-#include "../compat/d3_mod_settings.h"    // d3_mod_str: sheet_url, sheet_key
+#include "sheet_json.h"
+#include "../compat/d3_mod_settings.h"
 
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-// The Discord code is off for these (discord.cpp), and so is the sheet: they share the host
-// file. macOS has no transport here either; the two zips are Windows and Linux.
 #if defined(D3_NO_DISCORD) || defined(__ANDROID__) || defined(D3_IOS) || \
     defined(D3_HEADLESS_HOST) || defined(D3_DEDICATED_PROBE) || \
     (!defined(_WIN32) && !defined(__linux__))
 #define D3_SHEET_NO_SEND 1
 #endif
 
-// True only when both sheet_url and sheet_key are set (declared in sheet_json.h for
-// presence.cpp). The first time either is missing, say so once in the game log: with either
-// one empty, the sheet is off and nothing is sent.
 bool d3_sheet_enabled()
 {
     const char * szUrl = d3_mod_str("sheet_url");
@@ -49,7 +37,7 @@ bool d3_sheet_enabled()
 
 namespace d3_sheet_host
 {
-inline void RememberUser(const char *) {}   // discord.cpp calls this after its READY frame
+inline void RememberUser(const char *) {}
 }
 
 extern "C" size_t d3_discord_user_id(char * szOut, size_t cbOut)
@@ -98,8 +86,6 @@ extern "C" void d3_sheet(const char * szJson)
 namespace d3_sheet_host
 {
 
-// ---- the address ----
-
 struct ParsedUrl
 {
     bool bHttps;
@@ -108,13 +94,11 @@ struct ParsedUrl
     char szPath[1024];
 };
 
-inline bool BadByte(char ch)   // a space, a control byte or DEL: never in a URL or a header
+inline bool BadByte(char ch)
 {
     return static_cast<unsigned char>(ch) <= 0x20 || static_cast<unsigned char>(ch) == 0x7F;
 }
 
-// http://host[:port]/path, or https://. No user name, IPv6 brackets, query or fragment: the
-// endpoint is one plain address, and anything else is a mistake worth a clear log line.
 inline bool ParseUrl(const char * szUrl, ParsedUrl & tUrl, char * szWhy, size_t cbWhy)
 {
     if (!szUrl || !*szUrl)
@@ -220,7 +204,6 @@ inline bool ParseUrl(const char * szUrl, ParsedUrl & tUrl, char * szWhy, size_t 
     return true;
 }
 
-// The key travels in a header: no newline may get in, and a very long one is refused.
 inline bool KeyOk(const char * szKey, char * szWhy, size_t cbWhy)
 {
     if (!szKey || !*szKey)
@@ -284,7 +267,6 @@ inline bool HasFirstLine(const char * p, size_t n)
     return false;
 }
 
-// The HTTP status in the answer's first line, or 0 when there is no line worth reading.
 inline int StatusOf(const char * p, size_t n)
 {
     if (n < 12 || strncmp(p, "HTTP/", 5) != 0)
@@ -292,7 +274,7 @@ inline int StatusOf(const char * p, size_t n)
         return 0;
     }
     const char * szSpace = static_cast<const char *>(memchr(p, ' ', n));
-    if (!szSpace || static_cast<size_t>(szSpace - p) + 4 > n)   // room for the 3 digits
+    if (!szSpace || static_cast<size_t>(szSpace - p) + 4 > n)
     {
         return 0;
     }
@@ -309,8 +291,6 @@ inline int StatusOf(const char * p, size_t n)
 }
 
 #ifdef _WIN32
-
-// ---- Windows: WinHTTP, from winhttp.dll, so the build needs no import library ----
 
 struct WinHttpApi
 {
@@ -486,9 +466,6 @@ inline int HttpPost(const ParsedUrl & tUrl, const char * szKey, const char * szB
 
 #else
 
-// ---- Linux: OpenSSL, from libssl/libcrypto with dlopen, so the build needs no headers or
-// ---- link library of its own. The functions below are its stable C entry points.
-
 struct ssl_ctx_st;
 struct ssl_st;
 struct ssl_method_st;
@@ -602,8 +579,6 @@ inline bool IsIpLiteral(const char * szHost)
     return bDot;
 }
 
-// A connection with limits: ten seconds to connect, ten to send and thirty to read. The sheet
-// thread has nothing else to do, so a slow host start cannot hurt the game.
 inline int ConnectTcp(const ParsedUrl & tUrl, char * szWhy, size_t cbWhy)
 {
     char szPort[16];
@@ -750,7 +725,7 @@ inline int HttpsPost(const ParsedUrl & tUrl, const std::string & sRequest, char 
         return 0;
     }
     ptApi->SetDefaultVerifyPaths(ptCtx);
-    ptApi->SetVerify(ptCtx, 1, (VerifyCallback)0);   // SSL_VERIFY_PEER, with the system's signers
+    ptApi->SetVerify(ptCtx, 1, (VerifyCallback)0);
     ssl_st * ptSsl = ptApi->NewSsl(ptCtx);
     if (!ptSsl)
     {
@@ -770,14 +745,14 @@ inline int HttpsPost(const ParsedUrl & tUrl, const std::string & sRequest, char 
         else
         {
             ptApi->Set1Host(ptParam, tUrl.szHost, 0);
-            // The name the server has a certificate for (SNI), and its host name above.
-            ptApi->Ctrl(ptSsl, 55, 0, const_cast<char *>(tUrl.szHost));   // SSL_CTRL_SET_TLSEXT_HOSTNAME
+
+            ptApi->Ctrl(ptSsl, 55, 0, const_cast<char *>(tUrl.szHost));
         }
     }
     int nStatus = 0;
     if (ptApi->Connect(ptSsl) != 1)
     {
-        // A rejected certificate ends the handshake; say which is wrong, not just "failed".
+
         if (ptApi->GetVerifyResult(ptSsl) != 0)
         {
             snprintf(szWhy, cbWhy, "the TLS certificate of %s did not check out", tUrl.szHost);
@@ -873,11 +848,9 @@ inline int HttpPost(const ParsedUrl & tUrl, const char * szKey, const char * szB
     return nStatus;
 }
 
-#endif  // _WIN32
+#endif
 
-// ---- the newest sheet, and the thread that posts it ----
-
-inline std::mutex & SheetMutex()   // never destroyed: the sheet thread is detached (see discord.cpp)
+inline std::mutex & SheetMutex()
 {
     static std::mutex * p = new std::mutex;
     return *p;
@@ -907,16 +880,12 @@ inline bool & ThreadStarted()
     return *p;
 }
 
-// Every new sheet bumps this. The thread waits for a bump, so a sheet handed over while the
-// thread is posting (and cannot see a notification) is not missed.
 inline unsigned long long & SheetVersion()
 {
     static unsigned long long * p = new unsigned long long(0);
     return *p;
 }
 
-// The READY frame holds Discord's user id, the key of a sheet: ..."user":{"id":"123..."...}.
-// Only digits, at most twenty, as a Discord id is.
 inline void RememberUser(const char * szReply)
 {
     if (!szReply)
@@ -946,7 +915,7 @@ inline void RememberUser(const char * szReply)
     {
         return;
     }
-    const char * szUserEnd = strchr(p, '}');   // the id is a field of the user object
+    const char * szUserEnd = strchr(p, '}');
     const char * szId = strstr(p, "\"id\"");
     if (!szId || (szUserEnd && szId > szUserEnd))
     {
@@ -989,7 +958,7 @@ inline void RememberUser(const char * szReply)
 inline void SheetRun()
 {
     using Clock = std::chrono::steady_clock;
-    std::string sSent;   // the sheet the bot last took
+    std::string sSent;
     Clock::time_point tLastSent = Clock::now() - std::chrono::seconds(3600);
     bool bFailing = false;
     bool bSaid = false;
@@ -1003,8 +972,7 @@ inline void SheetRun()
         const char * szKey = d3_mod_str("sheet_key");
         if (!szUrl || !*szUrl || !szKey || !*szKey || sWanted.empty())
         {
-            // No address, no key or no sheet: nothing is posted, and the next sheet goes at
-            // once when both settings are back.
+
             sSent.clear();
             tLastSent = Clock::now() - std::chrono::seconds(3600);
             bFailing = false;
@@ -1018,7 +986,7 @@ inline void SheetRun()
             lock.lock();
             SheetWake().wait_for(lock, std::chrono::seconds(30),
                                  [nSeen] { return SheetVersion() != nSeen; });
-            continue;   // the bot has this sheet, and it is still fresh there
+            continue;
         }
         char szWhy[160] = "";
         ParsedUrl tUrl = {};
@@ -1028,9 +996,7 @@ inline void SheetRun()
             nStatus = HttpPost(tUrl, szKey, sWanted.data(), sWanted.size(), szWhy, sizeof szWhy);
             if (nStatus == 0 || nStatus >= 500)
             {
-                // a free host's address sleeps when idle: the first request wakes it and can
-                // time out. One more try, five seconds later. The settings and the sheet are
-                // read again first: a sheet turned off during the wait must not go out.
+
                 std::this_thread::sleep_for(std::chrono::seconds(5));
                 const char * szUrlNow = d3_mod_str("sheet_url");
                 const char * szKeyNow = d3_mod_str("sheet_key");
@@ -1091,7 +1057,7 @@ inline void SheetRun()
     }
 }
 
-}  // namespace d3_sheet_host
+}
 
 extern "C" size_t d3_discord_user_id(char * szOut, size_t cbOut)
 {
@@ -1110,20 +1076,18 @@ extern "C" size_t d3_discord_user_id(char * szOut, size_t cbOut)
     return sId.size();
 }
 
-// The sheet to post, or NULL for none. Cheap: the text is copied for the sheet thread, which
-// posts it when it changed (and again every 60 to 90 seconds while the game runs).
 extern "C" void d3_sheet(const char * szJson)
 {
     if (szJson && (strlen(szJson) > D3_SHEET_MAX))
     {
-        szJson = NULL;   // more than the endpoint takes: never sent
+        szJson = NULL;
     }
     {
         std::lock_guard<std::mutex> lock(d3_sheet_host::SheetMutex());
         std::string sNew = (szJson && *szJson) ? std::string(szJson) : std::string();
         if (d3_sheet_host::WantedJson() == sNew && (d3_sheet_host::ThreadStarted() || sNew.empty()))
         {
-            return;   // nothing new, and no thread to start: no wake-up either
+            return;
         }
         d3_sheet_host::WantedJson() = sNew;
         d3_sheet_host::SheetVersion()++;
@@ -1136,6 +1100,6 @@ extern "C" void d3_sheet(const char * szJson)
     d3_sheet_host::SheetWake().notify_all();
 }
 
-#endif  // D3_SHEET_NO_SEND
+#endif
 
-#endif  // D3_SHEET_POST_H
+#endif

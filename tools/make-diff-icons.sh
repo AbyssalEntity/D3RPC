@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# Rebuild the 20 Discord small-picture icons from a recording of the game's
-# difficulty pane. Each icon is the round medallion of the lit panel: the red
-# glass, the gold skull and the game's own numeral, cut inside the dark rim so
-# no outer ring shows.
-#
-# Usage: ./make-diff-icons.sh "/path/to/recording.mp4"
-#
-# The video must be 1920x1080 and must select every difficulty in turn.
-# Each entry below is "<key>:<seconds>", the time where that difficulty is
-# selected and the panel has finished lighting up.
 set -euo pipefail
 
 VID=${1:?usage: make-diff-icons.sh <video>}
@@ -17,7 +7,6 @@ mkdir -p "$OUT"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
-# key:seconds
 TIMES="
 diff_normal:28.75
 diff_hard:23.75
@@ -41,9 +30,6 @@ diff_torment15:3.75
 diff_torment16:2.25
 "
 
-# Geometry in the 1920x1080 frame. The medallion of every panel sits on the same
-# row; only its column changes. RING is the dark rim, CUT is where the picture
-# stops, one pixel inside the rim, so no ring is seen in the icon.
 CY=338
 RING=51
 CUT=50
@@ -55,15 +41,12 @@ for entry in $TIMES; do
   frame="$TMP/$key.png"
   ffmpeg -v error -ss "$secs" -i "$VID" -frames:v 1 "$frame"
 
-  # Rough column: the lit panel is the brightest part of the row of panels.
   rough=$(magick "$frame" -crop 1000x190+700+250 +repage \
             -filter box -resize 50x1! -depth 8 txt:- \
           | tail -n +2 \
           | awk -F'[,:() ]+' '{print 700+$1*20+10, $4}' \
           | sort -k2 -nr | head -1 | cut -d' ' -f1)
 
-  # Exact column: the dark rim of the medallion is darkest on that circle, and
-  # the glass inside it is brighter.
   cx=$(magick "$frame" -crop 120x120+$(( rough - 60 ))+$(( CY - 60 )) +repage \
          -depth 8 txt:- \
        | tail -n +2 \
@@ -86,7 +69,6 @@ for entry in $TIMES; do
            print left + bx
          }')
 
-  # Snap to the five column slots, so every icon sits on the same pixel grid.
   cx=$(( 776 + 177 * ( (cx - 688) / 177 ) ))
 
   magick "$frame" -crop ${BOX}x${BOX}+$(( cx - CUT ))+$(( CY - CUT )) +repage \
@@ -101,7 +83,6 @@ for entry in $TIMES; do
   printf '%-18s %5ss  medallion x=%s\n' "$key" "$secs" "$cx"
 done
 
-# Contact sheet with the key under each icon, so the names can be checked.
 rm -rf "$TMP/tiles" && mkdir -p "$TMP/tiles"
 for f in "$OUT"/diff_*.webp; do
   name=$(basename "$f" .webp); name=${name#diff_}

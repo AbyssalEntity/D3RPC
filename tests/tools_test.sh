@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Checks the shared helper tool (tools/d3rpc.py) through its Linux wrappers:
-# find-data, check, settings read/write/unset/menu, hidden keys, and that only
-# the given temporary copy of mods.txt is changed. No game files are touched.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -41,7 +38,6 @@ done
 mods_before=$(sha256sum "$data/saves/mods.txt")
 repo_settings_before=$(sha256sum "$root/settings/mods.txt")
 
-# find-data: D3_DATA wins; a bad D3_DATA fails cleanly.
 out=$(D3_DATA="$data" "$root/tools/find-data.sh")
 [ "$out" = "$data" ] || fail "D3_DATA did not pick the data folder: $out"
 status=0
@@ -50,7 +46,6 @@ err=$(D3_DATA="$work/No Such Data" "$root/tools/find-data.sh" 2>&1 >/dev/null) |
 case "$err" in *"is not a data folder"*) ;; *) fail "bad D3_DATA message missing: $err" ;; esac
 ok "find-data: D3_DATA and a wrong D3_DATA"
 
-# find-data: search roots, prefer the folder with our settings, list the other.
 mkdir -p "$work/games/A/recompdata/saves" "$work/games/B/recompdata/saves"
 printf 'discord = 1\n' > "$work/games/A/recompdata/saves/mods.txt"
 printf 'discord_app = 962491557716566056\n' > "$work/games/B/recompdata/saves/mods.txt"
@@ -64,7 +59,6 @@ err=$("$root/tools/find-data.sh" "$work/emptyroot" 2>&1 >/dev/null) || status=$?
 case "$err" in *"no data folder found"*) ;; *) fail "no data folder message missing: $err" ;; esac
 ok "find-data: search, preference and not-found"
 
-# check: settings, keys, log lines, drop files, hidden key and token.
 out=$("$root/tools/check.sh" "$data" "$recomp")
 printf '%s\n' "$out" | grep -Fq "discord            1" || fail "check discord line missing"
 printf '%s\n' "$out" | grep -Fq "sheet_key          (set, 18 bytes)" || fail "check sheet_key size missing"
@@ -77,7 +71,6 @@ case "$out" in *SENTINEL_TOKEN_abc*) fail "check printed a token value" ;; esac
 [ "$(sha256sum "$data/saves/mods.txt")" = "$mods_before" ] || fail "check changed mods.txt"
 ok "check: settings, drop files, hidden key and token"
 
-# check: missing mods.txt fails with exit 1 and a clear message.
 empty="$work/Empty Data"
 mkdir -p "$empty/saves"
 status=0
@@ -86,7 +79,6 @@ out=$("$root/tools/check.sh" "$empty" 2>&1) || status=$?
 case "$out" in *"Start the game once"*) ;; *) fail "check missing mods message missing: $out" ;; esac
 ok "check: missing mods.txt"
 
-# check: no data folder prints usage and exit 2 (find-data's own error is hidden).
 status=0
 out=$(D3_DATA="$work/No Such Data" "$root/tools/check.sh" 2>&1) || status=$?
 [ "$status" -eq 2 ] || fail "check no data exit was $status, wanted 2"
@@ -94,7 +86,6 @@ case "$out" in *"usage: "*"<path to the game's data folder"*) ;; *) fail "check 
 case "$out" in *"find-data:"*) fail "check showed find-data's own error" ;; esac
 ok "check: no data folder usage"
 
-# settings: list, get, set, unset on a temporary copy.
 copy="$work/Settings Copy"
 mkdir -p "$copy/saves"
 cp "$data/saves/mods.txt" "$copy/saves/mods.txt"
@@ -119,7 +110,6 @@ if grep -Fq "discord_language" "$copy/saves/mods.txt"; then fail "settings unset
 grep -Fq "sheet_key = SENTINEL_KEY_7f3a9" "$copy/saves/mods.txt" || fail "settings unset lost the key line"
 ok "settings: list, get, set, unset keep other lines"
 
-# settings: duplicate keys collapse to one on set; unset removes all.
 dup="$work/Dup Copy"
 mkdir -p "$dup/saves"
 printf 'discord = 1\ndiscord = 0\nother = x\n' > "$dup/saves/mods.txt"
@@ -132,7 +122,6 @@ if grep -Fq "discord" "$dup/saves/mods.txt"; then fail "settings unset left a du
 grep -Fq "other = x" "$dup/saves/mods.txt" || fail "settings unset lost another line"
 ok "settings: duplicate keys"
 
-# settings: CRLF lines stay CRLF except the changed line; values are read cleanly.
 crlf="$work/CRLF Copy"
 mkdir -p "$crlf/saves"
 printf 'discord = 1\r\ndiscord_image = game\r\n' > "$crlf/saves/mods.txt"
@@ -142,7 +131,6 @@ grep -Fq $'discord = 1\r' "$crlf/saves/mods.txt" || fail "settings set changed a
 [ "$("$root/tools/settings.sh" "$crlf" get discord_image)" = "act1" ] || fail "settings set CRLF value wrong"
 ok "settings: CRLF files"
 
-# settings: menu toggles and asks without putting the prompt into the value.
 menu="$work/Menu Copy"
 mkdir -p "$menu/saves"
 cp "$data/saves/mods.txt" "$menu/saves/mods.txt"
@@ -153,7 +141,6 @@ case "$out" in *SENTINEL_KEY_7f3a9*) fail "menu printed the sheet_key value" ;; 
 [ "$("$root/tools/settings.sh" "$menu" get discord_image)" = "act1" ] || fail "menu picture value wrong"
 ok "settings: menu"
 
-# settings: wrong paths and arguments fail cleanly.
 nodata="$work/No Mods Here"
 mkdir -p "$nodata"
 status=0
@@ -169,8 +156,6 @@ out=$("$root/tools/settings.sh" "$copy" get 2>&1) || status=$?
 [ "$status" -eq 2 ] || fail "settings get without a name exit was $status, wanted 2"
 ok "settings: errors"
 
-# The shared Python tool also runs directly, and the repo's own settings file
-# was never touched by any of these checks.
 out=$(python3 "$root/tools/d3rpc.py" check "$data")
 printf '%s\n' "$out" | grep -Fq "RESULT: discord on." || fail "direct python check failed"
 [ "$(sha256sum "$root/settings/mods.txt")" = "$repo_settings_before" ] || fail "repo settings/mods.txt changed"

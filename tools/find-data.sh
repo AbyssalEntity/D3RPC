@@ -1,15 +1,5 @@
 #!/usr/bin/env bash
-# D3RPC: find the game's data folder (the one that holds saves/ and logs/).
-#
-#   ./tools/find-data.sh                 search the likely places
-#   ./tools/find-data.sh /path/to/games  search these folders instead
-#   D3_DATA=/path ./tools/find-data.sh   this path wins, no search
-#
-# It prints the folder it picked. Exit 0: found. Exit 1: not found.
-#
-# A data folder is one with saves/ and one of saves/mods.txt, logs/d3.log or build/d3.
-# A folder with our settings in it wins over one without. The work is done by
-# tools/d3rpc.py (Python 3).
+# Find the game data folder. Usage: find-data.sh
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

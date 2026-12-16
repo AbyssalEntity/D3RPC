@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
-# D3RPC: make one support report that a player can paste into an issue.
-# It only reads files and checks the Discord socket. It never changes anything.
-#
-#   ./tools/doctor.sh [path to data folder] [path to NSD3Recomp folder]
-#
-# With no paths it finds the data folder the same way check.sh does. The second
-# path is optional; when given, the report lists the seven drop files and their
-# short checksums. The sheet_key value is never printed. The work is done by
-# tools/d3rpc.py (Python 3).
+# Print a support report (sheet_key hidden). Usage: doctor.sh [data folder] [NSD3Recomp folder]
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

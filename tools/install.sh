@@ -1,25 +1,5 @@
 #!/usr/bin/env bash
-# D3RPC: install, repair or uninstall the D3RPC drop on an NSD3Recomp folder.
-#
-#   ./tools/install.sh install   [--recomp DIR] [--data DIR] [--release-dir DIR]
-#                                [--zip FILE] [--version TAG] [--system linux|windows]
-#                                [--skip-version-check]
-#   ./tools/install.sh repair    [--recomp DIR] [--data DIR] [--release-dir DIR]
-#                                [--zip FILE] [--version TAG] [--skip-version-check]
-#   ./tools/install.sh uninstall [--data DIR] [--recomp DIR]
-#
-# With no --recomp or --data, the installer looks for the NSD3Recomp folder and
-# its data folder near the current folder and the usual game places. It copies
-# only the drop's src/recomp files, keeps a backup of every NSD3Recomp file it
-# replaces, keeps the release notes and license files under
-# <data>/d3rpc-installer/drop, and adds only the missing D3RPC lines to
-# saves/mods.txt. It never changes any other save file.
-#
-# Offline use: --release-dir DIR is a folder with D3RPC-linux.zip (or
-# D3RPC-windows.zip) and SHA256SUMS.txt, such as the folder with the downloaded
-# release files. --zip FILE takes one zip and looks for SHA256SUMS.txt beside it.
-# Online use downloads the newest GitHub release; that needs the repository and
-# its releases to be public.
+# D3RPC installer. Run install.sh --help for options.
 set -u
 
 PROG=${0##*/}
@@ -164,7 +144,7 @@ sha256_file() {
     printf '%s\n' "$out"
 }
 
-in_list() {   # in_list <value> <name-of-array>
+in_list() {
     local want=$1 item
     local -n arr=$2
     for item in "${arr[@]+"${arr[@]}"}"; do
@@ -173,7 +153,7 @@ in_list() {   # in_list <value> <name-of-array>
     return 1
 }
 
-add_unique() {   # add_unique <name-of-array> <value>
+add_unique() {
     local name=$1 value=$2
     local -n arr=$name
     if ! in_list "$value" "$name"; then
@@ -281,7 +261,7 @@ find_data() {
         die "no game data folder found. Start NSD3Recomp once, or give it with --data /path/to/data"
     fi
     if [ ${#found[@]} -gt 1 ]; then
-        # Prefer the one that already has an installer state, then one with our settings.
+
         local picked=""
         for hit in "${found[@]}"; do
             if [ -f "$hit/d3rpc-installer/state" ]; then
@@ -308,7 +288,7 @@ find_data() {
     fi
 }
 
-fetch_url() {   # fetch_url <url> <out>
+fetch_url() {
     local url=$1 out=$2
     if command -v curl >/dev/null 2>&1; then
         curl -fsSL --retry 2 -o "$out" "$url" || die "download failed: $url (is the repository public yet?)"
@@ -319,7 +299,7 @@ fetch_url() {   # fetch_url <url> <out>
     fi
 }
 
-verify_zip_sum() {   # verify_zip_sum <zip> <sums>
+verify_zip_sum() {
     local zip=$1 sums=$2 base want="" got line hash name
     [ -f "$sums" ] || die "no checksum file: $sums"
     base=$(basename "$zip")
@@ -342,7 +322,7 @@ verify_zip_sum() {   # verify_zip_sum <zip> <sums>
     say "checksum ok: $base"
 }
 
-extract_zip() {   # extract_zip <zip> <dest>
+extract_zip() {
     local zip=$1 dest=$2
     mkdir -p "$dest"
     if command -v python3 >/dev/null 2>&1; then

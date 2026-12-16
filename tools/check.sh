@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
-# D3RPC: what the game asks Discord to show, and the picture key each name needs.
-# Compare the key names with Rich Presence -> Art Assets on the Discord developer page.
-# Also prints the last discord and sheet lines of the game's log.
-#
-#   ./check.sh /path/to/data [path to the NSD3Recomp folder]
-#
-# With the second path it also lists the seven files and their short checksums, so you
-# can compare them with MANIFEST.txt in the zip, and it says whether the Discord
-# program is open. The work is done by tools/d3rpc.py (Python 3).
+# Check the D3RPC drop and settings. Usage: check.sh [data folder] [NSD3Recomp folder]
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

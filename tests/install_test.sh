@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Checks tools/install.sh on temporary copies: install, idempotent re-run,
-# repair, uninstall, wrong version, bad checksum, missing paths, --zip, the
-# piped one-line form, --system windows, broken manifests and the installer
-# scripts inside the zips. It builds the release zips in a temporary folder and
-# never touches a real game folder.
-#
-#   ./tests/install_test.sh [root, default: this repo]
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -45,7 +38,7 @@ winzip="$work/dist/D3RPC-windows.zip"
 unzip -Z1 "$zip" | grep -qx 'D3RPC/tools/install.sh' || fail "Linux zip lacks tools/install.sh"
 unzip -Z1 "$winzip" | grep -qx 'D3RPC/tools/install.ps1' || fail "Windows zip lacks tools/install.ps1"
 
-make_recomp() {   # make_recomp <folder> <NSD3Recomp version>
+make_recomp() {
     local dir=$1 ver=$2
     mkdir -p "$dir/src/recomp/src/host" "$dir/src/recomp/src/mods" "$dir/src/recomp/src/compat"
     printf 'NSD3Recomp v%s\nNSD3Recomp deadbeef\n' "$ver" > "$dir/release.txt"
@@ -57,7 +50,7 @@ make_recomp() {   # make_recomp <folder> <NSD3Recomp version>
     printf 'upstream compat\n' > "$dir/src/recomp/src/compat/d3_mod_settings.h"
 }
 
-make_data() {   # make_data <folder>
+make_data() {
     local dir=$1
     mkdir -p "$dir/saves" "$dir/logs"
     cat > "$dir/saves/mods.txt" <<'EOF'
@@ -70,7 +63,7 @@ EOF
     printf 'save-bytes' > "$dir/saves/character.dat"
 }
 
-check_installed() {   # check_installed <recomp>
+check_installed() {
     local dir=$1 rel
     for rel in src/host/discord.cpp src/host/mod_settings.cpp src/host/presence_activity.h \
                src/host/sheet_json.h src/host/sheet_post.h src/mods/presence.cpp \
@@ -80,7 +73,6 @@ check_installed() {   # check_installed <recomp>
     done
 }
 
-# 1. Install on a matching NSD3Recomp copy.
 recomp="$work/game/NSD3Recomp"
 data="$work/game/data"
 make_recomp "$recomp" "$rel_base"
@@ -110,7 +102,6 @@ grep -qx 'custom = keep me' "$data/saves/mods.txt" || fail "unrelated mods.txt l
 [ -z "$(find "$data" -maxdepth 1 -name '.d3rpc-install-tmp.*' -print -quit)" ] || fail "temp folder left behind"
 ok "install copies the drop, backs up originals, merges settings and keeps saves"
 
-# 2. Re-run install: same files and settings, backup still the original.
 mods_hash=$(sha "$data/saves/mods.txt")
 drop_hash=$(sha "$recomp/src/recomp/src/host/discord.cpp")
 if ! out=$(bash "$root/tools/install.sh" install --recomp "$recomp" --data "$data" \
@@ -125,7 +116,6 @@ fi
 [ "$(grep -c '^discord_app =' "$data/saves/mods.txt")" = 1 ] || fail "re-run duplicated a setting"
 ok "re-run is safe and idempotent"
 
-# 3. Repair: put back a damaged file, a deleted file and a removed setting.
 printf 'broken\n' > "$recomp/src/recomp/src/host/discord.cpp"
 rm -f "$recomp/src/recomp/src/host/presence_activity.h"
 grep -v '^discord_act_images = ' "$data/saves/mods.txt" > "$work/mods.tmp"
@@ -139,7 +129,6 @@ grep -qx 'discord_act_images = 0' "$data/saves/mods.txt" || fail "repair did not
 [ "$(sha "$data/saves/character.dat")" = "$save_hash" ] || fail "repair changed a save file"
 ok "repair restores damaged or missing drop files and settings offline"
 
-# 4. Uninstall: restore originals, remove added files, keep user edits.
 sed -i 's/^discord_app = .*/discord_app = 12345/' "$data/saves/mods.txt"
 if ! out=$(bash "$root/tools/install.sh" uninstall --data "$data" 2>&1); then
     printf '%s\n' "$out"
@@ -161,7 +150,6 @@ grep -qx 'custom = keep me' "$data/saves/mods.txt" || fail "uninstall lost an un
 [ "$(sha "$data/saves/character.dat")" = "$save_hash" ] || fail "uninstall changed a save file"
 ok "uninstall restores originals, removes added files and keeps user edits"
 
-# 5. Wrong NSD3Recomp version: stop before changing anything.
 recomp2="$work/wrong/NSD3Recomp"
 data2="$work/wrong/data"
 make_recomp "$recomp2" "$wrong_base"
@@ -178,7 +166,6 @@ grep -q "for NSD3Recomp v$rel_base" "$work/wrong.log" || fail "wrong-version err
 [ ! -e "$data2/d3rpc-installer" ] || fail "wrong version left state behind"
 ok "wrong NSD3Recomp version stops before any change"
 
-# 6. Bad checksum: stop before changing anything.
 badrel="$work/badrel"
 cp -R "$work/dist" "$badrel"
 python3 - "$badrel/SHA256SUMS.txt" <<'PY'
@@ -208,7 +195,6 @@ grep -q 'checksum mismatch' "$work/badsum.log" || fail "bad-checksum error is un
 [ ! -e "$data3/d3rpc-installer" ] || fail "bad checksum left state behind"
 ok "bad checksum stops before any change"
 
-# 7. Missing SHA256SUMS.txt: stop before changing anything.
 nosum="$work/nosum"
 cp -R "$work/dist" "$nosum"
 rm -f "$nosum/SHA256SUMS.txt"
@@ -227,7 +213,6 @@ grep -q 'no SHA256SUMS.txt' "$work/nosum.log" || fail "missing-checksum error is
 [ ! -e "$data4/d3rpc-installer" ] || fail "missing checksum left state behind"
 ok "missing checksum file stops before any change"
 
-# 8. Missing paths and bad arguments fail clearly.
 if bash "$root/tools/install.sh" install --recomp "$work/nope" --data "$data" \
         --release-dir "$work/dist" > "$work/nopath.log" 2>&1; then
     fail "install accepted a missing NSD3Recomp folder"
@@ -246,7 +231,6 @@ grep -q 'uninstall' "$work/help.log" || fail "--help has no uninstall line"
 [ ! -e "$data/d3rpc-installer" ] || fail "failed run left state behind"
 ok "missing paths and bad arguments fail clearly"
 
-# 9. --zip with SHA256SUMS.txt beside it, and the piped one-line form.
 recomp5="$work/zip/NSD3Recomp"
 data5="$work/zip/data"
 make_recomp "$recomp5" "$rel_base"
@@ -265,7 +249,6 @@ fi
 [ ! -e "$recomp5/src/recomp/src/host/sheet_json.h" ] || fail "piped uninstall left an added file"
 ok "--zip and the piped one-line form work"
 
-# 10. Data folder found beside the NSD3Recomp folder when --data is omitted.
 recomp6="$work/auto/NSD3Recomp"
 data6="$recomp6/recompdata"
 make_recomp "$recomp6" "$rel_base"
@@ -279,7 +262,6 @@ check_installed "$recomp6"
 grep -qx 'discord_app = 962491557716566056' "$data6/saves/mods.txt" || fail "auto-found data folder was not updated"
 ok "data folder is found beside the NSD3Recomp folder"
 
-# 11. --system windows uses the Windows zip; a mismatched --system is refused.
 recomp7="$work/win/NSD3Recomp"
 data7="$work/win/data"
 make_recomp "$recomp7" "$rel_base"
@@ -304,7 +286,6 @@ grep -q 'needs D3RPC-windows.zip' "$work/mismatch.log" || fail "--system mismatc
 [ ! -e "$data8/d3rpc-installer" ] || fail "--system mismatch left state behind"
 ok "--system windows installs the Windows drop and refuses a linux zip"
 
-# 12. Uninstall with a missing NSD3Recomp folder fails clearly.
 mv "$recomp7" "$recomp7-moved"
 if bash "$root/tools/install.sh" uninstall --data "$data7" > "$work/norecomp.log" 2>&1; then
     fail "uninstall ran with a missing NSD3Recomp folder"
@@ -313,8 +294,7 @@ grep -q 'from installer state not found' "$work/norecomp.log" || fail "missing r
 mv "$recomp7-moved" "$recomp7"
 ok "uninstall reports a missing NSD3Recomp folder"
 
-# 13. Broken release drop: an unlisted file and a malformed MANIFEST line stop first.
-mutate_release() {   # mutate_release <dir> <extra|malformed>
+mutate_release() {
     python3 - "$1" "$2" <<'PY'
 import hashlib
 import os
@@ -364,7 +344,6 @@ grep -q 'does not list' "$work/broken-extra.log" || fail "unlisted-file error is
 grep -q 'malformed line' "$work/broken-malformed.log" || fail "malformed-manifest error is unclear"
 ok "unlisted files and malformed manifest lines stop before any change"
 
-# 14. install.ps1 parses when PowerShell is available.
 if command -v pwsh >/dev/null 2>&1; then
     D3RPC_INSTALL_PS1="$root/tools/install.ps1" pwsh -NoProfile -NonInteractive -Command \
         '$t = $null; $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($env:D3RPC_INSTALL_PS1, [ref]$t, [ref]$e); if ($e -and $e.Count) { $e | ForEach-Object { [Console]::Error.WriteLine($_.Message) }; exit 1 }' \

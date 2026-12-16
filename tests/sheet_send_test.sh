@@ -1,17 +1,11 @@
 #!/usr/bin/env bash
-# The sheet's send through the real host code (src/host/sheet_post.h) to a local HTTPS server
-# with a certificate for localhost: one signed POST when sheet_url and sheet_key are both set,
-# and no request at all when either is empty. The body must be the builder's JSON. When a
-# setting is missing, the sheet-off log line must appear exactly once.
-#
-#   ./tests/sheet_send_test.sh [root, default: this repo]
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "${1:-$here/..}" && pwd)
 src="$root/src/recomp/src"
 if [ ! -d "$src" ] && [ -d "$root/src/host" ]; then
-    src="$root/src"   # given NSD3Recomp's src/recomp itself
+    src="$root/src"
 fi
 work=$(mktemp -d)
 server=
@@ -87,7 +81,6 @@ check_sheet_off()
     fi
 }
 
-# 1. Address and key: one POST, with the key and the sheet.
 start_server "$work/port1" "$work/log1"
 port=$(cat "$work/port1")
 TEST_SHEET_URL="https://localhost:$port/sheet" TEST_SHEET_KEY="test-key-123" \
@@ -155,7 +148,6 @@ if bad:
 print("sheet send test: ok, one signed POST of the 13-item sheet")
 PY
 
-# 4. A certificate for another host: the TLS check refuses it, and no request goes out.
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=otherhost \
     -addext subjectAltName=DNS:otherhost \
     -keyout "$work/wrong.key" -out "$work/wrong.pem" > /dev/null 2>&1
@@ -169,7 +161,7 @@ for _ in $(seq 1 50); do
     sleep 0.1
 done
 port=$(cat "$work/port4")
-# The failure is written after the one retry, five seconds later: wait for it.
+
 TEST_SHEET_URL="https://localhost:$port/sheet" TEST_SHEET_KEY="test-key-123" \
     TEST_SHEET_WAIT=7 SSL_CERT_FILE="$work/wrong.pem" "$work/sheet_send_test" 2> "$work/client4.log"
 stop_server
@@ -183,7 +175,6 @@ if ! grep -q "did not check out" "$work/client4.log"; then
     exit 1
 fi
 
-# 2. Address but no key: nothing leaves the game.
 start_server "$work/port2" "$work/log2"
 port=$(cat "$work/port2")
 TEST_SHEET_URL="https://localhost:$port/sheet" TEST_SHEET_KEY="" \
@@ -195,7 +186,6 @@ if [ -s "$work/log2" ]; then
 fi
 check_sheet_off "$work/client2.log" "no sheet_key"
 
-# 3. Key but no address: nothing leaves the game.
 start_server "$work/port3" "$work/log3"
 port=$(cat "$work/port3")
 TEST_SHEET_URL="" TEST_SHEET_KEY="test-key-123" \

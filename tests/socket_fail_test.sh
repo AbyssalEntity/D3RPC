@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# The host's one-line connect-failure logs (src/host/discord.cpp), without a game or a real
-# Discord. Each case uses its own XDG_RUNTIME_DIR: no socket, a stale socket file that
-# refuses connections, a socket that gives no answer, a non-Discord reply, and a CLOSE
-# handshake frame. The line must say which one it was and be written once.
-#
-#   ./tests/socket_fail_test.sh [root, default: this repo]
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -16,13 +10,12 @@ trap 'rm -rf "$work"' EXIT
 g++ -std=c++17 -Wall -DD3_DISCORD_IDLE_SECONDS=1 -DD3_DISCORD_SEND_SECONDS=1 \
     -I "$src/host" -I "$src/compat" \
     "$here/socket_fail.cpp" "$src/host/discord.cpp" -o "$work/socket_fail"
-# A second build with a one-second retry, so a repeated failure can be watched.
+
 g++ -std=c++17 -Wall -DD3_DISCORD_IDLE_SECONDS=1 -DD3_DISCORD_SEND_SECONDS=1 \
     -DD3_DISCORD_RETRY_SECONDS=1 \
     -I "$src/host" -I "$src/compat" \
     "$here/socket_fail.cpp" "$src/host/discord.cpp" -o "$work/socket_fail_once"
 
-# Open() always looks in /tmp last; a real Discord socket there would spoil the failure cases.
 if ls /tmp/discord-ipc-* >/dev/null 2>&1; then
     echo "skip  socket fail test: /tmp has discord-ipc-* (a real Discord socket)"
     exit 0
@@ -32,8 +25,6 @@ empty="$work/empty"
 mkdir -p "$empty"
 fail() { echo "FAIL: $1"; exit 1; }
 
-# A stand-in server in the folder: bind and leave (stale), accept and close (empty), answer
-# with a non-handshake frame (taken), or answer with a CLOSE frame (Discord refused it).
 start_server() {
     local path=$1 kind=$2
     python3 - "$path" "$kind" <<'PY' >/dev/null 2>&1 &
@@ -67,8 +58,6 @@ s.close()
 PY
 }
 
-# Each emitted line is also put in a game log for the doctor, which must name the same
-# problem and print its fix: the log text and the doctor must agree.
 run_case() {
     local name=$1 want=$2 kind=$3 fix=$4
     local dir="$work/xdg-$name" log="$work/$name.log"
@@ -112,7 +101,6 @@ run_case taken "the Discord socket is taken or busy" \
 run_case closed 'Discord closed the handshake: {"code":4000,"message":"Invalid Client ID"}' \
     "Discord refused handshake" "Discord refused the game's connection"
 
-# The same failure over several retries is written once, not once per retry.
 once_dir="$work/xdg-once"
 mkdir -p "$once_dir"
 XDG_RUNTIME_DIR="$once_dir" TMPDIR="$empty" TMP="$empty" TEMP="$empty" SOCKET_FAIL_MS=3500 \

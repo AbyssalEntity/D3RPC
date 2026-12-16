@@ -1,18 +1,4 @@
 #!/usr/bin/env python3
-"""D3RPC helper tools: find the data folder, check the settings and log, make a
-support report, and read or change settings in mods.txt. One file for Linux and
-Windows; the shell and .cmd files beside it are thin wrappers that call it.
-
-  d3rpc.py find-data [games folder ...]
-  d3rpc.py check [data folder] [NSD3Recomp folder]
-  d3rpc.py doctor [data folder] [NSD3Recomp folder]
-  d3rpc.py settings [data folder] [list | get <name> | set <name>=<value> |
-                                   unset <name> | menu]
-
-Only Python 3's standard library is used. It only reads files, except for
-`settings set` and `settings unset`, which change mods.txt. The sheet_key value
-is never printed.
-"""
 import contextlib
 import glob
 import hashlib
@@ -36,22 +22,15 @@ DROP_FILES = [
     "src/compat/d3_mod_settings.h",
 ]
 
-
 def here_dir():
     return os.path.dirname(os.path.abspath(__file__))
 
-
 def tool_name():
-    """The name the user typed, for usage lines. The shell wrapper sets
-    D3RPC_TOOL_NAME; a direct python call uses the script name."""
     return os.environ.get("D3RPC_TOOL_NAME") or os.path.basename(sys.argv[0])
 
-
 def read_lines(path):
-    """Text lines with all line endings (CRLF included) removed."""
     with open(path, "r", encoding="utf-8", errors="replace", newline=None) as f:
         return f.read().splitlines()
-
 
 def looks_like_data(folder):
     saves = os.path.join(folder, "saves")
@@ -63,7 +42,6 @@ def looks_like_data(folder):
             return True
     return False
 
-
 def has_our_settings(folder):
     path = os.path.join(folder, "saves", "mods.txt")
     try:
@@ -71,7 +49,6 @@ def has_our_settings(folder):
             return b"discord_app" in f.read().lower()
     except OSError:
         return False
-
 
 def steam_library_roots(home):
     vdfs = [os.path.join(home, ".steam", "steam", "steamapps", "libraryfolders.vdf")]
@@ -89,7 +66,6 @@ def steam_library_roots(home):
             if lib:
                 roots.append(os.path.join(lib, "steamapps", "common"))
     return roots
-
 
 def find_data_roots(args):
     if args:
@@ -118,9 +94,7 @@ def find_data_roots(args):
     roots.extend(steam_library_roots(home))
     return roots
 
-
 def scan_saves_dirs(root, limit=50):
-    """Like: find <root> -maxdepth 5 -type d -name saves | head -50."""
     found = []
     root = os.path.abspath(root)
     if not os.path.isdir(root):
@@ -137,10 +111,7 @@ def scan_saves_dirs(root, limit=50):
                 break
     return found
 
-
 def find_data(args, show_also=True, emit=True):
-    """Returns (path or "", exit code). With emit, the picked path goes to stdout
-    (the find-data command); the other commands capture it instead."""
     env = os.environ.get("D3_DATA", "")
     if env:
         if looks_like_data(env):
@@ -183,9 +154,7 @@ def find_data(args, show_also=True, emit=True):
         sys.stdout.write(pick + "\n")
     return pick, 0
 
-
 def read_mods_value(mods, name):
-    """The last value of one setting, as the game reads it. Empty if not set."""
     value = ""
     try:
         lines = read_lines(mods)
@@ -203,21 +172,17 @@ def read_mods_value(mods, name):
             value = val
     return value
 
-
 def is_on(value):
     low = (value or "").lower()
     if low in ("", "0", "-", "off", "false"):
         return False
     return True
 
-
 def short_hash(path):
     with open(path, "rb") as f:
         return hashlib.sha256(f.read()).hexdigest()[:16]
 
-
 def drop_file_sizes(recomp):
-    """Returns (lines, missing) for the seven drop files."""
     lines = []
     missing = 0
     base = os.path.join(recomp, "src", "recomp")
@@ -230,7 +195,6 @@ def drop_file_sizes(recomp):
             lines.append("  %-42s MISSING" % rel)
             missing = 1
     return lines, missing
-
 
 def find_discord_socket():
     dirs = [
@@ -258,7 +222,6 @@ def find_discord_socket():
                 return pipe
     return ""
 
-
 def scrub_line(line, sheet_key):
     line = (line or "").replace("\r", "")
     if sheet_key:
@@ -268,14 +231,12 @@ def scrub_line(line, sheet_key):
     line = re.sub(r"(mods:\s+sheet_key\s+).*", r"\1(hidden)", line, flags=re.I)
     return line
 
-
 def cmd_check(args):
     tool = tool_name()
     data = args[0] if len(args) > 0 else ""
     recomp = args[1] if len(args) > 1 else ""
     out = []
     if not data:
-        # check.sh hides find-data's own message; only the usage line is shown.
         with contextlib.redirect_stderr(io.StringIO()):
             path, code = find_data([], show_also=False, emit=False)
         if code == 0 and path:
@@ -391,18 +352,14 @@ def cmd_check(args):
     sys.stdout.write("\n".join(out) + "\n")
     return 0
 
-
 def system_name():
     if hasattr(os, "uname"):
         u = os.uname()
         return "%s %s %s" % (u.sysname, u.release, u.machine)
     return "%s %s %s" % (platform.system(), platform.release(), platform.machine())
 
-
 def probe_socket(path):
-    """Returns 'open' or 'refused'."""
     if os.name == "nt":
-        # A named pipe exists only while its server holds it; no connect test here.
         return "open"
     try:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -412,7 +369,6 @@ def probe_socket(path):
         return "open"
     except OSError:
         return "refused"
-
 
 def cmd_doctor(args):
     tool = tool_name()
@@ -653,14 +609,11 @@ def cmd_doctor(args):
     sys.stdout.write("\n".join(out) + "\n")
     return code
 
-
 def split_mods_text(text):
-    """Lines as the shell awk saw them: one record per line, ending dropped."""
     parts = text.split("\n")
     if parts and parts[-1] == "":
         parts.pop()
     return parts
-
 
 def key_of_line(line):
     key = line.lstrip(" \t")
@@ -668,7 +621,6 @@ def key_of_line(line):
         return None
     parts = re.split(r"[ \t=]+", key)
     return parts[0] if parts else None
-
 
 def write_mods(mods, records):
     folder = os.path.dirname(mods) or "."
@@ -699,7 +651,6 @@ def write_mods(mods, records):
             except OSError:
                 pass
 
-
 def settings_set(mods, name, value):
     try:
         with open(mods, "r", encoding="utf-8", errors="replace", newline="") as f:
@@ -723,7 +674,6 @@ def settings_set(mods, name, value):
         return True
     return False
 
-
 def settings_unset(mods, name):
     try:
         with open(mods, "r", encoding="utf-8", errors="replace", newline="") as f:
@@ -740,9 +690,7 @@ def settings_unset(mods, name):
         return True
     return False
 
-
 SECRET_SETTINGS = ("sheet_key",)
-
 
 def settings_list(mods):
     try:
@@ -762,7 +710,6 @@ def settings_list(mods):
         else:
             sys.stdout.write(line + "\n")
     return True
-
 
 def settings_menu(mods):
     while True:
@@ -818,7 +765,6 @@ def settings_menu(mods):
         else:
             sys.stdout.write("Not a number on the list.\n")
 
-
 def ask(question, current):
     sys.stdout.write("%s [%s]: " % (question, current))
     sys.stdout.flush()
@@ -827,7 +773,6 @@ def ask(question, current):
         return current
     answer = answer.rstrip("\r\n")
     return answer if answer else current
-
 
 def cmd_settings(args):
     tool = tool_name()
@@ -882,7 +827,6 @@ def cmd_settings(args):
     sys.stdout.write(usage + "\n")
     return 2
 
-
 def main():
     if len(sys.argv) < 2:
         sys.stdout.write("usage: d3rpc.py find-data|check|doctor|settings ...\n")
@@ -900,7 +844,6 @@ def main():
         return cmd_settings(args)
     sys.stdout.write("usage: d3rpc.py find-data|check|doctor|settings ...\n")
     return 2
-
 
 if __name__ == "__main__":
     sys.exit(main())

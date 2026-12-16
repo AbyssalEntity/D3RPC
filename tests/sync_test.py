@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Tests for tools/sync.py: comment handling, edits, conflicts and symbol checks."""
 import importlib.util
 import io
 import pathlib
@@ -15,12 +14,10 @@ spec = importlib.util.spec_from_file_location("d3rpc_sync", SYNC_PY)
 sync = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sync)
 
-
 def write(root, rel, text):
     path = root / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
-
 
 class StripTests(unittest.TestCase):
     def test_cpp_comments_and_strings_do_not_count(self):
@@ -44,7 +41,6 @@ class StripTests(unittest.TestCase):
         self.assertNotIn("src/host/discord.cpp", code)
         self.assertIn("src/host/zar.cpp", code)
         self.assertIn('"a#b"', code)
-
 
 class EditTests(unittest.TestCase):
     def test_edit_cmake_comment_only_is_not_already(self):
@@ -90,7 +86,6 @@ class EditTests(unittest.TestCase):
         _, state = sync.edit_dev("// D3ModPresenceUpdate();\nvoid Other()\n{\n}\n")
         self.assertTrue(state.startswith("skipped"))
 
-
 class ConflictTests(unittest.TestCase):
     def test_overwritten_files_allowed_and_dev_call_allowed(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -125,7 +120,6 @@ class ConflictTests(unittest.TestCase):
             write(tree, "src/host/sheet_json.h", "#pragma once\n")
             problems = sync.check_conflicts(tree)
             self.assertTrue(any("src/host/sheet_json.h" in p for p in problems), problems)
-
 
 class SymbolTests(unittest.TestCase):
     def test_symbol_only_in_decomp_passes(self):
@@ -174,7 +168,6 @@ class SymbolTests(unittest.TestCase):
             self.assertIsNone(missing)
             self.assertIn("no src/X", buf.getvalue())
 
-
 class SyncCommandTests(unittest.TestCase):
     def make_fixture(self, tree):
         write(tree, "CMakeLists.txt", "set(PLATFORM src/host/zar.cpp src/host/discord.cpp)\n")
@@ -211,7 +204,6 @@ class SyncCommandTests(unittest.TestCase):
             r = self.run_sync("--tree", str(tree), "--out", str(out))
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertFalse(stale.exists())
-
 
 if __name__ == "__main__":
     unittest.main()

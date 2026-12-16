@@ -1,14 +1,3 @@
-// Discord presence (setting discord; src/host/discord.cpp talks to Discord): what the player
-// is doing, as two lines. Line 1 is the place (rift, area and act, or menus); line 2 is the
-// class, level, Paragon and Hardcore mark. The large picture is discord_image with the
-// mission as its hover; the small one is the difficulty's picture and name. The bar is the
-// party size, the rift's progress, or this level's experience below 70; at 70 alone it is
-// empty. A number is rounded down to a step of three, and the host is told only when the text
-// changes. The sheet (src/host/sheet_json.h) is built here at most every ten seconds and
-// posted by the host when sheet_url and sheet_key are set (src/host/sheet_post.h). Sheet v2
-// adds the class, level, Paragon, Hardcore, season, play time, currency, session counts,
-// party, stats, skills and item quality; every new field is optional. Nothing is read from
-// the save.
 #include "../host/presence_activity.h"
 #include "../host/sheet_json.h"
 #include "X/Client/CGame.h"
@@ -31,48 +20,32 @@
 #include <chrono>
 #include <stdio.h>
 
-// X/Common/ExperienceCommon.cpp:17: the experience the hero has in this level (Paragon experience
-// at level 70). The character screen shows it as its own over this plus GetExperienceNext().
 uint64 ExperienceGetCurrentLevelXP(const ActorCommonData & tACD, const BOOL bUseAlt);
 
-// X/Common/GameCommonData.cpp: the act the game runs (ACT_OPEN_WORLD in adventure mode), and
-// whether this is adventure mode.
 int32 GameGetCurrentAct();
 BOOL GameIsOpenWorld();
 
-// X/Common/ActorCommonData.cpp: in a Nephalem Rift or a Greater Rift, and in a Challenge Rift.
 BOOL ACDIsInTieredLootRun(const ActorCommonData & tACD);
 BOOL ACDIsInChallengeRift(const ActorCommonData & tACD);
 
-// X/Common/NephalemRiftCommon.cpp: whether the open rift is a Greater Rift (it has a tier), and
-// which tier it is (the first tier is 0). A Nephalem Rift has no tier.
 namespace NephalemRift { BOOL IsTieredRiftActive(); int32 GetActiveTieredRiftLevel(); }
 
-// X/Common/Player.cpp: a hero that dies once and stays dead. It never changes for a hero.
 BOOL PlayerIsHardcore(const Player * ptPlayer);
 
-// X/Common/Player.cpp: the hero's name, as the character screen shows it, and the hero's
-// total play time in seconds.
 CRefString PlayerGetHeroName(const Player & tPlayer);
 uint32 PlayerGetPlayedSeconds(const Player & tPlayer);
 
-// X/Common/Powers/PowersCommon.cpp: a skill's or passive's name label, its rune name, and
-// the character sheet's critical hit chance and damage.
 CRefString PowerGetNameLabel(SNO snoPower);
 CRefString PowerGetRuneName(SNO snoPower, RuneType eRuneType);
 float PowerComputeCritChance(const ActorCommonData * ptACDAttacker, BOOL bUsedForDPS);
 float PowerComputeCritDamageScalar(const ActorCommonData * ptACDAttacker);
 
-// X/Common/Quests/Quests.cpp: the bounty in this area, the quest the campaign is on, and the name
-// the game shows for either.
 SNO QuestGetActiveBountyForLevelArea(SNO snoLevelArea, BOOL bCheckAdditionalLevelAreas);
 QuestInstance * GetLeadingMainLineQuest();
 CRefString QuestsGetUIName(SNO snoQuest);
 
 namespace {
 
-// The class: its short name for the second line, and the name of its picture in the Discord
-// application (Rich Presence, Art Assets). No such picture: Discord shows the application's own.
 struct ClassInfo
 {
     PlayerClass eClass;
@@ -104,14 +77,11 @@ const ClassInfo & sClassInfo(PlayerClass eClass)
     return sOther;
 }
 
-double sNow()   // steady on every system, Windows included (no POSIX clock_gettime)
+double sNow()
 {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-// The rift's progress in percent, 0 to 100, or -1 when the game has no number for it. The game
-// counts it in "experience percent" units, of the game's own flTieredLootRunXPPercentToComplete
-// (250 in the shipped data); that is the division the game's own rift bar does.
 int sRiftPercent()
 {
     const float flProgress = CGameGlobalsGet().flDungeonFinderProgress;
@@ -120,7 +90,7 @@ int sRiftPercent()
         return 0;
     }
     float flNeeded = 0.0f;
-    if (gptGroupDefGlobal)   // before the game's data is loaded there is nothing to read
+    if (gptGroupDefGlobal)
     {
         ScopedGlobalDefinitionLockR pdefGlobal;
         if (pdefGlobal)
@@ -130,19 +100,17 @@ int sRiftPercent()
     }
     if (flNeeded <= 0.0f)
     {
-        return -1;   // no number worth showing: better no bar than a bar of the wrong size
+        return -1;
     }
     const int nPercent = (int)(flProgress * 100.0f / flNeeded);
     return nPercent < 0 ? 0 : nPercent > 100 ? 100 : nPercent;
 }
 
-// The sheet's slot labels, in cgtPlayerInventorySlotsEquippedOnly's order (X/Common/ActorInventory.cpp).
 const char * const kSheetSlots[D3_SHEET_SLOTS] = {
     "Head", "Torso", "Right Hand", "Left Hand", "Hands", "Waist", "Feet",
     "Shoulders", "Legs", "Bracers", "Left Finger", "Right Finger", "Neck",
 };
 
-// A number as the bot takes it: whole, not negative, and 0 for anything too big for it.
 uint64 sSheetNumber(float flValue)
 {
     if (!(flValue > 0.0f) || flValue >= (float)D3_SHEET_NUMBER_MAX)
@@ -152,7 +120,6 @@ uint64 sSheetNumber(float flValue)
     return (uint64)(flValue + 0.5f);
 }
 
-// A currency amount as the bot takes it: whole, not negative, and 0 for anything too big.
 uint64 sSheetCount(int64 nValue)
 {
     if (nValue <= 0 || (uint64)nValue > D3_SHEET_NUMBER_MAX)
@@ -162,7 +129,6 @@ uint64 sSheetCount(int64 nValue)
     return (uint64)nValue;
 }
 
-// A stat value the bot can take: finite, not negative, and not huge. NaN fails the first test.
 bool sSheetStat(float flValue, double & flOut)
 {
     if (!(flValue >= 0.0f) || flValue > 1.0e9f)
@@ -173,11 +139,6 @@ bool sSheetStat(float flValue, double & flOut)
     return true;
 }
 
-// The sheet /player shows: the hero's name, the four character-screen numbers, the 13 equipped
-// items and the optional sheet v2 fields. Built at most every ten seconds and handed to the
-// host (src/host/sheet_post.h), which posts it to the bot when sheet_url and sheet_key are
-// both set. No item tooltip, affix or stat is read: only the names and the character-screen
-// numbers.
 void sUpdateSheet(ActorCommonData & tACD, const Player * ptPlayer, PlayerClass eClass, int nLevel, int nParagon)
 {
     static double s_flNext;
@@ -189,7 +150,7 @@ void sUpdateSheet(ActorCommonData & tACD, const Player * ptPlayer, PlayerClass e
     s_flNext = flNow + 10.0;
     if (!d3_sheet_enabled())
     {
-        d3_sheet(NULL);   // no address or no key: logged once, then nothing is built or sent
+        d3_sheet(NULL);
         return;
     }
     char szUser[24] = "";
@@ -201,7 +162,7 @@ void sUpdateSheet(ActorCommonData & tACD, const Player * ptPlayer, PlayerClass e
             fprintf(stderr, "sheet: no Discord user id yet (is the Discord program running?); the sheet waits\n");
             s_toldNoUser = true;
         }
-        d3_sheet(NULL);   // Discord has not said who the player is yet
+        d3_sheet(NULL);
         return;
     }
     D3Sheet tSheet = {};
@@ -243,9 +204,8 @@ void sUpdateSheet(ActorCommonData & tACD, const Player * ptPlayer, PlayerClass e
         {
             tSheet.uPlayedSeconds = uPlayed;
         }
-        // Hero deaths: the game's only accessible counters (Player.nDeaths and
-        // STAT_COUNTER_PLAYER_DEATHS) count PVP deaths, not hero deaths, so the deaths field
-        // is left out until a confirmed counter exists.
+
+        // Hero deaths are not sent: accessible counters count PVP deaths only.
         tSheet.bHasSession = true;
         tSheet.uSessionMonsters = ptPlayer->tConsoleCounters.uMonstersKilled;
         tSheet.uSessionElites = ptPlayer->tConsoleCounters.uElitesKilled;
@@ -254,8 +214,8 @@ void sUpdateSheet(ActorCommonData & tACD, const Player * ptPlayer, PlayerClass e
     tSheet.bHasCurrency = true;
     tSheet.uGold = sSheetCount(tACD.GetCurrencyAmount(CURRENCY_GOLD));
     tSheet.uBloodShards = sSheetCount(tACD.GetCurrencyAmount(CURRENCY_BLOODSHARDS));
-    // Party: the other local party members; empty when alone. atMembers stays in scope
-    // until the JSON is built: the sheet keeps pointers into its names.
+
+    // Party names stay alive until the JSON is built.
     Console::Online::PartyMember atMembers[4];
     tSheet.bHasParty = true;
     {
@@ -272,7 +232,7 @@ void sUpdateSheet(ActorCommonData & tACD, const Player * ptPlayer, PlayerClass e
             }
         }
     }
-    // Stats: the same calls the game's character details screen uses.
+
     double flStat = 0.0;
     if (sSheetStat(tACD.AttributesGetFloat(FastAttribKey(ATTRIBUTE_ATTACKS_PER_SECOND_TOTAL)), flStat))
     {
@@ -311,8 +271,7 @@ void sUpdateSheet(ActorCommonData & tACD, const Player * ptPlayer, PlayerClass e
         tSheet.uStats |= D3_SHEET_STAT_ARMOR;
         tSheet.uArmor = uArmor;
     }
-    // All resistance: the average of the six damage types, the same average the game uses for
-    // its damage reduction (ActorCommonData::GetDamageReductionPercent).
+
     float flResistSum = 0.0f;
     int nResistTypes = 0;
     for (int nDamageType = 0; nDamageType < NUM_DAMAGE_TYPES - 1; nDamageType++)
@@ -329,7 +288,7 @@ void sUpdateSheet(ActorCommonData & tACD, const Player * ptPlayer, PlayerClass e
             tSheet.uAllResist = uResist;
         }
     }
-    // Skills: the six active skills with their runes, and the four passives.
+
     CRefString arSkillNames[D3_SHEET_SKILLS];
     CRefString arRuneNames[D3_SHEET_SKILLS];
     CRefString arPassiveNames[D3_SHEET_PASSIVES];
@@ -397,7 +356,8 @@ void sUpdateSheet(ActorCommonData & tACD, const Player * ptPlayer, PlayerClass e
         flMain = tACD.AttributesGetFloat(FastAttribKey(ATTRIBUTE_INTELLIGENCE_TOTAL));
     }
     tSheet.uMainStat = sSheetNumber(flMain);
-    CRefString arItems[D3_SHEET_SLOTS];   // the names stay alive until the sheet is built
+    // Item names stay alive until the JSON is built.
+    CRefString arItems[D3_SHEET_SLOTS];
     InventoryLocation tLoc = {};
     tLoc.idACDContainer = tACD.id;
     tLoc.pt.Set(0, 0);
@@ -408,7 +368,7 @@ void sUpdateSheet(ActorCommonData & tACD, const Player * ptPlayer, PlayerClass e
         ActorCommonData * ptItem = ACDTryToGet(ACDInventoryGetItemInSlot(tLoc));
         if (!ptItem)
         {
-            continue;   // an empty slot
+            continue;
         }
         arItems[nItems] = ItemGetDisplayName(*ptItem, FALSE, FALSE, FALSE, TRUE);
         tSheet.tItems[nItems].szSlot = kSheetSlots[i];
@@ -424,18 +384,18 @@ void sUpdateSheet(ActorCommonData & tACD, const Player * ptPlayer, PlayerClass e
     char szJson[D3_SHEET_MAX];
     if (D3SheetBuildJson(szJson, sizeof szJson, tSheet) == 0)
     {
-        d3_sheet(NULL);   // never half a sheet
+        d3_sheet(NULL);
         return;
     }
     d3_sheet(szJson);
 }
 
-}  // namespace
+}
 
 void D3ModPresenceUpdate()
 {
     static double s_flNext;
-    static double s_flMenusSince;   // when the menus began; 0 while a hero is loaded
+    static double s_flMenusSince;
     const double flNow = sNow();
     if (flNow < s_flNext)
     {
@@ -445,27 +405,25 @@ void D3ModPresenceUpdate()
     if (!d3_mod_on("discord"))
     {
         d3_presence(NULL);
-        d3_sheet(NULL);   // the sheet belongs to the Discord feature
+        d3_sheet(NULL);
         return;
     }
     ActorCommonData * ptACD = CGameIsValid() ? ACDTryToGet(LocalPlayerACDGet()) : NULL;
     if (!ptACD)
     {
-        // The main menu: no hero is loaded, so there is no game to follow. Once five minutes pass
-        // here the player is away, not reading the menus. A loaded hero never shows this, however
-        // long the player stands still in a town or in the pause menu.
+
         if (s_flMenusSince == 0.0)
         {
             s_flMenusSince = flNow;
         }
         const bool bIdle = flNow - s_flMenusSince >= 300.0;
         const D3PresenceActivity tMenus = {bIdle ? "Idle in the menus" : "In the menus", "", 0, 0, NULL, NULL, NULL, NULL};
-        d3_sheet(NULL);   // no hero loaded: no gear to show
+        d3_sheet(NULL);
         d3_presence(&tMenus);
         return;
     }
     s_flMenusSince = 0.0;
-    // The act the hero is in, as a number 1 to 5 (0: none, as in a rift or in adventure mode).
+
     int nAct = -1;
     const SNO snoLevelArea = ACDGetLevelArea(*ptACD);
     if (snoLevelArea != SNO_NONE)
@@ -473,13 +431,11 @@ void D3ModPresenceUpdate()
         nAct = LevelAreaGetAct(snoLevelArea);
         if (nAct < 0 || nAct > 400)
         {
-            nAct = GameGetCurrentAct();   // a custom zone's area name starts with no A1..A5
+            nAct = GameGetCurrentAct();
         }
     }
     const int nActNo = nAct >= 0 && nAct <= 400 && nAct % 100 == 0 ? nAct / 100 + 1 : 0;
 
-    // First line: what the player is doing. A rift is the thing itself, so its area name is left
-    // out; in the story the area stays, because there the place is the progress.
     const BOOL bInRift = ACDIsInTieredLootRun(*ptACD);
     const BOOL bGreaterRift = bInRift && NephalemRift::IsTieredRiftActive();
     char szWhere[128] = "";
@@ -487,11 +443,11 @@ void D3ModPresenceUpdate()
     {
         if (ACDIsInChallengeRift(*ptACD))
         {
-            snprintf(szWhere, sizeof szWhere, "Challenge Rift");   // no tier: the week sets it
+            snprintf(szWhere, sizeof szWhere, "Challenge Rift");
         }
         else
         {
-            // The game counts the tiers from 0; players and the game's own screens count from 1.
+
             const int nTier = bGreaterRift ? NephalemRift::GetActiveTieredRiftLevel() + 1 : 0;
             D3PresenceRiftLine(szWhere, sizeof szWhere, bGreaterRift != FALSE, nTier);
         }
@@ -507,17 +463,15 @@ void D3ModPresenceUpdate()
         snprintf(szAct, sizeof szAct, "Act %d", nActNo);
         D3PresenceAddPart(szWhere, sizeof szWhere, szAct);
     }
-    // The small picture is the difficulty's picture, and its hover names the difficulty. A number
-    // the game cannot explain gives neither: no picture key, no hover.
+
     const int nDifficulty = GameGetHandicapLevel();
     const char * szDifficultyKey = D3PresenceDifficultyKey(nDifficulty);
-    // The hover's name: diff_name_<key> in mods.txt when the player has written one, else the
-    // game's word for it in the language setting discord_language ("de", "frFR", "zh-TW"...).
+
     char szDifficulty[64] = "";
     if (*szDifficultyKey)
     {
         char szSetting[48];
-        snprintf(szSetting, sizeof szSetting, "diff_name_%s", szDifficultyKey + 5);   // "diff_" off
+        snprintf(szSetting, sizeof szSetting, "diff_name_%s", szDifficultyKey + 5);
         const char * szOwn = d3_mod_str(szSetting);
         if (szOwn && *szOwn)
         {
@@ -529,9 +483,6 @@ void D3ModPresenceUpdate()
         }
     }
 
-    // Second line: the class and the level, the Paragon level once there is one, and the Hardcore
-    // mark. These describe the hero, not the moment: they are read live so that a hero switch
-    // shows the new hero, and they never come and go during a game.
     const PlayerClass eClass = PlayerGetPlayerClass(ptACD);
     const int nLevel = ptACD->AttributesGetInt(FastAttribKey(ATTRIBUTE_LEVEL));
     const int nParagon = ptACD->AttributesGetInt(FastAttribKey(ATTRIBUTE_ALT_LEVEL));
@@ -553,8 +504,6 @@ void D3ModPresenceUpdate()
     }
     sUpdateSheet(*ptACD, ptPlayer, eClass, nLevel, nParagon);
 
-    // The large picture's hover: the mission here (the bounty), else the campaign's quest. In
-    // adventure mode with no bounty in this area there is nothing, so the picture has no hover.
     char szMission[96] = "";
     if (snoLevelArea != SNO_NONE)
     {
@@ -570,15 +519,13 @@ void D3ModPresenceUpdate()
         if (snoQuest != SNO_NONE)
         {
             CRefString sName = QuestsGetUIName(snoQuest);
-            if (D3PresenceNameUsable(sName.str()))   // never an error or placeholder text
+            if (D3PresenceNameUsable(sName.str()))
             {
                 D3PresenceAppend(szMission, sizeof szMission, sName.str());
             }
         }
     }
 
-    // The large picture is the game icon (setting discord_image). With discord_act_images on, and
-    // those pictures uploaded, where the hero is names it instead (act1 to act5, rift).
     const char * szLarge = "";
     char szLargeKey[8];
     if (d3_mod_on("discord_act_images"))
@@ -594,9 +541,6 @@ void D3ModPresenceUpdate()
         }
     }
 
-    // The bar under the lines: one number, and the first of these that fits wins. In a party it is
-    // the players; alone in a rift it is the rift's progress; alone below 70 it is this level's
-    // experience; alone at 70 it is nothing, because Paragon experience moves too slowly to see.
     const int nPlayers = PlayerGetNumPlayers();
     D3PresenceActivity t = {szWhere, szWho, 0, 0, szLarge, szMission,
                             *szDifficultyKey ? szDifficultyKey : "", szDifficulty};

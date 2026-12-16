@@ -1,9 +1,3 @@
-// The sheet's send without the game: src/host/sheet_post.h posts one sheet to a local HTTPS
-// server, and nothing at all when sheet_url or sheet_key is not set. The shell script
-// (tests/sheet_send_test.sh) starts the server and reads what arrived; --parse only checks the
-// address parser, the status reader and the READY user id.
-//
-//   ./tests/sheet_send_test.sh
 #include "sheet_post.h"
 
 #include <stdio.h>
@@ -13,13 +7,11 @@
 #include <chrono>
 #include <thread>
 
-// The settings that sheet_post.h asks for. The shell script sets the two it tests in the
-// environment, as mods.txt would.
 extern "C" const char * d3_mod_str(const char * name)
 {
     if (strcmp(name, "discord_app") == 0 || strcmp(name, "discord_image") == 0)
     {
-        return "";   // no presence thread, so the test talks to nothing but the stand-in server
+        return "";
     }
     if (strcmp(name, "sheet_url") == 0)
     {
@@ -93,8 +85,6 @@ int main(int argc, char ** argv)
         return 0;
     }
 
-    // The game calls this before it builds a sheet. Calling it twice checks that the
-    // "sheet is off" line is written once, not on every check.
     d3_sheet_enabled();
     d3_sheet_enabled();
 

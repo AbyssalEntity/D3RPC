@@ -1,25 +1,10 @@
 #!/usr/bin/env python3
-"""Follow NSD3Recomp's published releases and publish D3RPC safely.
+"""Follow NSD3Recomp releases and publish D3RPC safely.
 
-The workflow runs this every 6 hours (and by hand). It never publishes a release
-that failed a check. A release is built from a pinned upstream tag, tested, put
-online as a hidden draft, downloaded and checked again, and only then made public.
-A bad release is hidden again (draft, HIDDEN: title, warning at the top of the
-notes) and a pause file stops automatic runs until someone has looked at it.
-
-Rules:
-  * only published, non-draft, non-prerelease upstream releases with a vX.Y.Z tag;
-  * wait 2 hours after an upstream release is published;
-  * D3RPC-only changes publish after 12 hours without an upstream pull; when an
-    upstream update is due, pending mod changes are bundled with it and listed;
-  * a newer or unparseable release, a downgrade, a conflict or a failure pauses;
-  * transient network/push failures do not pause, they fail the run so GitHub
-    sends the failed-run email.
-
-  python3 tools/updater.py [--force] [--hide-tag TAG] [--hide-reason TEXT]
-
-Environment: GITHUB_TOKEN or GH_TOKEN, GITHUB_REPOSITORY, GITHUB_EVENT_NAME,
-GITHUB_SERVER_URL/GITHUB_RUN_ID (for the pause note).
+Only published stable vX.Y.Z upstream releases are used. Wait 2 hours after an
+upstream release, or 12 hours after the last upstream pull for D3RPC-only
+changes. A failed check pauses auto updates; transient network or push errors
+fail the run without pausing.
 """
 import argparse
 import datetime
@@ -53,9 +38,6 @@ EXPECTED_ASSETS = [
     BOT_ASSET,
     "SHA256SUMS.txt",
 ]
-# Releases before this version were published before the bot deploy zip was
-# added. They may have the old four-file set; every newer release must have
-# all five files.
 FIRST_BOT_RELEASE = ((0, 4, 66), 4)
 LEGACY_EXPECTED_ASSETS = [name for name in EXPECTED_ASSETS if name != BOT_ASSET]
 RELEASE_PATHS = [
@@ -94,23 +76,18 @@ GIT_ENV = {
 TAG_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 VERSION_RE = re.compile(r"^(\d+\.\d+\.\d+)-(\d+)$")
 
-
 class PauseRequired(Exception):
-    """A condition that must stop automatic updates until a person fixes it."""
 
     def __init__(self, reason, hide_release_id=None):
         super().__init__(reason)
         self.reason = reason
         self.hide_release_id = hide_release_id
 
-
 class TransientFailure(Exception):
-    """A network or push problem: fail the run, do not pause."""
-
+    pass
 
 class TestFailure(PauseRequired):
     pass
-
 
 class HttpError(Exception):
     def __init__(self, status, body, url):
@@ -120,25 +97,20 @@ class HttpError(Exception):
         snippet = body[:400].decode("utf-8", "replace") if isinstance(body, bytes) else str(body)[:400]
         super().__init__("HTTP %s for %s: %s" % (status, url, snippet))
 
-
 def utcnow():
     return datetime.datetime.now(datetime.timezone.utc)
-
 
 def parse_time(text):
     if not text:
         raise ValueError("missing time")
     return datetime.datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone(datetime.timezone.utc)
 
-
 def format_time(dt):
     return dt.astimezone(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-
 
 def parse_upstream_tag(tag):
     m = TAG_RE.match(tag or "")
     return tuple(int(x) for x in m.groups()) if m else None
-
 
 def parse_version(text):
     m = VERSION_RE.match((text or "").strip())
@@ -146,26 +118,16 @@ def parse_version(text):
         return None
     return tuple(int(x) for x in m.group(1).split(".")), int(m.group(2))
 
-
 def base_text(base):
     return "%d.%d.%d" % base
 
-
 def stable_releases(releases):
-    """Only releases shown as normal releases on the release page."""
     return [
         r for r in releases
         if not r.get("draft") and not r.get("prerelease")
     ]
 
-
 def choose_upstream(releases):
-    """Pick the newest published stable vX.Y.Z upstream release.
-
-    Drafts and prereleases are ignored. A newer stable release whose tag cannot
-    be read is an unknown change: stop and pause rather than guess. Returns
-    (newest_release, previous_release_or_None).
-    """
     good = []
     bad = []
     for r in stable_releases(releases):
@@ -190,20 +152,13 @@ def choose_upstream(releases):
     previous = good[-2][1] if len(good) > 1 else None
     return newest, previous
 
-
 def r_time(release):
     try:
         return parse_time(release.get("published_at") or release.get("created_at"))
     except ValueError:
         return datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
 
-
 def choose_action(current_version, upstream_releases, force, now, last_pull, pending_paths):
-    """Decide what a normal run should build, before looking at release state.
-
-    Returns a dict: action ("none" or "build"), mode ("upstream", "mod", "force"),
-    target_version, upstream_release, previous_release, reason.
-    """
     parsed = parse_version(current_version)
     if not parsed:
         raise PauseRequired("VERSION is not in X.Y.Z-N form: %r" % current_version)
@@ -252,7 +207,6 @@ def choose_action(current_version, upstream_releases, force, now, last_pull, pen
         return build("upstream", "%s-1" % up_base,
                      "NSD3Recomp %s is new" % up_tag)
 
-    # Same upstream version.
     if pending_paths:
         if last_pull is None:
             raise PauseRequired(
@@ -280,20 +234,15 @@ def choose_action(current_version, upstream_releases, force, now, last_pull, pen
         "previous_release": previous,
     }
 
-
 def release_title(upstream_tag):
     return "D3RPC for NSD3Recomp %s" % upstream_tag
-
 
 def old_release_title(version, upstream_tag):
     return "D3RPC build %s for NSD3Recomp %s" % (version, upstream_tag)
 
-
 def title_matches(release, version):
-    """New or old title is accepted for existing releases; new ones always get the new title."""
     name = release.get("name") or ""
     tag = release.get("tag_name") or ""
-    # D3RPC tags are vX.Y.Z-N; find the upstream part of the version.
     m = re.match(r"^v?(\d+\.\d+\.\d+)-\d+$", tag)
     if m:
         bases = [m.group(1)]
@@ -306,7 +255,6 @@ def title_matches(release, version):
             allowed.add(release_title(t))
             allowed.add(old_release_title(version, t))
     return name in allowed
-
 
 def release_notes(version, upstream_tag, upstream_url, mode, mod_changes):
     lines = [
@@ -338,7 +286,6 @@ def release_notes(version, upstream_tag, upstream_url, mode, mod_changes):
     ]
     return "\n".join(lines) + "\n"
 
-
 def parse_sha256sums(text):
     sums = {}
     for line in (text or "").splitlines():
@@ -350,14 +297,12 @@ def parse_sha256sums(text):
             sums[m.group(2).strip()] = m.group(1).lower()
     return sums
 
-
 def sha256_file(path):
     digest = hashlib.sha256()
     with open(path, "rb") as f:
         for block in iter(lambda: f.read(1 << 20), b""):
             digest.update(block)
     return digest.hexdigest()
-
 
 def pause_file_text(reason, run_url=""):
     lines = [
@@ -375,12 +320,10 @@ def pause_file_text(reason, run_url=""):
     ]
     return "\n".join(lines)
 
-
 def is_hidden_release(release):
     name = release.get("name") or ""
     body = release.get("body") or ""
     return name.startswith(HIDDEN_PREFIX) or HIDDEN_MARK in body
-
 
 class GitHub:
     def __init__(self, token=None, api="https://api.github.com", uploads="https://uploads.github.com"):
@@ -529,12 +472,18 @@ class GitHub:
             headers["Authorization"] = "Bearer " + self.token
         last = None
         for attempt in range(4):
-            status, _, body = self.request("POST", url, data=data, headers=headers,
-                                           timeout=180, retries=1)
+            try:
+                status, _, body = self.request("POST", url, data=data, headers=headers,
+                                               timeout=180, retries=1)
+            except TransientFailure as e:
+                last = e
+                if attempt < 3:
+                    time.sleep(2 ** attempt)
+                    continue
+                raise
             if 200 <= status < 300:
                 return json.loads(body.decode("utf-8"))
             if status == 422 and attempt < 3:
-                # A retried upload may have landed already; remove an asset with this name.
                 fresh = self.release_by_id(repo, release_id)
                 if fresh:
                     for asset in fresh.get("assets", []):
@@ -551,7 +500,6 @@ class GitHub:
                 raise TransientFailure("uploading %s failed: HTTP %s" % (name, status))
             raise HttpError(status, body, url)
         raise TransientFailure("uploading %s failed: %s" % (name, last))
-
 
 def git(args, cwd, capture=True, check=True, env=None, retries=0, label=None):
     cmd = ["git"] + [str(a) for a in args]
@@ -591,15 +539,12 @@ def git(args, cwd, capture=True, check=True, env=None, retries=0, label=None):
             return None
     return None
 
-
 def run_step(cmd, cwd, env=None):
-    """Run a test/build step with its output visible in the workflow log."""
     print("+ " + " ".join(str(c) for c in cmd), flush=True)
     r = subprocess.run([str(c) for c in cmd], cwd=str(cwd), env=env)
     if r.returncode != 0:
         name = " ".join(str(c) for c in cmd)
         raise TestFailure("check failed: %s" % name)
-
 
 def upstream_commit_for_tag(gh, upstream, tag):
     ref = gh.get("/repos/%s/git/ref/tags/%s" % (upstream, urllib.parse.quote(tag, safe="")),
@@ -619,7 +564,6 @@ def upstream_commit_for_tag(gh, upstream, tag):
         obj = tag_obj.get("object") or {}
     raise PauseRequired("NSD3Recomp tag %s has too many tag layers" % tag)
 
-
 def clone_pinned(repo, tag, commit, dest, label):
     dest = pathlib.Path(dest)
     if dest.exists():
@@ -633,7 +577,6 @@ def clone_pinned(repo, tag, commit, dest, label):
         raise PauseRequired("%s tag %s moved: expected %s, got %s" % (label, tag, commit, head))
     return dest
 
-
 def decomp_commit_at(gh, decomp, when):
     until = urllib.parse.quote(when.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
     commits = gh.get("/repos/%s/commits?sha=dev&until=%s&per_page=1" % (decomp, until),
@@ -641,7 +584,6 @@ def decomp_commit_at(gh, decomp, when):
     if not commits:
         raise PauseRequired("cannot find a decomp source dev commit at %s" % until)
     return commits[0]["sha"]
-
 
 def clone_commit(repo, commit, dest, label):
     dest = pathlib.Path(dest)
@@ -662,24 +604,20 @@ def clone_commit(repo, commit, dest, label):
         raise PauseRequired("%s has no src/X: %s" % (label, dest))
     return dest
 
-
 def find_release_by_tag(releases, tag):
     matches = [r for r in releases if r.get("tag_name") == tag]
     if not matches:
         return None
     published = [r for r in matches if not r.get("draft")]
     drafts = [r for r in matches if r.get("draft")]
-    # There should be one; a draft and a published release for the same tag is a problem.
     if published and drafts:
         raise PauseRequired("both a draft and a published release exist for %s" % tag)
     if len(matches) > 1:
         raise PauseRequired("more than one release exists for %s" % tag)
     return matches[0]
 
-
 def verify_remote_release(gh, release, local_info=None, expected_title=None, expected_body=None,
                           allow_legacy_assets=False):
-    """Check title, notes, asset names, sizes and hashes. Returns a list of problems."""
     problems = []
     if expected_title is not None and release.get("name") != expected_title:
         problems.append("title is %r, expected %r" % (release.get("name"), expected_title))
@@ -689,6 +627,9 @@ def verify_remote_release(gh, release, local_info=None, expected_title=None, exp
     by_name = {}
     for asset in assets:
         name = asset.get("name")
+        if not name:
+            problems.append("release has an asset with no name")
+            continue
         if name in by_name:
             problems.append("duplicate asset name: %s" % name)
         by_name[name] = asset
@@ -742,7 +683,6 @@ def verify_remote_release(gh, release, local_info=None, expected_title=None, exp
                 problems.append("%s sha256 does not match SHA256SUMS.txt" % name)
     return problems
 
-
 def is_release_complete(gh, release, version):
     if not title_matches(release, version):
         return False, "title is not recognized for this version/upstream tag"
@@ -753,9 +693,7 @@ def is_release_complete(gh, release, version):
     problems = verify_remote_release(gh, release, allow_legacy_assets=allow_legacy)
     return not problems, "; ".join(problems)
 
-
 def pending_changes(repo, tag):
-    """Paths under RELEASE_PATHS changed since the release tag (working tree included)."""
     if git(["rev-parse", "-q", "--verify", "refs/tags/" + tag], cwd=repo, capture=True,
            check=False) is None:
         git(["fetch", "--quiet", "--tags", "origin"], cwd=repo, capture=True, retries=3,
@@ -772,9 +710,7 @@ def pending_changes(repo, tag):
             names.append(line.strip())
     return names
 
-
 def last_pull_time(repo, base, releases):
-    """When D3RPC last set VERSION to <base>-1 in git history, or its release time."""
     out = git(["log", "--format=%H%x00%cI", "--", "VERSION"], cwd=repo, capture=True, check=False) or ""
     for line in out.splitlines():
         parts = line.split("\x00")
@@ -797,7 +733,6 @@ def last_pull_time(repo, base, releases):
                     pass
     return None
 
-
 def mod_changes_since(repo, previous_tag):
     if not previous_tag:
         return []
@@ -816,9 +751,7 @@ def mod_changes_since(repo, previous_tag):
             subjects.append(subject)
     return subjects
 
-
 def upstream_release_for_base(releases, base):
-    """The published stable upstream release whose tag matches this base version."""
     matches = []
     for r in stable_releases(releases):
         parsed = parse_upstream_tag(r.get("tag_name", ""))
@@ -830,7 +763,6 @@ def upstream_release_for_base(releases, base):
     matches.sort(key=r_time)
     return matches[-1]
 
-
 def previous_published_release(releases, target_tag):
     published = [
         r for r in releases
@@ -839,7 +771,6 @@ def previous_published_release(releases, target_tag):
     ]
     published.sort(key=r_time)
     return published[-1] if published else None
-
 
 def hide_release(gh, repo, release_id, reason):
     release = gh.release_by_id(repo, release_id)
@@ -860,9 +791,7 @@ def hide_release(gh, repo, release_id, reason):
     })
     print("Hidden release %s (%s) as a draft." % (release.get("tag_name"), release_id), flush=True)
 
-
 def pause_commit_on_parent(repo, parent_sha, pause_path, message):
-    """Make a pause-file commit on top of parent_sha without touching the worktree."""
     blob = git(["hash-object", "-w", str(pause_path)], cwd=repo, capture=True)
     tmp_dir = os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()
     fd, index_path = tempfile.mkstemp(prefix="d3rpc-pause-index-", dir=tmp_dir)
@@ -883,7 +812,6 @@ def pause_commit_on_parent(repo, parent_sha, pause_path, message):
             pass
     return commit
 
-
 def push_pause_commit(repo, commit):
     git(["push", "--quiet", "origin", "%s:refs/heads/main" % commit], cwd=repo,
         capture=True, retries=2, label="push pause file")
@@ -892,17 +820,13 @@ def push_pause_commit(repo, commit):
     if not remote or remote.split()[0] != commit:
         raise TransientFailure("push did not update main with the pause commit")
 
-
 def write_pause_file(repo, reason, run_url=""):
-    """Write, commit and push the pause file. Returns True only after remote main has it."""
     path = pathlib.Path(repo) / PAUSE_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(pause_file_text(reason, run_url), encoding="utf-8")
     print("PAUSE: " + " ".join(str(reason).split()), flush=True)
     message = "Pause auto updates: " + " ".join(str(reason).split())[:80]
     try:
-        # Never commit release files that were staged or left over from a failed
-        # check: only the pause file goes into this commit.
         git(["reset", "--quiet", "HEAD", "--", "."], cwd=repo, capture=True, check=False)
         git(["add", "--", PAUSE_PATH], cwd=repo, capture=True)
         staged = git(["diff", "--cached", "--name-only"], cwd=repo,
@@ -921,8 +845,6 @@ def write_pause_file(repo, reason, run_url=""):
             print("Pause file committed and pushed.", flush=True)
             return True
         except TransientFailure:
-            # main may have moved while the failed run was working. Put the pause
-            # file on the newest main so the next scheduled run still sees it.
             git(["fetch", "--quiet", "origin", "main"], cwd=repo, capture=True,
                 retries=3, label="fetch latest main for pause file")
             remote_head = git(["rev-parse", "FETCH_HEAD"], cwd=repo, capture=True)
@@ -934,7 +856,6 @@ def write_pause_file(repo, reason, run_url=""):
         print("Warning: could not save the pause file to the repository: %s" % e, flush=True)
         return False
 
-
 def step_summary(text):
     path = os.environ.get("GITHUB_STEP_SUMMARY")
     if path:
@@ -943,7 +864,6 @@ def step_summary(text):
                 f.write(text.rstrip() + "\n")
         except OSError:
             pass
-
 
 def run_tests(repo, upstream_dir, env, full=True):
     test_env = env.copy()
@@ -976,7 +896,6 @@ def run_tests(repo, upstream_dir, env, full=True):
     for step in steps:
         run_step(step, repo, test_env)
 
-
 def sync_drop(repo, upstream_dir, decomp_dir):
     cmd = [sys.executable, "tools/sync.py", "--tree", str(upstream_dir)]
     if decomp_dir:
@@ -987,7 +906,6 @@ def sync_drop(repo, upstream_dir, decomp_dir):
         check += ["--decomp", str(decomp_dir)]
     check += ["--check"]
     run_step(check, repo)
-
 
 def build_artifacts(repo, dist_dir, env):
     test_env = env.copy()
@@ -1006,9 +924,7 @@ def build_artifacts(repo, dist_dir, env):
         info[name] = {"path": path, "size": path.stat().st_size, "sha": sha256_file(path)}
     return info
 
-
 def verify_upstream_pin(gh, upstream, release):
-    """The upstream release and its tag must not have changed while we build."""
     rid = release.get("id")
     tag = release.get("tag_name")
     fresh = gh.release_by_id(upstream, rid)
@@ -1019,7 +935,6 @@ def verify_upstream_pin(gh, upstream, release):
     expected_commit = upstream_commit_for_tag(gh, upstream, tag)
     return expected_commit
 
-
 def current_run_url():
     server = os.environ.get("GITHUB_SERVER_URL", "")
     run_id = os.environ.get("GITHUB_RUN_ID", "")
@@ -1027,13 +942,10 @@ def current_run_url():
         return "%s/%s/actions/runs/%s" % (server, os.environ.get("GITHUB_REPOSITORY", ""), run_id)
     return ""
 
-
 def is_allowed_commit_path(rel):
     return rel == "VERSION" or rel.startswith("src/recomp/") or rel.startswith("src/windows/")
 
-
 def commit_and_push(repo, start_sha, target_version, message):
-    """Commit only VERSION/src/recomp/src/windows and push without rebasing."""
     status = git(["status", "--porcelain", "--untracked-files=all"], cwd=repo,
                  capture=True) or ""
     outside = []
@@ -1075,7 +987,6 @@ def commit_and_push(repo, start_sha, target_version, message):
             raise TransientFailure("push did not update main to %s" % head[:12])
     return head
 
-
 def resolve_remote_tag(repo, tag):
     out = git(["ls-remote", "--tags", "origin", "refs/tags/" + tag, "refs/tags/" + tag + "^{}"],
               cwd=repo, capture=True, retries=3, label="read remote tag " + tag) or ""
@@ -1091,7 +1002,6 @@ def resolve_remote_tag(repo, tag):
         elif ref == "refs/tags/" + tag + "^{}":
             peeled = sha
     return peeled or direct
-
 
 def push_tag(repo, tag, head):
     existing = resolve_remote_tag(repo, tag)
@@ -1116,10 +1026,8 @@ def push_tag(repo, tag, head):
     if resolve_remote_tag(repo, tag) != head:
         raise TransientFailure("tag %s is not at the tested commit after push" % tag)
 
-
 def publish_release(gh, repo, upstream, up_release, up_commit, target_tag, head,
                     title, body, local_info):
-    """Create or reuse a hidden draft, upload, verify, publish, and verify again."""
     existing = find_release_by_tag(gh.releases(repo), target_tag)
     draft = existing
     if draft:
@@ -1141,7 +1049,6 @@ def publish_release(gh, repo, upstream, up_release, up_commit, target_tag, head,
             "prerelease": False,
         })
     rid = draft["id"]
-    # Replace any files left on the draft by an earlier failed upload.
     for asset in (gh.release_by_id(repo, rid) or {}).get("assets", []):
         gh.delete_asset(repo, asset["id"])
     for name in EXPECTED_ASSETS:
@@ -1150,6 +1057,8 @@ def publish_release(gh, repo, upstream, up_release, up_commit, target_tag, head,
         print("Uploaded %s to draft release %s." % (name, target_tag), flush=True)
 
     draft = gh.release_by_id(repo, rid)
+    if not draft:
+        raise PauseRequired("draft release %s disappeared before verification" % target_tag)
     problems = verify_remote_release(gh, draft, local_info=local_info,
                                      expected_title=title, expected_body=body)
     if not draft.get("draft"):
@@ -1170,8 +1079,6 @@ def publish_release(gh, repo, upstream, up_release, up_commit, target_tag, head,
         })
         print("Published release %s: %s" % (target_tag, published.get("html_url")), flush=True)
     except Exception as e:
-        # The reply may have been lost after GitHub applied the change. Check
-        # whether it is public now: verify it, or hide it if it is bad.
         try:
             fresh = gh.release_by_id(repo, rid)
         except Exception:
@@ -1207,7 +1114,6 @@ def publish_release(gh, repo, upstream, up_release, up_commit, target_tag, head,
         raise PauseRequired("published release %s failed verification: %s"
                             % (target_tag, "; ".join(problems)), hide_release_id=rid)
     return final
-
 
 def cmd_run(args, gh, repo, upstream, decomp, repo_path, now, run_url):
     pause_path = repo_path / PAUSE_PATH
@@ -1266,8 +1172,6 @@ def cmd_run(args, gh, repo, upstream, decomp, repo_path, now, run_url):
                 "reason": "finishing the unpublished draft for %s" % current_tag,
             }
     elif not cur_release:
-        # No release for the current VERSION. If upstream is the same, publish it
-        # again; if a new upstream release is still in its 2-hour wait, wait for it.
         if action["action"] == "none" and parse_upstream_tag(newest["tag_name"]) == tuple(
                 int(x) for x in cur_base_str.split(".")):
             action = {
@@ -1309,7 +1213,6 @@ def cmd_run(args, gh, repo, upstream, decomp, repo_path, now, run_url):
         "https://github.com/%s/releases/tag/%s" % (upstream, up_tag))
     print("Plan: %s -> %s (%s)" % (action["reason"], target_version, mode), flush=True)
 
-    # Pin the upstream release and its commit now.
     up_commit = upstream_commit_for_tag(gh, upstream, up_tag)
     prev_tag = None
     prev_commit = None
@@ -1340,7 +1243,6 @@ def cmd_run(args, gh, repo, upstream, decomp, repo_path, now, run_url):
         sync_drop(repo_path, up_dir, decomp_dir)
         run_tests(repo_path, up_dir, test_env, full=True)
 
-        # The source must still be the same release after the checks.
         if verify_upstream_pin(gh, upstream, up_release) != up_commit:
             raise PauseRequired("NSD3Recomp release %s changed while it was being tested" % up_tag)
 
@@ -1354,7 +1256,6 @@ def cmd_run(args, gh, repo, upstream, decomp, repo_path, now, run_url):
             version_path.write_text(old_version_text, encoding="utf-8")
             raise
 
-        # Restore VERSION so commit_and_push writes it in the same way as the rest.
         version_path.write_text(old_version_text, encoding="utf-8")
 
         prev_our = previous_published_release(our_releases, target_tag)
@@ -1401,7 +1302,6 @@ def cmd_run(args, gh, repo, upstream, decomp, repo_path, now, run_url):
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
-
 def cmd_hide(args, gh, repo, repo_path, run_url):
     tag = args.hide_tag.strip()
     if not tag.startswith("v"):
@@ -1420,7 +1320,6 @@ def cmd_hide(args, gh, repo, repo_path, run_url):
                                % tag)
     step_summary("Hidden release %s and paused auto updates: %s" % (tag, reason))
     return 0
-
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Follow NSD3Recomp and publish D3RPC safely.")
@@ -1465,7 +1364,6 @@ def main(argv=None):
         print("FAILED (not paused): GitHub API: %s" % e, flush=True)
         step_summary("Update failed without pausing:\n\n```\n%s\n```" % e)
         return 1
-
 
 if __name__ == "__main__":
     sys.exit(main())

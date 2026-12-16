@@ -19,7 +19,6 @@ import zipfile
 
 ZIP_DATE = (2020, 1, 1, 0, 0, 0)
 
-
 def main():
     if len(sys.argv) != 3:
         raise SystemExit(__doc__)
@@ -51,7 +50,6 @@ def main():
         for block in iter(lambda: f.read(1 << 20), b""):
             digest.update(block)
     print("%s  %s" % (digest.hexdigest(), os.path.basename(archive)))
-
 
 if __name__ == "__main__":
     main()

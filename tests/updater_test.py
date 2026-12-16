@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Tests for tools/updater.py: release choice, waits, notes and release checks."""
 import datetime
 import hashlib
 import importlib.util
@@ -13,14 +12,11 @@ spec.loader.exec_module(updater)
 
 UTC = datetime.timezone.utc
 
-
 def when(hours):
     return datetime.datetime(2026, 12, 16, 12, 0, tzinfo=UTC) + datetime.timedelta(hours=hours)
 
-
 def iso(dt):
     return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-
 
 def upstream_release(tag, published, rid=None, draft=False, prerelease=False, assets=True):
     r = {
@@ -33,7 +29,6 @@ def upstream_release(tag, published, rid=None, draft=False, prerelease=False, as
         "html_url": "https://github.com/upstream.invalid/NSD3Recomp/releases/tag/" + tag,
     }
     return r
-
 
 class ParseTests(unittest.TestCase):
     def test_upstream_tag(self):
@@ -53,7 +48,6 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(sums["D3RPC-linux.zip"], "a" * 64)
         self.assertEqual(sums["D3RPC-windows.zip"], "b" * 64)
         self.assertEqual(updater.parse_sha256sums("junk\n"), {})
-
 
 class UpstreamChoiceTests(unittest.TestCase):
     def test_ignores_drafts_and_prereleases(self):
@@ -100,7 +94,6 @@ class UpstreamChoiceTests(unittest.TestCase):
                          "v0.4.67")
         with self.assertRaises(updater.PauseRequired):
             updater.upstream_release_for_base(releases, "0.4.99")
-
 
 class ActionTests(unittest.TestCase):
     def releases(self):
@@ -165,7 +158,6 @@ class ActionTests(unittest.TestCase):
             updater.choose_action("0.4.66-1", releases, False, when(0),
                                   when(-100), [])
 
-
 class ReleaseTextTests(unittest.TestCase):
     def test_titles(self):
         self.assertEqual(updater.release_title("v0.4.67"), "D3RPC for NSD3Recomp v0.4.67")
@@ -222,7 +214,6 @@ class ReleaseTextTests(unittest.TestCase):
         self.assertFalse(updater.is_allowed_commit_path("mods/presence.cpp"))
         self.assertFalse(updater.is_allowed_commit_path("src/recomp2/x"))
 
-
 class FakeGitHub:
     def __init__(self, release, files):
         self.release = release
@@ -233,7 +224,6 @@ class FakeGitHub:
 
     def download_asset(self, asset):
         return self.files[asset["name"]]
-
 
 def make_release(files, title="D3RPC for NSD3Recomp v0.4.66", body="notes"):
     assets = []
@@ -246,7 +236,6 @@ def make_release(files, title="D3RPC for NSD3Recomp v0.4.66", body="notes"):
         })
     return {"id": 10, "name": title, "body": body, "assets": assets,
             "tag_name": "v0.4.66-1", "draft": False}
-
 
 class VerifyReleaseTests(unittest.TestCase):
     def local_files(self):
@@ -332,7 +321,6 @@ class VerifyReleaseTests(unittest.TestCase):
         self.assertTrue(updater.is_release_complete(gh, release, "0.4.66-3")[0])
         self.assertFalse(updater.is_release_complete(gh, release, "0.4.66-4")[0])
 
-
 class ReleasePathsTests(unittest.TestCase):
     def test_tools_and_installers_are_release_paths(self):
         for rel in ("tools/d3rpc.py", "tools/windows", "tools/install.sh", "tools/install.ps1"):
@@ -345,7 +333,6 @@ class ReleasePathsTests(unittest.TestCase):
     def test_bot_source_is_a_release_path(self):
         self.assertIn("bot", updater.RELEASE_PATHS)
         self.assertIn("d3rpc-board.zip", updater.EXPECTED_ASSETS)
-
 
 if __name__ == "__main__":
     unittest.main()

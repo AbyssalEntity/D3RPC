@@ -1,12 +1,3 @@
-// Stress test for the presence text (src/host/presence_activity.h) and for the settings switch
-// (src/compat/d3_mod_settings.h): the lines must stay inside Discord's limit, never end with a
-// separator or a space, never split a UTF-8 character in half, and never read past the end of a
-// text that stops in the middle of a character. The switch must read every way a player may
-// write "off", including "false" in any case and with spaces around it.
-//
-//   g++ -std=c++17 -Wall
-//       -I src/recomp/src/host -I src/recomp/src/compat
-//       tests/presence_text_test.cpp -o /tmp/presence_text_test && /tmp/presence_text_test
 #include "d3_mod_settings.h"
 #include "presence_activity.h"
 
@@ -45,7 +36,7 @@ void Check(const char * szWhat, const char * szLine, size_t cbLimit = 128)
     s_nChecks++;
     const size_t nLen = strlen(szLine);
     bool bOk = nLen < cbLimit && IsUtf8(szLine);
-    // No line may end with the separator, nor with a space.
+
     if (nLen >= 3 && strcmp(szLine + nLen - 3, "\xc2\xb7") == 0)
     {
         bOk = false;
@@ -63,7 +54,6 @@ void Check(const char * szWhat, const char * szLine, size_t cbLimit = 128)
     printf("ok   %-34s %3zu bytes  %s\n", szWhat, nLen, szLine);
 }
 
-// The mission hover guard: a bad quest name must never reach the profile.
 void CheckName(const char * szWhat, const char * szName, bool bWant)
 {
     s_nChecks++;
@@ -77,7 +67,6 @@ void CheckName(const char * szWhat, const char * szName, bool bWant)
     printf("FAIL %-34s wanted %s, got %s\n", szWhat, bWant ? "shown" : "hidden", bGot ? "shown" : "hidden");
 }
 
-// A setting read as a switch: "off" must never look like "on".
 void CheckSwitch(const char * szValue, bool bWantOn)
 {
     s_nChecks++;
@@ -92,7 +81,6 @@ void CheckSwitch(const char * szValue, bool bWantOn)
     printf("FAIL switch %-26s wanted %s, got %s\n", szShown, bWantOn ? "on" : "off", bGotOn ? "on" : "off");
 }
 
-// The first line, built the way src/mods/presence.cpp builds it: the area and its act only.
 std::string Where(const char * szArea, int nAct)
 {
     char szLine[128] = "";
@@ -106,13 +94,11 @@ std::string Where(const char * szArea, int nAct)
     return szLine;
 }
 
-// The small picture's hover, as src/mods/presence.cpp hands it over.
 std::string Hover(int nDifficulty)
 {
     return D3PresenceDifficulty(nDifficulty);
 }
 
-// The second line.
 std::string Who(const char * szClass, int nLevel, int nParagon)
 {
     char szLine[128] = "";
@@ -128,11 +114,11 @@ std::string Who(const char * szClass, int nLevel, int nParagon)
     return szLine;
 }
 
-}  // namespace
+}
 
 int main()
 {
-    // The longest real Diablo III area names.
+
     const char * kAreas[] = {
         "The Pandemonium Fortress Level 2",
         "The Battlefields of Eternity",
@@ -152,33 +138,29 @@ int main()
     Check("act only", Where("", 3).c_str());
     Check("act 5", Where("Westmarch", 5).c_str());
 
-    // A zone title longer than the line: it must be cut, and cut cleanly.
     std::string sLong = "The Forsaken Nave of the Eternal Cathedral Beneath the Ruined Keep of New Tristram and Beyond";
     Check("95-char custom zone", Where(sLong.c_str(), 1).c_str());
     sLong += " With Souls of the Damned and Ashes of the Fallen and More";
     Check("155-char custom zone", Where(sLong.c_str(), 1).c_str());
 
-    // Multi-byte characters sitting right where the cut falls.
     for (int nChars = 108; nChars <= 126; nChars++)
     {
         std::string sUmlaut(nChars, 'x');
-        sUmlaut += "\xc3\xa9\xc3\xa9\xc3\xa9";   // é é é
+        sUmlaut += "\xc3\xa9\xc3\xa9\xc3\xa9";
         char szWhat[48];
         snprintf(szWhat, sizeof szWhat, "%d ascii then é", nChars);
         Check(szWhat, Where(sUmlaut.c_str(), 1).c_str());
     }
 
-    // Text that stops in the middle of a character must not be read past its end.
     {
         std::string sCut(120, 'x');
-        sCut += "\xf0\x9f";   // the first two bytes of a 4-byte character, then the end
+        sCut += "\xf0\x9f";
         Check("120 ascii then cut 4-byte", Where(sCut.c_str(), 1).c_str());
         char szHover[128] = "";
         D3PresenceAppend(szHover, sizeof szHover, sCut.c_str());
         Check("append: text cut mid-character", szHover);
     }
 
-    // The second line, at the level cap and beyond.
     const char * kClasses[] = {"Necro", "Barb", "WD", "DH", "Wiz", "Monk", "Crus"};
     for (const char * szClass : kClasses)
     {
@@ -188,8 +170,6 @@ int main()
     Check("Paragon 99999", Who("Necro", 70, 99999).c_str());
     Check("no class, no level", Who("", 0, 0).c_str());
 
-    // Every difficulty the game can report, and three it cannot: the hover is the difficulty's
-    // name, and it must be empty when the number explains nothing.
     for (int nDifficulty = -1; nDifficulty <= 20; nDifficulty++)
     {
         const std::string sHover = Hover(nDifficulty);
@@ -221,9 +201,6 @@ int main()
                Hover(0).c_str(), Hover(3).c_str());
     }
 
-    // The same name in the game's other languages (setting discord_language). A language with no
-    // words here, and an empty one, take the English words; a number that is no difficulty has
-    // no name in any language.
     struct LangCase { const char * szLang; int nDifficulty; const char * szWant; };
     const LangCase kLang[] = {
         {"en", 9, "Torment VI"},     {"en-US", 0, "Normal"},   {"", 9, "Torment VI"},
@@ -257,7 +234,6 @@ int main()
         Check(szWhat, szName);
     }
 
-    // The bar: a step of three, rounded down, and never outside 0 to 100.
     struct StepCase { int nIn, nWant; };
     const StepCase kSteps[] = {
         {-5, 0},  {0, 0},  {1, 0},  {2, 0},  {3, 3},  {4, 3},  {5, 3},  {6, 6},
@@ -280,7 +256,6 @@ int main()
         }
     }
 
-    // The first line in a rift: the tier, or the words alone when there is no tier to show.
     struct RiftCase { bool bGreater; int nTier; const char * szWant; };
     const RiftCase kRifts[] = {
         {false, 0, "Nephalem Rift"},   {false, 87, "Nephalem Rift"},
@@ -307,7 +282,6 @@ int main()
         Check(szWhat, szLine);
     }
 
-    // The mission hover: real names show, error and placeholder texts do not.
     CheckName("NULL name", NULL, false);
     CheckName("empty name", "", false);
     CheckName("quest SNO error text", "Invalid Quest SNO passed to QuestsGetUIName", false);
@@ -337,9 +311,6 @@ int main()
     CheckName("name with emoji", "The Fallen \xf0\x9f\x98\x80", true);
     CheckName("the word false", "false", true);
 
-    // A setting written as "false": every spelling must read as off, and anything else as on.
-    // The game's settings file trims its values, but a hand-edited file or the command line
-    // may leave spaces, so the rule trims too.
     CheckSwitch(NULL, false);
     CheckSwitch("", false);
     CheckSwitch("0", false);

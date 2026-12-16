@@ -1,19 +1,4 @@
-# D3RPC: install, repair or uninstall the D3RPC drop on an NSD3Recomp folder (Windows).
-#
-#   powershell -ExecutionPolicy Bypass -File tools\install.ps1 install
-#   powershell -ExecutionPolicy Bypass -File tools\install.ps1 install -Recomp C:\NSD3Recomp -Data C:\NSD3Recomp\recompdata
-#   powershell -ExecutionPolicy Bypass -File tools\install.ps1 repair -Recomp ... -Data ...
-#   powershell -ExecutionPolicy Bypass -File tools\install.ps1 uninstall -Data ...
-#
-# Options: -Recomp DIR, -Data DIR, -ReleaseDir DIR, -Zip FILE, -Version TAG,
-# -System linux|windows, -SkipVersionCheck.
-#
-# It copies only the drop's src\recomp files, keeps a backup of every
-# NSD3Recomp file it replaces, keeps the release files (LICENSE, NOTICE.txt,
-# VERSION, ...) under <data>\d3rpc-installer\drop, and adds only the missing
-# D3RPC lines to saves\mods.txt. It never changes any other save file.
-# Online use downloads the newest GitHub release; that needs the repository
-# and its releases to be public.
+# D3RPC installer. Usage: install.ps1 [install|repair|uninstall] [options]
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)][string]$Action = "install",
@@ -526,8 +511,7 @@ function Apply-Drop([string]$Drop) {
     $files = Get-ChildItem -LiteralPath $dropRoot -Recurse -File | Sort-Object FullName
     $newInstalled = @()
     $installedOld = $script:Installed
-    # First pass: check every release file and back up every file replaced,
-    # before any drop file is overwritten.
+
     foreach ($f in $files) {
         $rel = $f.FullName.Substring($dropRoot.Length).TrimStart([char[]]@("\", "/")).Replace("\", "/")
         if (-not (Test-SafeRel $rel)) { Fail "release has an unsafe file path: $rel" }
@@ -536,7 +520,7 @@ function Apply-Drop([string]$Drop) {
         if ($script:OrigExists -contains $rel) {
             if (-not (Test-Path -LiteralPath $backup -PathType Leaf)) { Fail "backup file missing: $backup" }
         } elseif ($script:OrigMissing -contains $rel) {
-            # D3RPC added this file on an earlier install.
+
         } elseif (Test-Path -LiteralPath $dest -PathType Leaf) {
             New-Item -ItemType Directory -Force -Path (Split-Path -Parent $backup) | Out-Null
             Copy-Item -LiteralPath $dest -Destination $backup -Force
@@ -550,7 +534,6 @@ function Apply-Drop([string]$Drop) {
     $script:Installed = $newInstalled
     Write-State $stateFile
 
-    # Second pass: copy the drop files.
     foreach ($f in $files) {
         $rel = $f.FullName.Substring($dropRoot.Length).TrimStart([char[]]@("\", "/")).Replace("\", "/")
         $dest = Join-Path $Recomp ("src\recomp\" + $rel.Replace("/", "\"))
@@ -643,7 +626,6 @@ function Do-Uninstall {
     Say "Build NSD3Recomp again before you start the game."
 }
 
-# Main
 $Action = $Action.ToLowerInvariant()
 if ($Action -ne "install" -and $Action -ne "repair" -and $Action -ne "uninstall") {
     Fail "action must be install, repair or uninstall"

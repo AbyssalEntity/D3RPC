@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Runs the D3RPC board bot tests and checks its parser against the mod's exact
-# sheet JSON fixtures. The tests need Python 3 with aiohttp and websockets;
-# the bot itself needs only aiohttp.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)

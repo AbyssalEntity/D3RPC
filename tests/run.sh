@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# D3RPC: builds and runs the text test and the sheet test against a source tree that has the files.
-#
-#   ./run.sh /path/to/NSD3Recomp/src/recomp
 set -euo pipefail
 
 root=${1:-}

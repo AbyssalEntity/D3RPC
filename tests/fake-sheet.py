@@ -1,21 +1,10 @@
 #!/usr/bin/env python3
-"""A stand-in for the bot's sheet endpoint, for testing the send without the bot.
-
-  python3 tests/fake-sheet.py --cert cert.pem --key key.pem --port-file port --log log
-
-It listens on 127.0.0.1, on a port it picks, and writes that port to --port-file. Every
-request it gets is written to --log as one JSON line: method, path, headers and body. It
-answers 200 {"ok":true} and closes, as the endpoint does for a sheet with a good key. Tests use
-a certificate for localhost (tests/sheet_send_test.sh makes one), so the host's TLS check
-is the real one.
-"""
 import argparse
 import json
 import socket
 import ssl
 import sys
 import time
-
 
 def read_request(conn):
     data = b""
@@ -51,7 +40,6 @@ def read_request(conn):
         "headers": headers,
         "body": body[:length].decode("utf-8", "replace"),
     }
-
 
 def main():
     parser = argparse.ArgumentParser()
@@ -98,7 +86,6 @@ def main():
                 pass
     server.close()
     log.close()
-
 
 if __name__ == "__main__":
     try:

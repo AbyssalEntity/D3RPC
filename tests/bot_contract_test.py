@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-"""Check the bot against the mod's exact sheet JSON fixtures.
-
-The C++ test pins the exact JSON text the mod's sheet builder makes. This test
-reads those two fixtures from tests/sheet_json_test.cpp, feeds them to the bot's
-sheet_of(), and checks that the bot takes them. It also checks that board_test.py
-keeps the same v2 fixture, and that a newer sheet version with extra fields is
-read with the version 2 layout instead of being refused.
-"""
 import ast
 import json
 import pathlib
@@ -15,8 +7,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "bot"))
-import board  # noqa: E402
-
+import board
 
 def cpp_fixture(text, marker):
     start = text.index(marker)
@@ -27,9 +18,8 @@ def cpp_fixture(text, marker):
     for literal in re.findall(r'"((?:\\.|[^"\\])*)"', block):
         parts.append(json.loads('"' + literal + '"'))
     value = "".join(parts)
-    json.loads(value)          # must be valid JSON
+    json.loads(value)
     return value
-
 
 def main():
     cpp = (ROOT / "tests" / "sheet_json_test.cpp").read_text(encoding="utf-8")
@@ -77,7 +67,6 @@ def main():
         raise SystemExit("FAIL: a newer sheet version is not read as the v2 layout")
 
     print("bot contract test: ok, mod sheet JSON (minimal and full v2) accepted, newer versions read as v2")
-
 
 if __name__ == "__main__":
     main()

@@ -1,12 +1,3 @@
-// Sends one presence through the real host (src/host/discord.cpp) to whatever Discord
-// program is listening, so a test can read the JSON that goes on the wire: the lines, the
-// picture keys, the difficulty's name in a language, and the optional buttons.
-//
-// The presence text is made the way src/mods/presence.cpp makes it. The settings are the
-// test's own: d3_mod_str is stubbed here (the real one needs the game's tree). WIRE_HOLD sets
-// how many seconds the test stays alive (default 3) so the reconnect test can watch it.
-//
-//   ./tests/wire_test.sh     builds this, runs tests/fake-discord.py, prints what arrived
 #include "presence_activity.h"
 #include "sheet_json.h"
 
@@ -16,7 +7,6 @@
 #include <chrono>
 #include <thread>
 
-// The settings discord.cpp asks for. The test's values stand in for mods.txt.
 extern "C" const char * d3_mod_str(const char * name)
 {
     if (strcmp(name, "discord_app") == 0)
@@ -29,7 +19,7 @@ extern "C" const char * d3_mod_str(const char * name)
     }
     const char * buttons = getenv("WIRE_BUTTONS");
     const bool bad = buttons && strcmp(buttons, "bad") == 0;
-    const bool second = buttons && strcmp(buttons, "second") == 0;   // button 2 alone
+    const bool second = buttons && strcmp(buttons, "second") == 0;
     if (strcmp(name, "discord_button1") == 0)
     {
         if (bad)
@@ -48,7 +38,7 @@ extern "C" const char * d3_mod_str(const char * name)
 int main(int argc, char ** argv)
 {
     const char * szLang = argc > 1 ? argv[1] : "de";
-    const int nDifficulty = 9;   // Torment VI
+    const int nDifficulty = 9;
 
     char szDifficulty[64];
     D3PresenceDifficultyName(szDifficulty, sizeof szDifficulty, nDifficulty, szLang);
@@ -56,8 +46,7 @@ int main(int argc, char ** argv)
     D3PresenceActivity t = {"The Forsaken Nave", "Necro \xc2\xb7 LVL 16", 36, 100, "", "The Fallen Star",
                             D3PresenceDifficultyKey(nDifficulty), szDifficulty};
     d3_presence(&t);
-    // The host's thread connects and sends in the background: give it a moment (longer when
-    // WIRE_HOLD lets the reconnect test watch a closed connection).
+
     const char * szHold = getenv("WIRE_HOLD");
     const int nHold = szHold && *szHold ? atoi(szHold) : 3;
     std::this_thread::sleep_for(std::chrono::seconds(nHold > 0 ? nHold : 1));
@@ -67,5 +56,5 @@ int main(int argc, char ** argv)
     printf("sent: %s / %s / %s\n", t.szDetails, t.szState, szDifficulty);
     fflush(stdout);
     fflush(stderr);
-    _Exit(0);   // the host's thread waits up to 15 seconds at a normal exit, and this is a stub
+    _Exit(0);
 }

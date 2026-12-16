@@ -1,17 +1,4 @@
 #!/usr/bin/env python3
-"""Build D3RPC's drop-in tree from an NSD3Recomp source checkout.
-
-  tools/sync.py --tree /path/to/NSD3Recomp            write src/recomp/
-  tools/sync.py --tree /path/to/NSD3Recomp --check     say if it is out of date (exit 3)
-
-NSD3Recomp changes: this reads its tree, puts our three files over its copies, and
-makes the small edits an older tree still needs. An edit the tree already has is
-skipped. Then it checks that every game function our mod declares is still in that
-tree, so a renamed or removed one fails here and not in someone's build.
-
-Only files that differ from NSD3Recomp are written, so the drop touches as little as
-possible: three files, plus the few it must edit.
-"""
 import argparse
 import pathlib
 import re
@@ -34,7 +21,6 @@ SHARED = [
     "src/host/mod_settings.cpp",
 ]
 
-# Every game function, type and setting our files name. Each must still exist.
 SYMBOLS = [
     "ExperienceGetCurrentLevelXP", "GameGetCurrentAct", "GameIsOpenWorld",
     "ACDIsInTieredLootRun", "QuestGetActiveBountyForLevelArea", "GetLeadingMainLineQuest",
@@ -44,7 +30,6 @@ SYMBOLS = [
     "ShouldUseAltLevels", "GetExperienceNext", "GetAltExperienceNext",
     "MAX_PLAYERS", "SNO_NONE", "D3ModDevToolsUpdate", "d3_mod_on", "d3_mod_str",
     "PLAYER_CLASS_NECROMANCER", "ATTRIBUTE_LEVEL", "ATTRIBUTE_ALT_LEVEL",
-    # The sheet (src/host/sheet_json.h, src/host/sheet_post.h, src/mods/presence.cpp).
     "PlayerGetHeroName", "ACDIsDualWielding", "ACDInventoryGetItemInSlot",
     "cgtPlayerInventorySlotsEquippedOnly", "InventoryLocation", "ACDID", "ItemGetDisplayName",
     "GetDPSValue", "GetEHPValue", "GetHealingValue", "AttributesGetFloat",
@@ -52,7 +37,6 @@ SYMBOLS = [
     "ATTRIBUTE_DEXTERITY_TOTAL", "ATTRIBUTE_INTELLIGENCE_TOTAL",
     "PRIMARY_DAMAGE_ATTRIBUTE_STRENGTH", "PRIMARY_DAMAGE_ATTRIBUTE_DEXTERITY",
     "PRIMARY_DAMAGE_ATTRIBUTE_INTELLIGENCE",
-    # Sheet v2 (src/host/sheet_json.h, src/mods/presence.cpp).
     "GameGetCurrentSeason", "GameIsSeasonal", "PlayerGetPlayedSeconds", "GetCurrencyAmount",
     "CURRENCY_GOLD", "CURRENCY_BLOODSHARDS",
     "ItemGetQualityLevel", "ItemGetAncientRank", "ANCIENT_RANK_PRIMAL_ANCIENT",
@@ -68,11 +52,6 @@ SYMBOLS = [
 ]
 
 DISCORD_BLOCK = """
-# Discord presence (setting discord; src/mods/presence.cpp, src/host/discord.cpp): the hero's
-# level and class on the player's Discord profile, through the Discord program on their
-# computer. D3ModDevToolsUpdate calls the mod once per input update. It needs a Discord
-# application's id (D3_MOD_DISCORD_APP, setting discord_app); D3_MOD_DISCORD_IMAGE names an
-# image uploaded to that application, shown beside the text.
 set(D3_MOD_DISCORD 1 CACHE STRING "Mod: Discord presence through the Discord program; 1 for on, empty for off")
 set(D3_MOD_DISCORD_APP "" CACHE STRING "Mod: the Discord application id the presence shows under (empty: no presence)")
 set(D3_MOD_DISCORD_IMAGE "" CACHE STRING "Mod: the name of an image uploaded to that Discord application, shown beside the presence")
@@ -83,9 +62,6 @@ HELPER = """
 #include <stddef.h>
 #include <string.h>
 
-// A value read as a switch: 1 unless it is empty, "0", "-", "off" or "false" (any case).
-// Spaces around the value do not count, so a hand-edited " false " is still off. The game's
-// settings file trims its values before this; other callers (the command line) may not.
 static inline int d3_mod_text_on(const char * value)
 {
     if (!value)
@@ -143,20 +119,15 @@ IS_ON_OLD = '''int IsOn(const char * s)
 
 IS_ON_NEW = '''int IsOn(const char * s)
 {
-    return d3_mod_text_on(s);   // one rule for the file, the menu and the command line
+    return d3_mod_text_on(s);
 }'''
-
 
 CODE_SUFFIXES = {".h", ".hpp", ".cpp", ".c", ".cc", ".inl"}
 
-
 def has_token(text, token):
-    """True when token is a whole identifier/path in text, not part of a longer name."""
     return re.search(r"(?<![A-Za-z0-9_])" + re.escape(token) + r"(?![A-Za-z0-9_])", text) is not None
 
-
 def strip_cpp(text):
-    """Blank C++ comments and string/char literal contents, keeping length and newlines."""
     out = []
     i = 0
     n = len(text)
@@ -232,9 +203,7 @@ def strip_cpp(text):
             continue
     return "".join(out)
 
-
 def strip_cmake(text):
-    """Blank CMake comments outside quoted strings, keeping length and newlines."""
     out = []
     i = 0
     n = len(text)
@@ -265,7 +234,6 @@ def strip_cmake(text):
         i += 1
     return "".join(out)
 
-
 def edit_cmake(t):
     code = strip_cmake(t)
     if has_token(code, "src/host/discord.cpp"):
@@ -274,7 +242,6 @@ def edit_cmake(t):
     if m:
         return t[: m.start()] + "src/host/zar.cpp src/host/discord.cpp" + t[m.end():], "edited"
     return t, "skipped: no src/host/zar.cpp in the platform list"
-
 
 def edit_decomp(t):
     code = strip_cmake(t)
@@ -286,7 +253,6 @@ def edit_decomp(t):
         return t[: at + len(anchor)] + "\n" + DISCORD_BLOCK.strip("\n") + t[at + len(anchor):], "edited"
     return t, "skipped: no mods/dev.cpp line"
 
-
 def edit_dev(t):
     code = strip_cpp(t)
     call = r"(?<![A-Za-z0-9_])D3ModPresenceUpdate\s*\(\s*\)\s*;"
@@ -294,10 +260,9 @@ def edit_dev(t):
         return t, "already"
     m = re.search(r"void\s+D3ModDevToolsUpdate\s*\(\s*\)\s*\{", code)
     if m:
-        add = "\n    void D3ModPresenceUpdate();  // src/mods/presence.cpp\n    D3ModPresenceUpdate();"
+        add = "\n    void D3ModPresenceUpdate();\n    D3ModPresenceUpdate();"
         return t[: m.end()] + add + t[m.end():], "edited"
     return t, "skipped: no D3ModDevToolsUpdate()"
-
 
 def edit_header(t):
     if "d3_mod_text_on" in t:
@@ -306,14 +271,11 @@ def edit_header(t):
         return t.replace("#pragma once", "#pragma once\n" + HELPER, 1), "edited"
     return t, "skipped: no #pragma once"
 
-
 def redact_log_values(t):
-    """Keep sheet_key out of the game log: a log gets shared in a support message."""
     changed = False
     patterns = [
         (r'( *)fprintf\(stderr, "mods: %s %s\\n", kv\.first\.c_str\(\), kv\.second\.c_str\(\)\);',
          lambda ind: (
-             ind + '// The key is not written to the log: a log gets shared in a support message.\n' +
              ind + 'fprintf(stderr, "mods: %s %s\\n", kv.first.c_str(),\n' +
              ind + '        kv.first == "sheet_key" ? "(hidden)" : kv.second.c_str());')),
         (r'( *)fprintf\(stderr, "mods: %s set to \\"%s\\"\\n", name, value\);',
@@ -335,7 +297,6 @@ def redact_log_values(t):
     if 'kv.first == "sheet_key"' in t and t.count('(hidden)') >= 3:
         return t, "already"
     return t, "skipped: the settings log lines changed; sheet_key must stay out of the log"
-
 
 def edit_mod_settings(t):
     status = "already"
@@ -360,7 +321,6 @@ def edit_mod_settings(t):
     elif write_state.startswith("skipped"):
         return t, write_state
     return t, status
-
 
 OLD_WRITE_FILE = r'''void WriteFile()
 {
@@ -455,7 +415,6 @@ NEW_WRITE_ALL = r'''void WriteAll(const Str & path, const Str & text)
     }
 }'''
 
-
 OLD_READ_FILE = r'''void ReadFile()
 {
     Str path = Path();
@@ -517,7 +476,6 @@ NEW_READ_FILE = r'''void ReadFile()
     while (fgets(line, sizeof line, f))
     {
         Str s = Trim(line);
-        // "name value", or "name = value" as RecompLauncher writes it (an INI file).
         if (s.empty() || s[0] == '#' || s[0] == ';' || s[0] == '[')
         {
             continue;
@@ -583,9 +541,7 @@ NEW_READ_ALL = r'''    while ((n = fread(buffer, 1, sizeof buffer, f)) > 0)
     return ok;
 }'''
 
-
 def safe_settings_writes(t):
-    """Write settings to a temporary file, check every write, then replace atomically."""
     changed = False
     if "ReplaceSettingsFile" not in t:
         if OLD_WRITE_FILE not in t or OLD_WRITE_ALL not in t:
@@ -601,7 +557,6 @@ def safe_settings_writes(t):
         changed = True
     return (t, "edited") if changed else (t, "already")
 
-
 EDITS = {
     "CMakeLists.txt": edit_cmake,
     "cmake/DecompSources.cmake": edit_decomp,
@@ -610,24 +565,14 @@ EDITS = {
     "src/host/mod_settings.cpp": edit_mod_settings,
 }
 
-
 def load(path):
     return path.read_text(encoding="utf-8", errors="surrogateescape")
-
 
 def save(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8", errors="surrogateescape")
 
-
 def check_symbols(tree, decomp=None):
-    """Every name our files use must still be in that tree (or in the decomp tree).
-
-    A name only in a comment or string literal does not count. NSD3Recomp's GitHub repo
-    does not hold the game's own X/ headers; when --decomp is given, the public decomp
-    source is checked for those names. Without --decomp they are reported as unchecked,
-    which is the old local behavior. A --decomp path without src/X is an error (None).
-    """
     text = []
     game_headers = False
     for p in (tree / "src").rglob("*"):
@@ -668,7 +613,6 @@ def check_symbols(tree, decomp=None):
         return []
     return missing
 
-
 OVERWRITTEN = {"src/host/discord.cpp", "src/mods/presence.cpp"}
 ADDED_HEADERS = {"src/host/presence_activity.h", "src/host/sheet_json.h", "src/host/sheet_post.h"}
 CONFLICT_TOKENS = [
@@ -677,9 +621,7 @@ CONFLICT_TOKENS = [
 ]
 CONFLICT_HEADERS = ["presence_activity.h", "sheet_json.h", "sheet_post.h"]
 
-
 def check_conflicts(tree):
-    """Find upstream code that our drop would break or that would replace a new file."""
     problems = []
     for rel in sorted(ADDED_HEADERS):
         if (tree / rel).is_file():
@@ -714,7 +656,6 @@ def check_conflicts(tree):
             if has_token(code, tok):
                 problems.append(rel + ": references " + tok + " (incompatible with D3RPC's Discord/sheet code)")
     return problems
-
 
 def main():
     here = pathlib.Path(__file__).resolve().parent.parent
@@ -751,14 +692,11 @@ def main():
         edits_state[rel] = state
         print(f"  {rel:<34} {state}")
         if text != load(up) or state == "already":
-            # Ship it only when we changed it; 'already' costs nothing and is not shipped.
             if text != load(up):
                 written[rel] = text
             else:
                 print(f"  {'':<34} left as NSD3Recomp has it")
 
-    # The Discord mod must never leave the drop by accident. A tree we cannot edit is a
-    # stop, not a warning: without this the release would ship without the presence.
     lost = [rel for rel, state in edits_state.items() if state.startswith("skipped")]
     if lost:
         print("\nFAILED: the Discord edits could not be made in that tree:")
@@ -793,7 +731,6 @@ def main():
             if not args.check:
                 save(path, text)
 
-    # A file we no longer edit must not stay in the drop.
     for path in sorted(out.rglob("*")):
         if path.is_file():
             rel = str(path.relative_to(out))
@@ -814,7 +751,6 @@ def main():
     else:
         print("\nNo change.")
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())
