@@ -236,52 +236,8 @@ if os.path.isfile(assets_zip):
         elif held.get("D3RPC-assets/" + n) != read(src):
             problems.append("D3RPC-assets.zip has the wrong %s" % n)
 
-bot_dir = os.path.join(root, "bot")
-bot_zip = os.path.join(dist, "d3rpc-board.zip")
-bot_classes = ("barbarian.png", "crusader.png", "demon_hunter.png", "monk.png",
-               "necromancer.png", "witch_doctor.png", "wizard.png")
-want_bot = sorted(["bot.py", "board.py", "requirements.txt", "LICENSE", "NOTICE.txt"]
-                  + ["classes/" + n for n in bot_classes])
-if not os.path.isfile(bot_zip):
-    problems.append("d3rpc-board.zip is missing")
-else:
-    if "d3rpc-board.zip" not in sums:
-        problems.append("d3rpc-board.zip is not in SHA256SUMS.txt")
-    if os.path.getsize(bot_zip) > 512 * 1024:
-        problems.append("d3rpc-board.zip is over 512 KiB; check the bot host upload limit")
-    with zipfile.ZipFile(bot_zip) as z:
-        bad = z.testzip()
-        if bad:
-            problems.append("d3rpc-board.zip has a bad entry: %s" % bad)
-        infos = {i.filename: i for i in z.infolist() if not i.is_dir()}
-        names = sorted(infos)
-        held = {n: z.read(n) for n in names}
-    if names != want_bot:
-        missing = sorted(set(want_bot) - set(names))
-        extra = sorted(set(names) - set(want_bot))
-        if missing:
-            problems.append("d3rpc-board.zip lacks: " + ", ".join(missing))
-        if extra:
-            problems.append("d3rpc-board.zip has extra files: " + ", ".join(extra))
-    for rel in want_bot:
-        src = os.path.join(bot_dir, rel)
-        if not os.path.isfile(src):
-            problems.append("bot/%s is missing" % rel)
-        elif held.get(rel) != read(src):
-            problems.append("d3rpc-board.zip has the wrong %s" % rel)
-    for name, info in infos.items():
-        if info.date_time != (2020, 1, 1, 0, 0, 0):
-            problems.append("d3rpc-board.zip has an unstable timestamp: %s" % name)
-            break
-        if ((info.external_attr >> 16) & 0o777) != 0o644:
-            problems.append("d3rpc-board.zip has an unstable mode: %s" % name)
-            break
-    for bad_name in names:
-        if "bot.txt" in bad_name or "__pycache__" in bad_name or bad_name.endswith(".pyc"):
-            problems.append("d3rpc-board.zip holds a private or test file: %s" % bad_name)
-
 if problems:
     print("FAIL: " + "; ".join(problems))
     sys.exit(1)
-print("package test: ok, Linux and Windows zips, bot deploy zip, manifests and checksums")
+print("package test: ok, Linux and Windows zips, manifests and checksums")
 PY

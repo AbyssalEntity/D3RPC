@@ -18,13 +18,12 @@ What it does
   /board private:true sends the answer only to the person who asked.
 
 Where the code and the deploy zip live
-  The bot source is in the bot/ folder of the D3RPC repository. New D3RPC
-  releases (from v0.4.66-4 on) carry the deploy file d3rpc-board.zip;
-  SHA256SUMS.txt lists its checksum. The zip holds the same bytes while the
-  bot code and build tools are unchanged, so upload it again only when the
-  bot code or a class picture changes. The bot
-  reads sheet version 1, version 2 and later versions with the version 2
-  layout, so a D3RPC mod update does not need a new bot.
+  The bot source is in the bot/ folder of the D3RPC repository. The deploy file
+  d3rpc-board.zip is not part of D3RPC releases; build it locally with
+  ./build.sh. The zip holds the same bytes while the bot code and build tools
+  are unchanged, so upload it again only when the bot code or a class picture
+  changes. The bot reads sheet version 1, version 2 and later versions with the
+  version 2 layout, so a D3RPC mod update does not need a new bot.
 
 What the commands show, and who sees it
   The full list is below, next to the host steps: eleven commands, and every
@@ -351,8 +350,8 @@ Keepalive, in case a host stops idle bots
 
 On a bot host
   A bot host runs the program, so this computer can stay off.
-  1  Upload d3rpc-board.zip from the D3RPC release page, or run ./build.sh to
-     make it. Do not put bot.txt in the zip: it holds the token. The zip holds
+  1  Run ./build.sh to make d3rpc-board.zip, then upload it. Do not put
+     bot.txt in the zip: it holds the token. The zip holds
      bot.py, board.py, requirements.txt, LICENSE, NOTICE.txt and classes/ (7 png files).
   2  Set the bot token as DISCORD_TOKEN. BOARD_KEEPALIVE is optional, in seconds.
   3  For the sheet endpoint, turn on the host's web address and set
@@ -369,9 +368,9 @@ On a bot host
   if the host does not keep files, and that only clears /ranks history.
 
 Deploy checklist
-  Upload a new zip only when the bot code changes. Get the zip and its checksum
-  from a new D3RPC release, or build it locally, then check in this order. The
-  zip is about 0.5 MB; check the host upload limit if a future picture is larger.
+  Upload a new zip only when the bot code changes. Build it locally, then check
+  in this order. The zip is about 0.5 MB; check the host upload limit if a
+  future picture is larger.
 
   Before the upload
     1  ./build.sh                 runs both tests and rebuilds d3rpc-board.zip.

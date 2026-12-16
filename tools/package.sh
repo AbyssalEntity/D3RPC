@@ -14,7 +14,6 @@ linux_discord="$root/src/recomp/src/host/discord.cpp"
 windows_discord="$root/src/windows/host/discord.cpp"
 [ -f "$linux_discord" ] || { echo "No $linux_discord"; exit 2; }
 [ -f "$windows_discord" ] || { echo "No $windows_discord"; exit 2; }
-[ -f "$root/bot/package.py" ] || { echo "No $root/bot/package.py"; exit 2; }
 
 if [ "${D3RPC_REQUIRE_ASSETS:-0}" = "1" ] && ! compgen -G "$root/assets/diff_*.webp" > /dev/null; then
     echo "FAIL: assets/*.webp are missing but D3RPC_REQUIRE_ASSETS=1" >&2
@@ -75,8 +74,6 @@ if [ -d "$dist/work/D3RPC-assets" ]; then
 else
     echo "no pictures in assets/: D3RPC-assets.zip not built"
 fi
-
-"$python" "$root/bot/package.py" "$dist/d3rpc-board.zip" >> "$dist/SHA256SUMS.txt"
 
 rm -rf "$dist/work"
 

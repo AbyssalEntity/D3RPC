@@ -32,14 +32,11 @@ system the zip is for. Both drop-in zips also hold `LICENSE` and `NOTICE.txt`;
 `D3RPC-assets.zip` holds `NOTICE.txt` with the pictures. No other file in your
 NSD3Recomp folder is written, and no save file is read or changed.
 
-New releases (from v0.4.66-4 on) also carry `d3rpc-board.zip`, the deploy file
-for the optional board bot. Its source is in `bot/`; `bot/package.py` builds it
-through `tools/package.sh` with fixed entry order, timestamps and modes, so the
-same bot files and Python/zlib build give the same bytes; the updater checks
-the uploaded file's size and SHA-256. The updater includes it in `EXPECTED_ASSETS` and
-`SHA256SUMS.txt` and verifies it with the other release files. Releases before
-v0.4.66-4 had no bot zip; the updater accepts their legacy four-file set and
-requires the bot zip from v0.4.66-4 on.
+The optional board bot source is in `bot/`. Its local deploy zip is built by
+`bot/package.py` or `bot/build.sh` with fixed entry order, timestamps and modes,
+so the same bot files and Python/zlib build give the same bytes. It is not part
+of the release files. The updater expects the four release files above and
+verifies them with `SHA256SUMS.txt`.
 
 ## What goes to Discord
 
@@ -279,7 +276,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 tests/updater_e2e_test.py
 D3RPC_UPSTREAM=$PWD/upstream ./tools/compile-check.sh   # Linux, Windows if compiler
 tests/package_test.sh                     # builds both zips twice and checks them
 ./tests/install_test.sh                   # install, repair, uninstall on copies
-./tools/package.sh                        # dist/D3RPC-linux.zip, -windows.zip, -assets.zip, d3rpc-board.zip
+./tools/package.sh                        # dist/D3RPC-linux.zip, -windows.zip, -assets.zip
 ```
 
 Repeat the same steps in a separate checkout with the previous NSD3Recomp release to
@@ -289,9 +286,8 @@ run the compatibility check by hand.
 except one: the Discord code is `src/recomp/src/host/discord.cpp` for Linux (a
 socket) and `src/windows/host/discord.cpp` for Windows (the named pipe, with the
 Windows fixes listed in `src/windows/README.txt`). So the two zips have different
-checksums, and each one fits the system it names. It also builds `d3rpc-board.zip`
-from `bot/` through `bot/package.py`; the deploy zip stays out of the drop-in zips.
-The workflow attaches the files from `dist/` to the GitHub release.
+checksums, and each one fits the system it names. The workflow attaches the files
+from `dist/` to the GitHub release.
 
 ## Tests
 
@@ -309,14 +305,11 @@ and reads the JSON back. It checks the user id from the stand-in's READY frame, 
 button settings in order, button 2 alone, and that a button URL that is not HTTPS adds
 no button.
 
-`tests/package_test.sh` builds the Linux and Windows zips and the bot deploy zip
-twice in a temporary folder, checks that the two builds are byte-identical, and
-checks that each drop-in zip holds its own system's `discord.cpp` and every file of
-the drop, with `LICENSE`, `NOTICE.txt`, correct manifests and `SHA256SUMS.txt`.
-It also checks that `d3rpc-board.zip` holds the bot code, class pictures, LICENSE
-and NOTICE.txt with fixed timestamps and modes, no private files, and is listed in
-`SHA256SUMS.txt`. With `D3RPC_REQUIRE_ASSETS=1`, missing pictures are a failure
-instead of a skip.
+`tests/package_test.sh` builds the Linux and Windows zips twice in a temporary
+folder, checks that the two builds are byte-identical, and checks that each
+drop-in zip holds its own system's `discord.cpp` and every file of the drop,
+with `LICENSE`, `NOTICE.txt`, correct manifests and `SHA256SUMS.txt`. With
+`D3RPC_REQUIRE_ASSETS=1`, missing pictures are a failure instead of a skip.
 
 `tests/bot_test.sh` runs `bot/board_test.py`, `bot/bot_wire_test.sh` and
 `tests/bot_contract_test.py`. The workflow installs `python3-aiohttp` and

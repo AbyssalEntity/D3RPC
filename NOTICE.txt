@@ -22,6 +22,5 @@ play. Diablo III and its art are property of Blizzard Entertainment. Do not
 sell the pictures.
 
 This notice is included in D3RPC-linux.zip, D3RPC-windows.zip and
-D3RPC-assets.zip. The board bot in bot/ is also GPL-3.0-or-later; its deploy
-file d3rpc-board.zip includes bot/LICENSE and bot/NOTICE.txt with its own
-picture terms.
+D3RPC-assets.zip. The board bot in bot/ is also GPL-3.0-or-later; its local
+deploy zip includes bot/LICENSE and bot/NOTICE.txt with its own picture terms.

@@ -70,9 +70,8 @@ use `tools/install.ps1`. See [INSTALL.md](INSTALL.md#one-line-installer).
 
 The optional D3RPC board bot answers `/board`, `/player` and the other commands.
 Its source is in [bot/](bot/) and its guide is [bot/README.txt](bot/README.txt).
-Releases from v0.4.66-4 on also carry `d3rpc-board.zip`, the deploy file for the
-bot host. It keeps the same bytes while the bot code and build tools are
-unchanged. The bot reads sheet
+Build its deploy file locally with `bot/build.sh`; it is not part of the release
+files. The bot reads sheet
 version 1, version 2 and newer version 2-compatible sheets, so a mod update does
 not need a new bot.
 

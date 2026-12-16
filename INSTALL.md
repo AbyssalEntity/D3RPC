@@ -37,14 +37,11 @@ its notes link to that NSD3Recomp release. Older releases keep their older title
 | `D3RPC-linux.zip` | NSD3Recomp built on Linux |
 | `D3RPC-windows.zip` | NSD3Recomp built on Windows |
 | `D3RPC-assets.zip` | pictures and their notice; needed only for your own Discord application |
-| `d3rpc-board.zip` | deploy file for the optional D3RPC board bot; upload it to the bot host (source in `bot/`) |
 | `SHA256SUMS.txt` | checksums for the other files |
 
 Both drop-in zips also hold `LICENSE`, `NOTICE.txt` and `VERSION`;
-`D3RPC-assets.zip` holds `NOTICE.txt` with the pictures. `d3rpc-board.zip` holds
-the bot code, its `LICENSE`, `NOTICE.txt` and class pictures; the same bot code
-and build tools give the same bytes. Check the checksums if you want to be sure
-the download is complete. On Linux, put the release files in one folder and run
+`D3RPC-assets.zip` holds `NOTICE.txt` with the pictures. Check the checksums if
+you want to be sure the download is complete. On Linux, put the release files in one folder and run
 `sha256sum -c SHA256SUMS.txt`. On Windows, you can compare the output of
 `certutil -hashfile D3RPC-windows.zip SHA256` with the matching line in
 `SHA256SUMS.txt`.
@@ -250,7 +247,7 @@ secret before you post it in an issue.
 
 The default application `962491557716566056` already holds every picture. You need
 `D3RPC-assets.zip` only if you make your own application in Discord. The optional board bot's source is
-in `bot/` in the repository, and `d3rpc-board.zip` is its deploy file.
+in `bot/` in the repository; build its deploy file locally with `bot/build.sh`.
 
 The zip holds WebP pictures at the top level. Upload each file under the key that is
 its file name without `.webp`:
@@ -277,7 +274,8 @@ The pictures are cut from screens of the owner's own copy of the game for their
 own Discord profile. They are not covered by the GPL; do not sell them. See
 [NOTICE.txt](NOTICE.txt) for the picture terms. Both files are in the drop-in
 zips; the assets zip includes NOTICE.txt. The bot source in `bot/` is
-GPL-3.0-or-later too; `d3rpc-board.zip` includes the bot's LICENSE and NOTICE.txt.
+GPL-3.0-or-later too; its local deploy zip includes the bot's LICENSE and
+NOTICE.txt.
 
 - [Project overview](README.md)
 - [Technical details](docs/technical.md)

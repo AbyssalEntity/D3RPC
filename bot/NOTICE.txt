@@ -18,6 +18,6 @@ bot's Discord embeds.
 They are not covered by the GPL. Diablo III and its art are property of
 Blizzard Entertainment. Do not sell the pictures.
 
-The deploy zip (d3rpc-board.zip) holds bot.py, board.py, requirements.txt,
-LICENSE, this NOTICE.txt and the seven class pictures. The source also keeps
-these files in the bot/ folder of the repository.
+The local deploy zip (d3rpc-board.zip) holds bot.py, board.py, requirements.txt,
+LICENSE, this NOTICE.txt and the seven class pictures. The source keeps these
+files in the bot/ folder of the repository.

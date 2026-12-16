@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Test the bot and build d3rpc-board.zip. Usage: build.sh
+# Test the bot and build the local d3rpc-board.zip. Usage: build.sh
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

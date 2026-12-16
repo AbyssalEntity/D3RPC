@@ -23,8 +23,8 @@ INSTALL IN SHORT
   <data folder>/saves/mods.txt. Keep the lines already in that file. Start
   the game, load a hero and enter a world.   The Discord application
   962491557716566056 already holds every picture. The optional board bot's
-  deploy file is d3rpc-board.zip on the releases page; its source is in bot/ in
-  the repository.
+  source is in bot/ in the repository; build its deploy file locally with
+  bot/build.sh. It is not part of the release files.
 
 FULL STEPS, SETTINGS AND HELP
   Installation, every setting, the optional bot sheet, buttons,

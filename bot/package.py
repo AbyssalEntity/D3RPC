@@ -8,9 +8,8 @@ requirements.txt and classes/*.png, plus LICENSE and NOTICE.txt. It never holds
 bot.txt, tests or extra files.
 
 Entry order, timestamps and modes are fixed, so the same bot files and
-Python/zlib build give the same bytes. tools/package.sh runs this to put
-d3rpc-board.zip in every new D3RPC release, and the updater verifies its size
-and SHA-256 with the other release files.
+Python/zlib build give the same bytes. This is a local build tool; D3RPC
+release files do not include the bot zip.
 """
 import hashlib
 import os
