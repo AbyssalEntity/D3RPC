@@ -35,6 +35,7 @@ def make_files(version):
         "D3RPC-linux.zip": ("linux " + version).encode(),
         "D3RPC-windows.zip": ("windows " + version).encode(),
         "D3RPC-assets.zip": ("assets " + version).encode(),
+        "d3rpc-board.zip": ("board " + version).encode(),
     }
     sums = "\n".join("%s  %s" % (hashlib.sha256(data).hexdigest(), name)
                      for name, data in files.items()) + "\n"

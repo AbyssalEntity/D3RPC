@@ -3,8 +3,11 @@
 #   dist/D3RPC-linux.zip             the drop-in for a Linux build
 #   dist/D3RPC-windows.zip           the drop-in for a Windows build
 #   dist/D3RPC-assets.zip            the pictures, for someone making their own app
+#   dist/d3rpc-board.zip             the board bot deploy zip (bot/ source)
 #
 # Both drop-ins also hold LICENSE and NOTICE.txt; the assets zip holds NOTICE.txt.
+# d3rpc-board.zip is built by bot/package.py; the same bot code, pictures and
+# build tools give the same bytes. tools/updater.py verifies it with the rest.
 # The two drop-ins hold the same files but one: the Discord code. Linux takes
 # src/recomp/src/host/discord.cpp (a Unix socket); Windows takes src/windows/host/discord.cpp
 # (the named pipe, with the Windows fixes explained in src/windows/README.txt). Each zip is
@@ -23,6 +26,7 @@ linux_discord="$root/src/recomp/src/host/discord.cpp"
 windows_discord="$root/src/windows/host/discord.cpp"
 [ -f "$linux_discord" ] || { echo "No $linux_discord"; exit 2; }
 [ -f "$windows_discord" ] || { echo "No $windows_discord"; exit 2; }
+[ -f "$root/bot/package.py" ] || { echo "No $root/bot/package.py"; exit 2; }
 
 if [ "${D3RPC_REQUIRE_ASSETS:-0}" = "1" ] && ! compgen -G "$root/assets/diff_*.webp" > /dev/null; then
     echo "FAIL: assets/*.webp are missing but D3RPC_REQUIRE_ASSETS=1" >&2
@@ -92,6 +96,10 @@ if [ -d "$dist/work/D3RPC-assets" ]; then
 else
     echo "no pictures in assets/: D3RPC-assets.zip not built"
 fi
+
+# The board bot deploy zip: a separate file on every release; the same bytes
+# while bot/ and the build tools are unchanged. It stays out of the drop-in zips.
+"$python" "$root/bot/package.py" "$dist/d3rpc-board.zip" >> "$dist/SHA256SUMS.txt"
 
 rm -rf "$dist/work"
 

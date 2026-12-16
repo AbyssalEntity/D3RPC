@@ -66,6 +66,16 @@ Python) and read the [troubleshooting table](INSTALL.md#if-it-does-not-work).
 On Linux, `tools/install.sh` installs, repairs or uninstalls the drop; on Windows
 use `tools/install.ps1`. See [INSTALL.md](INSTALL.md#one-line-installer).
 
+## The board bot
+
+The optional D3RPC board bot answers `/board`, `/player` and the other commands.
+Its source is in [bot/](bot/) and its guide is [bot/README.txt](bot/README.txt).
+Releases from v0.4.66-4 on also carry `d3rpc-board.zip`, the deploy file for the
+bot host. It keeps the same bytes while the bot code and build tools are
+unchanged. The bot reads sheet
+version 1, version 2 and newer version 2-compatible sheets, so a mod update does
+not need a new bot.
+
 ## License
 
 D3RPC changes NSD3Recomp's source, so it is **GPL-3.0-or-later**, the same

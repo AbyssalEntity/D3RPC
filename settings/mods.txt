@@ -13,8 +13,10 @@ discord_act_images = 0
 # level, Paragon, Hardcore, season, play time, currency, session counts, party
 # names, stats, skills and item quality) to the bot; /player shows the stats,
 # skills, progress and gear marks (not party names). Leave both out (or empty)
-# and nothing leaves the computer for it. The bot must accept sheet v2: deploy
-# the bot before this mod.
+# and nothing leaves the computer for it. The current bot reads sheet v1, v2
+# and newer v2-compatible sheets. New D3RPC releases (from v0.4.66-4 on) carry
+# the same d3rpc-board.zip while the bot code and build tools are unchanged.
+# With an old bot, update the bot before this mod (an old bot refuses sheet v2).
 # sheet_url is the bot's web address with /sheet at the end; sheet_key is the
 # same long word as BOARD_SHEET_KEY on the bot.
 #sheet_url = https://<bot-host>/sheet

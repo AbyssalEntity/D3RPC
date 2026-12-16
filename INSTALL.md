@@ -37,13 +37,16 @@ its notes link to that NSD3Recomp release. Older releases keep their older title
 | `D3RPC-linux.zip` | NSD3Recomp built on Linux |
 | `D3RPC-windows.zip` | NSD3Recomp built on Windows |
 | `D3RPC-assets.zip` | pictures and their notice; needed only for your own Discord application |
+| `d3rpc-board.zip` | deploy file for the optional D3RPC board bot; upload it to the bot host (source in `bot/`) |
 | `SHA256SUMS.txt` | checksums for the other files |
 
 Both drop-in zips also hold `LICENSE`, `NOTICE.txt` and `VERSION`;
-`D3RPC-assets.zip` holds `NOTICE.txt` with the pictures. Check the checksums if
-you want to be sure the download is complete. On Linux, put the four files in one
-folder and run `sha256sum -c SHA256SUMS.txt`. On Windows, you can compare the
-output of `certutil -hashfile D3RPC-windows.zip SHA256` with the matching line in
+`D3RPC-assets.zip` holds `NOTICE.txt` with the pictures. `d3rpc-board.zip` holds
+the bot code, its `LICENSE`, `NOTICE.txt` and class pictures; the same bot code
+and build tools give the same bytes. Check the checksums if you want to be sure
+the download is complete. On Linux, put the release files in one folder and run
+`sha256sum -c SHA256SUMS.txt`. On Windows, you can compare the output of
+`certutil -hashfile D3RPC-windows.zip SHA256` with the matching line in
 `SHA256SUMS.txt`.
 
 ## Install
@@ -134,8 +137,11 @@ and each item's quality, ancient and primal flags. The request is
 `POST <sheet_url>` with the key in the `X-Sheet-Key` header. Discord's `/player`
 then shows the stats, skills, progress and gear marks.
 
-Sheet v2 needs a bot that accepts v2; update the bot before this mod. Older bots
-refuse the v2 sheet. The body is at most 16 KB. Hero deaths are not sent yet.
+The current bot reads sheet v1, v2 and later v2-compatible versions. A later
+version keeps the v2 field names and meanings and adds optional fields, which
+the bot ignores, so a future mod release does not need a new bot. An old bot
+refuses v2; with an old bot, update the bot before this mod. The body is at most
+16 KB. Hero deaths are not sent yet.
 
 It posts when the sheet changes and again every 60 to 90 seconds. The bot keeps one
 for five minutes. With either line missing, nothing is built and nothing leaves the
@@ -243,7 +249,8 @@ secret before you post it in an issue.
 ## Pictures for your own Discord application
 
 The default application `962491557716566056` already holds every picture. You need
-`D3RPC-assets.zip` only if you make your own application in Discord.
+`D3RPC-assets.zip` only if you make your own application in Discord. The optional board bot's source is
+in `bot/` in the repository, and `d3rpc-board.zip` is its deploy file.
 
 The zip holds WebP pictures at the top level. Upload each file under the key that is
 its file name without `.webp`:
@@ -269,7 +276,8 @@ license. See [LICENSE](LICENSE) for the full text.
 The pictures are cut from screens of the owner's own copy of the game for their
 own Discord profile. They are not covered by the GPL; do not sell them. See
 [NOTICE.txt](NOTICE.txt) for the picture terms. Both files are in the drop-in
-zips; the assets zip includes NOTICE.txt.
+zips; the assets zip includes NOTICE.txt. The bot source in `bot/` is
+GPL-3.0-or-later too; `d3rpc-board.zip` includes the bot's LICENSE and NOTICE.txt.
 
 - [Project overview](README.md)
 - [Technical details](docs/technical.md)

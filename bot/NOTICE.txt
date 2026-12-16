@@ -1,0 +1,23 @@
+D3RPC BOARD (bot)
+=================
+
+Copyright (C) 2026 AbyssalEntity
+
+The bot code in the bot/ folder of the D3RPC repository is free software: you
+can redistribute it and/or modify it under the terms of the GNU General Public
+License as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version (GPL-3.0-or-later). See LICENSE
+in this folder for the full license text. The bot is part of the D3RPC project
+and is separate from the D3RPC-linux.zip and D3RPC-windows.zip mod packages.
+
+Pictures (classes/)
+-------------------
+
+The seven class pictures are official Diablo III class icons used for the
+bot's Discord embeds.
+They are not covered by the GPL. Diablo III and its art are property of
+Blizzard Entertainment. Do not sell the pictures.
+
+The deploy zip (d3rpc-board.zip) holds bot.py, board.py, requirements.txt,
+LICENSE, this NOTICE.txt and the seven class pictures. The source also keeps
+these files in the bot/ folder of the repository.

@@ -3,3 +3,5 @@ release/
 __pycache__/
 *.pyc
 upstream/
+bot/d3rpc-board.zip
+bot/bot.txt

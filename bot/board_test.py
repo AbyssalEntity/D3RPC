@@ -1,0 +1,886 @@
+#!/usr/bin/env python3
+"""Checks the bot's text without Discord: fake presences in, the answers out.
+
+  python3 board_test.py
+"""
+import asyncio
+import json
+import os
+import shutil
+import sys
+import tempfile
+import time
+
+from board import (BUILD, COMMANDS, DEFAULT_APP, HELP, MARK, NAMES, PAGE, RANKS_MAX, SHEET_LIFE,
+                   SHEET_MAX, as_dict, as_list, board_text, card_of, class_name, command_reply,
+                   duration, clean_number, clean_decimal, default_state_path, display_name, facts_of,
+                   fresh_sheet, handle, help_page, help_text, player_embed, player_text, invite_text,
+                   keep_sheet, kept_card, key_ok, load_ranks, number, online_text,
+                   ping_text, playing_count, presence_text, ranks_text, read_config,
+                   row_of, save_ranks, see, sheet_app, sheet_of, sheet_gear_name, sheet_rows, sheet_status,
+                   short_number, site_base, top_text, trim_ranks, update_ranks, who_text,
+                   CLASS_ART_REV, CLASS_COLORS, PLAYER_COLOR, _class_art_rev)
+
+APP = DEFAULT_APP
+
+
+def presence(user_id, username, activities=None, status="online"):
+    return {"user": {"id": user_id, "username": username, "global_name": username.capitalize()},
+            "status": status, "activities": activities or []}
+
+
+def card(details, state=None, app=APP, large="game", small=None):
+    activity = {"name": "Diablo III", "type": 0, "details": details}
+    if app:
+        activity["application_id"] = app
+    if state:
+        activity["state"] = state
+    if large or small:
+        activity["assets"] = {k: v for k, v in (("large_image", large), ("small_image", small)) if v}
+    return activity
+
+
+failed = 0
+
+
+def check(name, got, want):
+    global failed
+    if got != want:
+        failed += 1
+        print("FAIL %s\n  got:  %r\n  want: %r" % (name, got, want))
+    else:
+        print("ok   %s" % name)
+
+
+# One player in the story, one in a rift, one other game.
+players = {
+    "1": ("Arno", presence("1", "arno", [card("New Tristram · Act 1", "Necro · LVL 61")])),
+    "2": ("Tide", presence("2", "tide", [card("Greater Rift 87", "Barb · LVL 70 · Paragon 812 · HC")])),
+    "3": ("Sam", presence("3", "sam", [{"name": "Overwatch", "type": 0,
+                                        "application_id": "356875570916753438"}])),
+    "4": ("Kit", presence("4", "kit", [])),
+}
+
+board = board_text(players, APP)
+print(board)
+print()
+check("row: story",
+      row_of("Arno", card("New Tristram · Act 1", "Necro · LVL 61")),
+      "**Arno** — New Tristram · Act 1 · Necro · LVL 61")
+check("row: rift",
+      row_of("Tide", card("Greater Rift 87", "Barb · LVL 70 · Paragon 812 · HC")),
+      "**Tide** — Greater Rift 87 · Barb · LVL 70 · Paragon 812 · HC")
+check("row: menus", row_of("Arno", card("In the menus")), "**Arno** — In the menus")
+check("the board has the two players, not the other games", len(board.splitlines()), 6)
+check("the board names the game", board.splitlines()[0], "🎲 **Diablo III — who is playing**")
+check("the board puts a blank line under the title", board.splitlines()[1], "")
+check("the board sorts by name", board.splitlines()[2].startswith("🎲 **Arno**"), True)
+check("the board counts the players", board.splitlines()[-1], "_2 playing_")
+check("the board puts a blank line before the count", board.splitlines()[-2], "")
+check("no card for another game", card_of(players["3"][1], APP), None)
+check("no card for no activity", card_of(players["4"][1], APP), None)
+check("shape: a non-dict is empty", as_dict("bad"), {})
+check("shape: a non-list is empty", as_list("bad"), [])
+check("shape: bad activities are not a card", card_of({"activities": "bad"}, APP), None)
+check("shape: bad assets keep the text",
+      kept_card({"name": "Diablo III", "assets": "bad", "party": "bad"}),
+      {"name": "Diablo III"})
+bad_players = {}
+see(bad_players, {}, "10", {"user": "bad", "activities": "bad"})
+check("shape: a bad presence is ignored", bad_players, {})
+check("shape: a bad user gives a name", display_name({"user": "bad"}), "?")
+asyncio.run(handle(None, None, "bad", {}, {}, APP))
+check("shape: a bad interaction is ignored", True, True)
+
+# Discord leaves the app id out for a game on the pipe.
+no_app = card("New Tristram · Act 1", "Necro · LVL 61", app=None,
+              large="act1", small="diff_torment6")
+check("a card with no app id is still ours", card_of({"activities": [no_app]}, APP), no_app)
+check("another game with a picture is not ours",
+      card_of({"activities": [{"name": "X", "application_id": "1", "details": "hi",
+                               "assets": {"large_image": "cover"}}]}, APP), None)
+
+# A real card in a server carried the mod's app id, so the id alone counts.
+plain = card("In the menus", app=APP, large=None)
+check("a card with the app id counts even without pictures",
+      card_of({"activities": [plain]}, APP), plain)
+with_pictures = card("In the menus", app=APP, large="game")
+check("a card with the app id and the pictures is ours",
+      card_of({"activities": [with_pictures]}, APP), with_pictures)
+check("a card with pictures and no app id is ours",
+      card_of({"activities": [card("In the menus", app=None, large="game")]}, APP) is not None, True)
+# A real card from a server: the picture is an asset id, not a name.
+asset_card = {"name": "Diablo III Ultimate Evil Edition", "application_id": APP,
+              "details": "Idle in the menus",
+              "assets": {"large_image": "1581560428398387271"}}
+check("the real card, with an asset id as its picture",
+      card_of({"activities": [asset_card]}, APP), asset_card)
+check("an asset id and no app id still counts",
+      card_of({"activities": [{"details": "Idle in the menus",
+                                "assets": {"large_image": "1581560428398387271"}}]}, APP)
+      is not None, True)
+check("another app with an id of its own is not ours",
+      card_of({"activities": [{"application_id": "356", "details": "x",
+                                "assets": {"large_image": "1581560428398387271"}}]}, APP), None)
+
+check("empty board", board_text({}, APP),
+      "🎲 **Diablo III — who is playing**\n\n🎲 nobody is playing right now.")
+
+# Every server at once, each member once, with the server after the name.
+two = {"10": {"1": players["1"]}, "20": {"2": players["2"]}}
+lines = online_text(two, APP).splitlines()
+check("online: title", lines[0], "🌐 **Diablo III — all servers**")
+check("online: two rows", len(lines), 6)
+check("online: no server name anywhere", any("(" in line for line in lines), False)
+check("online: a member in two servers is listed once",
+      len(online_text({"10": {"1": players["1"]}, "20": {"1": players["1"]}}, APP).splitlines()), 5)
+check("online: nobody", online_text({}, APP),
+      "🌐 **Diablo III — all servers**\n\n🌐 nobody is playing right now.")
+
+helped = help_text()
+check("help names every command", all("/%s" % name in helped for name in NAMES), True)
+check("help shows each command's own character",
+      all("%s **/%s**" % (MARK[name], name) in helped for name in NAMES), True)
+check("every command has its own character", len(set(MARK.values())), len(NAMES))
+check("help says server names are not shown", "Server names are never shown" in helped, True)
+check("help names the Discord setting", "Friends & All Servers" in helped, True)
+check("help points to command pages",
+      "Use `/help` (`/command`) to view more of that command." in helped, True)
+check("help keeps debug details out of the list",
+      all(part not in helped for part in (
+          "never posts a message on its own",
+          "writes its own work to its log",
+          "Bot permissions cannot change that",
+          "Every command except /online reads only this server.")), True)
+check("help is short enough for one message", len(helped) < 1900, True)
+
+# The debug text says what the bot holds, and why a card was or was not found.
+debug = presence_text(players, APP)
+check("presence: names every member in the server data", debug.count("**") >= 8, True)
+check("presence: says when the card was found", "✔ card" in debug, True)
+check("presence: says when it was not", "no card" in debug, True)
+check("presence: shows line 2 of a found card", "'Barb · LVL 70 · Paragon 812 · HC'" in debug, True)
+check("presence: a member with no card lists the activity", "pictures None / None" in debug, True)
+check("presence: a card with the app id alone says there is no text",
+      "✔ card · no text" in presence_text(
+          {"1": ("Arno", {"status": "online", "activities": [{"application_id": APP}]})},
+          APP), True)
+check("presence: empty", presence_text({}, APP),
+      "🔍 **What the bot sees**\n\n🔍 no member data yet. Try again in a moment.")
+check("presence help names the sheet status", "sheet" in help_page("presence").lower(), True)
+
+# The bot's own status counts people, once each, across every server.
+check("presence: the bot itself is left out",
+      "Diablo Bot" not in presence_text({"9": ("Diablo Bot", presence("9", "bot"))}, APP, "9"), True)
+
+async def ping_check():
+    class Fake:
+        async def ping(self):
+            return None
+    return await ping_text(Fake())
+ping_shown = asyncio.run(ping_check())
+check("ping: shows the build stamp", "Build `%s`." % BUILD in ping_shown, True)
+
+check("count: the two playing members", playing_count({"10": players}, APP), 2)
+check("count: a member in two servers is one person",
+      playing_count({"10": {"1": players["1"]}, "20": {"1": players["1"]}}, APP), 1)
+check("count: nobody", playing_count({}, APP), 0)
+check("count: an empty server does not add", playing_count({"10": {}, "20": {}}, APP), 0)
+
+check("number: a good value is kept", number({"keepalive": "300"}, "keepalive", 600, 1), 300.0)
+check("number: text uses the default", number({"keepalive": "abc"}, "keepalive", 600, 1), 600.0)
+check("number: zero is lifted to the floor", number({"keepalive": "0"}, "keepalive", 600, 1), 1.0)
+check("number: a missing setting uses the default", number({}, "keepalive", 600, 1), 600.0)
+check("number: nan uses the default", number({"keepalive": "nan"}, "keepalive", 600, 1), 600.0)
+check("number: infinity uses the default", number({"keepalive": "inf"}, "keepalive", 600, 1), 600.0)
+check("duration: seconds", duration(42), "42s")
+check("duration: an hour", duration(3 * 3600 + 12 * 60), "3h 12m")
+check("duration: two days", duration(2 * 86400 + 4 * 3600), "2d 4h")
+
+# What line 1 and line 2 give, as values: the new commands filter and sort on these.
+check("facts: the whole line",
+      facts_of(card("Greater Rift 87", "Barb · LVL 70 · Paragon 812 · HC")),
+      {"class": "Barbarian", "level": 70, "paragon": 812, "hardcore": True, "rift": 87})
+check("facts: a story card has no rift",
+      facts_of(card("New Tristram · Act 1", "Necro · LVL 61"))["rift"], 0)
+check("facts: no paragon and no HC",
+      facts_of(card("In the menus", "Wizard · LVL 70")),
+      {"class": "Wizard", "level": 70, "paragon": 0, "hardcore": False, "rift": 0})
+check("facts: a missing second line", facts_of(card("In the menus"))["class"], "")
+check("class: the full name", class_name("Demon Hunter"), "Demon Hunter")
+check("class: the short name", class_name("WD"), "Witch Doctor")
+check("class: another word is not one", class_name("Act 1"), "")
+
+check("top: class filter", top_text(players, wanted_class="Necro"),
+      "🏆 **Diablo III — Necromancer (by Paragon)**\n\n"
+      "🏆 1. **Arno** — New Tristram · Act 1 · Necro · LVL 61")
+check("top: nobody on a class", top_text(players, wanted_class="Wizard"),
+      "🏆 **Diablo III — Wizard (by Paragon)**\n\n🏆 nobody is playing right now.")
+check("top: hardcore only", top_text(players, hardcore=True),
+      "🏆 **Diablo III — hardcore (by Paragon)**\n\n"
+      "🏆 1. **Tide** — Greater Rift 87 · Barb · LVL 70 · Paragon 812 · HC")
+check("top: softcore only", top_text(players, hardcore=False),
+      "🏆 **Diablo III — softcore (by Paragon)**\n\n"
+      "🏆 1. **Arno** — New Tristram · Act 1 · Necro · LVL 61")
+check("top: Paragon 800 and above", top_text(players, minimum=800),
+      "🏆 **Diablo III — Paragon 800 and above (by Paragon)**\n\n"
+      "🏆 1. **Tide** — Greater Rift 87 · Barb · LVL 70 · Paragon 812 · HC")
+check("top: above the best", top_text(players, minimum=900),
+      "🏆 **Diablo III — Paragon 900 and above (by Paragon)**\n\n"
+      "🏆 nobody is playing right now.")
+check("top: nobody in a rift", top_text({"1": players["1"]}, rift_only=True),
+      "🏆 **Diablo III — Greater Rifts now (by Paragon)**\n\n🏆 nobody is playing right now.")
+check("top: only the rift", top_text(players, rift_only=True),
+      "🏆 **Diablo III — Greater Rifts now (by Paragon)**\n\n"
+      "🏆 1. **Tide** — Greater Rift 87 · Barb · LVL 70 · Paragon 812 · HC")
+check("top: combined filters", top_text(players, wanted_class="Barb", hardcore=True,
+                                        minimum=800, rift_only=True),
+      "🏆 **Diablo III — Greater Rifts now · Barbarian · hardcore · Paragon 800 and above "
+      "(by Paragon)**\n\n🏆 1. **Tide** — Greater Rift 87 · Barb · LVL 70 · Paragon 812 · HC")
+check("top: Paragon first", top_text(players).splitlines()[2].startswith("🏆 1. **Tide**"), True)
+level_order = {
+    "1": ("A", presence("1", "a", [card("In the menus", "Wizard · LVL 70 · Paragon 10")])),
+    "2": ("B", presence("2", "b", [card("In the menus", "Wizard · LVL 20 · Paragon 900")])),
+}
+check("top: level first beats Paragon",
+      top_text(level_order, "level").splitlines()[2].startswith("🏆 1. **A**"), True)
+check("top: name first", top_text(players, "name").splitlines()[2].startswith("🏆 1. **Arno**"), True)
+# A numbered list is one entry per line, never one long line.
+check("top: each numbered entry has its own line",
+      top_text(players).splitlines()[2:],
+      ["🏆 1. **Tide** — Greater Rift 87 · Barb · LVL 70 · Paragon 812 · HC",
+       "🏆 2. **Arno** — New Tristram · Act 1 · Necro · LVL 61"])
+check("top: no line holds two entries",
+      all(line.count("🏆 ") <= 1 for line in top_text(players).splitlines()), True)
+check("who: one member's card", who_text({"10": players}, {}, "10", "2"),
+      "👤 **Tide** — Greater Rift 87 · Barb · LVL 70 · Paragon 812 · HC")
+check("who: here but not playing", who_text({"10": players}, {}, "10", "4"),
+      "👤 **Kit** — is here, but not playing Diablo III now.")
+check("who: not in this server",
+      who_text({"10": players}, {}, "10", "9").endswith("is not in this server."), True)
+check("who: an id with no name at all", who_text({"10": players}, {}, "10", "77"),
+      "👤 That member — is not in this server.")
+check("me: an id card of your own",
+      who_text({"10": players}, {}, "10", "2", mark="🪪").startswith("🪪 **Tide**"), True)
+
+# /player: one member's player information, from every part of the card the mod sends.
+check("player: the sheet of one member", player_text({"10": players}, {}, "10", "2"),
+      "📋 **Diablo III — Tide**\n\n📋 **Where** — Greater Rift 87\n"
+      "📋 **Hero** — Barb · LVL 70 · Paragon 812 · HC\n\n"
+      "_No gear and no stats yet: the mod has not sent a sheet. "
+      "A Discord card has no room for them._")
+check("player: one row per line, never one long line",
+      all(line.count("**") <= 2 for line in player_text({"10": players}, {}, "10", "2").splitlines()),
+      True)
+check("player: here but not playing", player_text({"10": players}, {}, "10", "4"),
+      "📋 **Kit** — is here, but not playing Diablo III now.")
+check("player: not in this server",
+      player_text({"10": players}, {}, "10", "9").endswith("is not in this server."), True)
+check("player: an id with no name at all", player_text({"10": players}, {}, "10", "77"),
+      "📋 That member — is not in this server.")
+rich = card("Greater Rift 87", "Barb · LVL 70 · Paragon 812 · HC")
+rich["assets"] = {"large_image": "rift", "small_image": "diff_torment13",
+                  "large_text": "The Fallen Star", "small_text": "Torment XIII"}
+rich["party"] = {"id": "d3", "size": [2, 4]}
+rich_kept = kept_card(rich)
+check("player: the hovers and the bar survive the trim",
+      sorted(rich_kept["assets"]),
+      ["large_image", "large_text", "small_image", "small_text"])
+check("player: the difficulty, the mission and the group",
+      sheet_rows(rich_kept)[2:],
+      ["**Difficulty** — Torment XIII", "**Mission** — The Fallen Star",
+       "**Group** — 2 of 4 players"])
+progress = card("Greater Rift 87", "Barb · LVL 70")
+progress["party"] = {"size": [45, 100]}
+check("player: the rift's progress bar", sheet_rows(progress), ["**Where** — Greater Rift 87",
+                                                              "**Hero** — Barb · LVL 70",
+                                                              "**Rift progress** — 45%"])
+level = card("New Tristram · Act 1", "Necro · LVL 12")
+level["party"] = {"size": [9, 100]}
+check("player: the level's progress bar", sheet_rows(level)[-1], "**Level progress** — 9%")
+# The sheet the mod posts to the endpoint: only the fields an answer reads.
+posted = {"v": 1, "user": "2", "hero": "Kadala", "damage": 4270000, "toughness": 31000000,
+          "healing": 120000, "mainstat": 21400, "long": "x" * 500,
+          "items": [{"slot": "Head", "name": "Mask of the Searing Sky", "junk": "x"},
+                    {"slot": "Right Hand", "name": "The Furnace"},
+                    {"slot": "Feet", "name": ""}]}
+sheet = sheet_of(posted)
+check("sheet: the hero and the four numbers",
+      [sheet["hero"], sheet["damage"], sheet["toughness"], sheet["mainstat"]],
+      ["Kadala", 4270000, 31000000, 21400])
+check("sheet: two items, and the one with no name is dropped",
+      sheet["items"], [{"slot": "Head", "name": "Mask of the Searing Sky"},
+                       {"slot": "Right Hand", "name": "The Furnace"}])
+check("sheet: an unknown field is dropped", "long" in sheet, False)
+newer = sheet_of({"v": 3, "user": "2", "hero": "Kadala", "class": "Barbarian", "new_field": "x"})
+check("sheet: a newer version is read with the version 2 fields",
+      [newer.get("v"), newer.get("class"), "new_field" in newer], [2, "Barbarian", False])
+check("sheet: version 0 is refused", sheet_of({"v": 0, "user": "2"}), None)
+check("sheet: a negative version is refused", sheet_of({"v": -1, "user": "2"}), None)
+check("sheet: a text version is refused", sheet_of({"v": "2", "user": "2"}), None)
+check("sheet: a decimal version is refused", sheet_of({"v": 2.0, "user": "2"}), None)
+check("sheet: a boolean version is refused", sheet_of({"v": True, "user": "2"}), None)
+check("sheet: version 2 is taken", sheet_of({"v": 2, "user": "2"})["v"], 2)
+check("sheet: version 1 drops version 2 fields",
+      sorted(sheet_of({"v": 1, "user": "2", "class": "Barbarian", "season": 34})),
+      ["damage", "healing", "hero", "items", "mainstat", "toughness", "user"])
+check("sheet: a user id is needed", sheet_of({"v": 1, "user": "Tide"}), None)
+check("sheet: a huge number is dropped",
+      sheet_of({"v": 1, "user": "2", "damage": 1 << 60})["damage"], 0)
+check("sheet: a huge integer does not overflow",
+      sheet_of({"v": 1, "user": "2", "damage": 10 ** 400})["damage"], 0)
+check("decimal: a huge integer is refused", clean_decimal(10 ** 400), None)
+check("decimal: a huge float is refused", clean_decimal(1e308), None)
+check("sheet: a text keeps one line",
+      sheet_of({"v": 1, "user": "2", "hero": "Ka\ndala"})["hero"], "Ka dala")
+check("sheet: a long text is cut",
+      len(sheet_of({"v": 1, "user": "2", "hero": "x" * 90})["hero"]), 30)
+check("sheet: items must be a list",
+      sheet_of({"v": 1, "user": "2", "items": "not a list"}), None)
+check("number: 950", short_number(950), "950")
+check("number: 21.4k", short_number(21400), "21.4k")
+check("number: 4.27M", short_number(4270000), "4.27M")
+check("number: 1.02B", short_number(1020000000), "1.02B")
+
+# The contract with the mod: the exact JSON its builder makes (tests/sheet_json_test.cpp)
+# must be taken, and a public address must take nothing without its key.
+MOD_SHEET = ('{"v":1,"user":"123456789012345678","hero":"Kadala",'
+             '"damage":4270000,"toughness":31000000,"healing":120000,'
+             '"mainstat":21400,"items":[{"slot":"Head","name":"Mask of the Searing Sky"},'
+             '{"slot":"Right Hand","name":"The Furnace"}]}')
+from_mod = sheet_of(json.loads(MOD_SHEET))
+check("sheet: the mod's own JSON is taken",
+      [from_mod["hero"], from_mod["damage"], from_mod["items"][1]["name"]],
+      ["Kadala", 4270000, "The Furnace"])
+# The exact v2 JSON string built by tests/sheet_json_test.cpp (D3SheetBuildJson).
+MOD_SHEET2_CPP = ('{"v":2,"user":"123456789012345678","hero":"Kadala",'
+                  '"damage":4270000,"toughness":31000000,"healing":120000,"mainstat":21400,'
+                  '"class":"Barbarian","level":70,"paragon":812,"hardcore":true,'
+                  '"season":34,"played_seconds":123456,"deaths":42,'
+                  '"currency":{"gold":123456789,"blood_shards":1200},'
+                  '"session":{"monsters":100,"elites":5,"gold":50000},'
+                  '"party":["Tide","Arno"],'
+                  '"stats":{"attack_speed":1.8,"crit_chance":55.0,"crit_damage":480.0,'
+                  '"cooldown_reduction":35.0,"area_damage":80.0,"life":650000,'
+                  '"armor":9000,"all_resist":1200},'
+                  '"skills":{"active":[{"name":"Bash","rune":"Punish"},'
+                  '{"name":"Whirlwind"}],"passive":["Ruthless","Berserker Rage"]},'
+                  '"items":[{"slot":"Head","name":"Mask of the Searing Sky",'
+                  '"quality":9,"ancient":true,"primal":false},{"slot":"Right Hand",'
+                  '"name":"The Furnace","quality":9,"ancient":true,"primal":true}]}')
+from_cpp = sheet_of(json.loads(MOD_SHEET2_CPP))
+check("sheet: the mod's exact v2 JSON is taken",
+      [from_cpp["hero"], from_cpp["class"], from_cpp["season"], from_cpp["played_seconds"],
+       from_cpp["deaths"], from_cpp["skills"]["active"][1], from_cpp["items"][1]["quality"]],
+      ["Kadala", "Barbarian", 34, 123456, 42, {"name": "Whirlwind"}, 9])
+check("sheet: the mod's v2 party names are dropped", "party" in from_cpp, False)
+check("key: no key set refuses every POST", key_ok("", ""), False)
+check("key: no key set refuses a key too", key_ok("", "anything"), False)
+check("key: a missing header is refused", key_ok("secret", None), False)
+check("key: a wrong key is refused", key_ok("secret", "Secret"), False)
+check("key: the key is taken", key_ok("secret", "secret"), True)
+check("key: a key with non-ASCII text is compared as bytes", key_ok("s\u00e9cret", "s\u00e9cret"), True)
+check("key: a wrong non-ASCII key is refused", key_ok("s\u00e9cret", "secret"), False)
+check("key: a non-string key is refused", key_ok(123, "123"), False)
+check("bad presence: a non-text card is read as empty, not a crash",
+      [row_of("Tide", {"details": 5, "state": 7}),
+       facts_of({"details": 5, "state": 7})["class"]],
+      ["**Tide**", ""])
+bad_card = kept_card({"application_id": 12, "details": 5, "state": ["x"],
+                      "assets": {"large_image": 5, "small_text": "Torment I"}})
+check("bad presence: only string fields are kept",
+      [bad_card.get("details"), bad_card.get("state"), bad_card["assets"]],
+      [None, None, {"small_text": "Torment I"}])
+
+# Version 2 sheet: optional fields, wrong fields left out, nothing breaks the card.
+MOD_SHEET2 = ('{"v":2,"user":"123456789012345678","hero":"Kadala",'
+              '"damage":4270000,"toughness":31000000,"healing":120000,'
+              '"mainstat":21400,"class":"Barbarian","level":70,"paragon":812,'
+              '"hardcore":true,"season":34,"played_seconds":3661,"deaths":42,'
+              '"currency":{"gold":123456789,"blood_shards":1200},'
+              '"session":{"monsters":100,"elites":5,"gold":50000},'
+              '"party":["Tide","Arno"],'
+              '"stats":{"attack_speed":1.8,"crit_chance":55.0,"crit_damage":480.0,'
+              '"cooldown_reduction":35.0,"area_damage":80.0,"life":650000,'
+              '"armor":9000,"all_resist":1200},'
+              '"skills":{"active":[{"name":"Bone Spear","rune":"Blood Spear"},'
+              '{"name":"Skeletal Mage","rune":"Gift of Death"}],'
+              '"passive":["Stand Alone","Final Service"]},'
+              '"items":[{"slot":"Head","name":"Mask of the Searing Sky","quality":9,'
+              '"ancient":true},{"slot":"Right Hand","name":"The Furnace","primal":true}]}')
+v2 = sheet_of(json.loads(MOD_SHEET2))
+check("sheet v2: class, level, paragon, hardcore, season",
+      [v2["class"], v2["level"], v2["paragon"], v2["hardcore"], v2["season"]],
+      ["Barbarian", 70, 812, True, 34])
+check("sheet v2: played time, deaths, currency and session",
+      [v2["played_seconds"], v2["deaths"], v2["currency"], v2["session"]],
+      [3661, 42, {"gold": 123456789, "blood_shards": 1200},
+       {"monsters": 100, "elites": 5, "gold": 50000}])
+check("sheet v2: stats keep decimals and whole numbers",
+      [v2["stats"]["attack_speed"], v2["stats"]["crit_chance"], v2["stats"]["life"]],
+      [1.8, 55.0, 650000])
+check("sheet v2: skills keep active runes and passives",
+      v2["skills"], {"active": [{"name": "Bone Spear", "rune": "Blood Spear"},
+                                {"name": "Skeletal Mage", "rune": "Gift of Death"}],
+                     "passive": ["Stand Alone", "Final Service"]})
+check("sheet v2: item quality marks", v2["items"],
+      [{"slot": "Head", "name": "Mask of the Searing Sky", "quality": 9, "ancient": True},
+       {"slot": "Right Hand", "name": "The Furnace", "primal": True}])
+check("sheet v2: party names sent by the mod are dropped", "party" in v2, False)
+check("gear: quality names map the known levels",
+      [sheet_gear_name({"slot": "Head", "quality": 9}),
+       sheet_gear_name({"slot": "Hands", "quality": 11}),
+       sheet_gear_name({"slot": "Feet", "quality": 6}),
+       sheet_gear_name({"slot": "Waist", "quality": 1}),
+       sheet_gear_name({"slot": "Wrist", "quality": 70})],
+      ["Head · Legendary", "Hands · Set", "Feet · Rare", "Waist", "Wrist"])
+check("sheet v2: an unknown quality number is left out",
+      sheet_of({"v": 2, "user": "2", "items": [{"slot": "Head", "name": "Mask",
+                                                    "quality": 70}]})["items"],
+      [{"slot": "Head", "name": "Mask"}])
+bad_v2 = sheet_of({"v": 2, "user": "2", "class": 5, "level": "70", "paragon": -1,
+                   "hardcore": "yes", "season": float("nan"), "played_seconds": -5,
+                   "deaths": "many", "currency": "gold", "session": [],
+                   "stats": {"attack_speed": "fast", "crit_chance": -1, "life": float("inf"),
+                             "armor": 9000},
+                   "skills": {"active": "bad", "passive": ["Stand Alone", 5, ""]},
+                   "items": [{"slot": "Head", "name": "Mask", "quality": "high",
+                              "ancient": "yes", "primal": False}]})
+check("sheet v2: wrong fields are left out without breaking the card",
+      [bad_v2["hero"], bad_v2["items"], bad_v2["stats"], bad_v2["skills"]],
+      ["", [{"slot": "Head", "name": "Mask"}], {"armor": 9000},
+       {"passive": ["Stand Alone"]}])
+check("sheet v2: no v2 keys on a broken optional field",
+      [key for key in ("class", "level", "paragon", "hardcore", "season", "played_seconds",
+                       "deaths", "currency", "session") if key in bad_v2], [])
+capped_v2 = sheet_of({"v": 2, "user": "2", "skills": {
+    "active": [{"name": "A%d" % n} for n in range(9)],
+    "passive": ["P%d" % n for n in range(7)]}})
+check("sheet v2: skills are capped at 6 active and 4 passive",
+      [len(capped_v2["skills"]["active"]), len(capped_v2["skills"]["passive"])], [6, 4])
+check("sheet v2: long skill text is cut",
+      len(sheet_of({"v": 2, "user": "2", "skills": {
+          "active": [{"name": "x" * 90, "rune": "y" * 90}]}})["skills"]["active"][0]["name"]), 32)
+
+sheets = {}
+keep_sheet(sheets, sheet)
+with_sheet = player_text({"10": players}, {}, "10", "2", APP, fresh_sheet(sheets, "2"))
+check("sheet: /player puts the hero's name in the title", with_sheet.splitlines()[0],
+      "📋 **Diablo III — Tide (Kadala)**")
+check("sheet: /player shows the numbers and the gear",
+      [line for line in with_sheet.splitlines()
+       if any(word in line for word in ("Damage", "Toughness", "Healing", "Main stat",
+                                        "Head", "Right Hand"))],
+      ["📋 **Damage** — 4.27M", "📋 **Toughness** — 31.00M", "📋 **Healing** — 120.0k",
+       "📋 **Main stat** — 21.4k", "📋 **Head** — Mask of the Searing Sky",
+       "📋 **Right Hand** — The Furnace"])
+check("sheet: /player has no source note when a sheet is present",
+      "come from the mod" not in with_sheet, True)
+card_embed = player_embed({"10": players}, {}, "10", "2", APP, fresh_sheet(sheets, "2"),
+                        "https://bot.example")
+check("embed: the card title and the hero", card_embed["title"],
+      "Diablo III — Tide (Kadala)")
+check("embed: the colour is the class colour", card_embed["color"], CLASS_COLORS["Barbarian"])
+check("embed: the class thumbnail is served by the bot", card_embed["thumbnail"],
+      {"url": "https://bot.example/class/barbarian.png?v=" + CLASS_ART_REV})
+check("class art rev: a short hash of the class pictures",
+      (len(CLASS_ART_REV) == 8 and all(c in "0123456789abcdef" for c in CLASS_ART_REV)), True)
+with tempfile.TemporaryDirectory() as art_tmp:
+    art_src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "classes")
+    for art_name in os.listdir(art_src):
+        if art_name.endswith(".png"):
+            shutil.copyfile(os.path.join(art_src, art_name), os.path.join(art_tmp, art_name))
+    art_before = _class_art_rev(art_tmp)
+    with open(os.path.join(art_tmp, "barbarian.png"), "ab") as art_file:
+        art_file.write(b"\0")
+    check("class art rev: changes when a picture changes", _class_art_rev(art_tmp) != art_before, True)
+check("embed: the gear is inline, one field for each item",
+      [f for f in card_embed["fields"] if f["name"] in ("Head", "Right Hand")],
+      [{"name": "Head", "value": "Mask of the Searing Sky", "inline": True},
+       {"name": "Right Hand", "value": "The Furnace", "inline": True}])
+check("embed: the stats are fields too",
+      [f["value"] for f in card_embed["fields"] if f["name"] == "Damage"], ["4.27M"])
+check("embed: no footer when a sheet is present", "footer" in card_embed, False)
+v2_sheets = {}
+v2_tide = dict(v2, user="2")
+keep_sheet(v2_sheets, v2_tide)
+v2_embed = player_embed({"10": players}, {}, "10", "2", APP, fresh_sheet(v2_sheets, "2"),
+                        "https://bot.example")
+check("embed v2: title and class colour", [v2_embed["title"], v2_embed["color"]],
+      ["Diablo III — Tide (Kadala)", CLASS_COLORS["Barbarian"]])
+check("embed v2: stats, skills and gear fields",
+      [(f["name"], f["value"]) for f in v2_embed["fields"]
+       if f["name"] in ("Offence", "Defence", "Skills", "Head · Ancient", "Right Hand · Primal")],
+      [("Offence", "Attack speed 1.8 · Crit chance 55% · Crit damage 480% · Cooldown 35% · Area damage 80%"),
+       ("Defence", "Life 650.0k · Armor 9.00k · All resist 1.20k"),
+       ("Skills", "Active: Bone Spear (Blood Spear) · Skeletal Mage (Gift of Death)\nPassive: Stand Alone · Final Service"),
+       ("Head · Ancient", "Mask of the Searing Sky"),
+       ("Right Hand · Primal", "The Furnace")])
+check("embed v2: progress is in the footer", v2_embed["footer"]["text"],
+      "Played 1h 1m · Deaths 42 · Season 34 · Gold 123.46M · Blood shards 1.20k · "
+      "Session: 100 monsters, 5 elites, 50.0k gold")
+check("embed v2: no note when a sheet is present",
+      "has not sent a sheet" in v2_embed["footer"]["text"], False)
+check("embed v2: field and embed limits",
+      [len(v2_embed["fields"]) <= 25, len(v2_embed["title"]) <= 256,
+       all(len(f["value"]) <= 1024 for f in v2_embed["fields"]),
+       sum(len(f["name"]) + len(f["value"]) for f in v2_embed["fields"])
+       + len(v2_embed["title"]) + len(v2_embed["author"]["name"])
+       + len(v2_embed["footer"]["text"]) <= 6000], [True, True, True, True])
+no_state = {"10": {"2": ("Tide", {"status": "online", "activities": [
+    {"name": "Diablo III", "application_id": APP, "details": "In the menus"}]})}}
+fallback = player_embed(no_state, {}, "10", "2", APP, v2_tide, "https://bot.example")
+check("embed v2: hero line, colour and thumbnail from the sheet when the card has none",
+      [fallback["fields"][1], fallback["color"], fallback["thumbnail"]],
+      [{"name": "Hero", "value": "Barbarian · LVL 70 · Paragon 812 · HC", "inline": True},
+       CLASS_COLORS["Barbarian"],
+       {"url": "https://bot.example/class/barbarian.png?v=" + CLASS_ART_REV}])
+full_card = card("Greater Rift 87", "Barb · LVL 70 · Paragon 812 · HC")
+full_card["assets"] = {"large_image": "rift", "small_image": "diff_torment13",
+                       "large_text": "The Fallen Star", "small_text": "Torment XIII"}
+full_card["party"] = {"size": [2, 4]}
+full_sheet = sheet_of({"v": 2, "user": "2", "hero": "Kadala", "damage": 4270000,
+                       "toughness": 31000000, "healing": 120000, "mainstat": 21400,
+                       "class": "Barbarian", "level": 70, "paragon": 812, "hardcore": True,
+                       "season": 34, "played_seconds": 3661, "deaths": 42,
+                       "currency": {"gold": 123456789, "blood_shards": 1200},
+                       "session": {"monsters": 100, "elites": 5, "gold": 50000},
+                       "stats": {"attack_speed": 1.8, "crit_chance": 55.0, "crit_damage": 480.0,
+                                 "cooldown_reduction": 35.0, "area_damage": 80.0,
+                                 "life": 650000, "armor": 9000, "all_resist": 1200},
+                       "skills": {"active": [{"name": "Skill %d" % n, "rune": "Rune %d" % n}
+                                             for n in range(6)],
+                                  "passive": ["Passive %d" % n for n in range(4)]},
+                       "items": [{"slot": "Slot %d" % n, "name": "Item %d" % n,
+                                  "quality": 9, "ancient": n % 2 == 0}
+                                 for n in range(13)]})
+full_embed = player_embed({"10": {"2": ("Tide", presence("2", "tide", [full_card]))}},
+                          {}, "10", "2", APP, full_sheet, "https://bot.example")
+full_names = [f["name"] for f in full_embed["fields"]]
+check("embed v2: a full hero stays inside 25 fields and keeps every section",
+      [len(full_names), "Offence" in full_names, "Defence" in full_names,
+       "Skills" in full_names, sum(1 for n in full_names if n.startswith("Slot "))],
+      [25, True, True, True, 13])
+check("embed v2: a full hero stays inside 6000 characters",
+      sum(len(f["name"]) + len(f["value"]) for f in full_embed["fields"])
+      + len(full_embed["title"]) + len(full_embed["author"]["name"])
+      + len(full_embed["footer"]["text"]) <= 6000, True)
+v2_text = player_text({"10": players}, {}, "10", "2", APP, v2)
+check("player v2: plain text shows stats, skills and progress",
+      all(part in v2_text for part in ("**Offence**", "**Defence**", "**Skills**",
+                                       "**Head · Ancient**", "**Progress**")), True)
+broken_embed = player_embed({"10": players}, {}, "10", "2", APP, bad_v2, "https://bot.example")
+check("embed v2: a sheet with only bad fields still shows the card",
+      [broken_embed["title"], any(f["name"] == "Where" for f in broken_embed["fields"]),
+       "footer" in broken_embed], ["Diablo III — Tide", True, False])
+check("embed: no public address, no thumbnail",
+      "thumbnail" in player_embed({"10": players}, {}, "10", "2", APP, None, ""), False)
+check("embed: no card gives no embed", player_embed({"10": players}, {}, "10", "4"), None)
+check("embed: another class colour and thumbnail",
+      (player_embed({"10": {"1": players["1"]}}, {}, "10", "1", APP)["color"],
+       player_embed({"10": {"1": players["1"]}}, {}, "10", "1", APP, None,
+                    "https://b.example")["thumbnail"]),
+      (CLASS_COLORS["Necromancer"], {"url": "https://b.example/class/necromancer.png?v=" + CLASS_ART_REV}))
+no_class = {"10": {"2": ("Tide", {"status": "online", "activities": [
+    {"name": "Diablo III", "application_id": APP, "details": "In the menus"}]})}}
+check("embed: no class, no thumbnail and the plain colour",
+      player_embed(no_class, {}, "10", "2", APP, None, "https://b.example"),
+      {"author": {"name": "📋 /player"}, "title": "Diablo III — Tide", "color": PLAYER_COLOR,
+       "fields": [{"name": "Where", "value": "In the menus", "inline": True}],
+       "footer": {"text": "No gear and no stats yet: the mod has not sent a sheet. "
+                          "A Discord card has no room for them."}})
+check("site: a forwarded public address", site_base("https", "bot.example"),
+      "https://bot.example")
+check("site: a host with a port and an IPv6 address",
+      [site_base("https", "bot.example:8443"), site_base("https", "[::1]:8080")],
+      ["https://bot.example:8443", "https://[::1]:8080"])
+check("site: a bad host is refused", site_base("https", "bad host/x"), "")
+check("site: host characters that break a URL are refused",
+      [site_base("https", host) for host in ("bot.example@evil", "bot.example?x",
+                                               "bot.example#x", "bot.example\\x", "a/b")],
+      ["", "", "", "", ""])
+check("site: only http and https", site_base("ftp", "bot.example"), "")
+check("sheet: an old sheet is not used",
+      fresh_sheet(sheets, "2", now=time.time() + SHEET_LIFE + 1), None)
+check("sheet: another member has no sheet", fresh_sheet(sheets, "1"), None)
+check("sheet: /player asks for one when there is none",
+      "the mod has not sent a sheet" in player_text({"10": players}, {}, "10", "2"), True)
+stale = {}
+keep_sheet(stale, sheet, now=100)
+keep_sheet(stale, sheet_of({"v": 1, "user": "3", "hero": "Tide"}), now=1000)
+check("sheet: the stale ones are dropped", sorted(stale), ["3"])
+
+# /presence sheet diagnostics: age and item count, or none, never the key.
+debug_sheets = {}
+keep_sheet(debug_sheets, sheet, now=100)
+check("sheet status: fresh age and items",
+      sheet_status(debug_sheets, "2", now=112), "2 items · 12s old")
+check("sheet status: no sheet", sheet_status(debug_sheets, "1", now=112), "none")
+check("sheet status: expired age and items",
+      sheet_status(debug_sheets, "2", now=100 + SHEET_LIFE + 1),
+      "expired · 2 items · 5m 1s old")
+debug_with_sheets = presence_text(players, APP, sheets=debug_sheets, now=112)
+check("presence: shows sheet status", "sheet: 2 items · 12s old" in debug_with_sheets, True)
+check("presence: shows no sheet", "sheet: none" in debug_with_sheets, True)
+
+# Saved cross-server ranks: minimal card stats, split by hardcore and softcore.
+ranks = {}
+hard = card("Greater Rift 87", "Barb · LVL 70 · Paragon 812 · HC")
+soft = card("New Tristram · Act 1", "Necro · LVL 61")
+check("ranks: a card is saved", update_ranks(ranks, "2", "Tide", hard, now=100), True)
+check("ranks: fields are minimal", ranks["2:h"],
+      {"name": "Tide", "class": "Barbarian", "level": 70, "paragon": 812,
+       "hardcore": True, "last_seen": 100})
+check("ranks: same card at the same time does not rewrite",
+      update_ranks(ranks, "2", "Tide", hard, now=100), False)
+check("ranks: a quick refresh does not rewrite",
+      update_ranks(ranks, "2", "Tide", hard, now=200), False)
+check("ranks: a later refresh updates last seen",
+      update_ranks(ranks, "2", "Tide", hard, now=500), True)
+check("ranks: same card refreshes last seen value", ranks["2:h"]["last_seen"], 500)
+update_ranks(ranks, "1", "Arno", soft, now=150)
+update_ranks(ranks, "4", "Kit", card("In the menus", "Monk · LVL 70 · Paragon 1200"), now=160)
+check("ranks: one record per user across servers", len(ranks), 3)
+hard_ranks = ranks_text(ranks, True)
+check("ranks: hardcore title", hard_ranks.splitlines()[0],
+      "🏅 **Diablo III — Hardcore ranks**")
+check("ranks: hardcore row", hard_ranks.splitlines()[2],
+      "🏅 1. **Tide** — Barbarian · LVL 70 · Paragon 812")
+check("ranks: hardcore excludes softcore", "Arno" in hard_ranks, False)
+soft_ranks = ranks_text(ranks, False)
+check("ranks: softcore sorted by Paragon then level",
+      [line.split("**")[1] for line in soft_ranks.splitlines()[2:4]], ["Kit", "Arno"])
+check("ranks: softcore count", soft_ranks.splitlines()[-1], "_2 players_")
+check("ranks: empty board", ranks_text({}, True),
+      "🏅 **Diablo III — Hardcore ranks**\n\n🏅 no hardcore players saved yet.")
+both = {}
+update_ranks(both, "2", "Tide", hard, now=100)
+update_ranks(both, "2", "Tide", soft, now=110)
+check("ranks: hardcore and softcore records both stay",
+      [len(both), "Tide" in ranks_text(both, True), "Tide" in ranks_text(both, False)],
+      [2, True, True])
+tied = {
+    "a": {"name": "Zed", "class": "Monk", "level": 70, "paragon": 100, "hardcore": False, "last_seen": 1},
+    "b": {"name": "Amy", "class": "Monk", "level": 70, "paragon": 100, "hardcore": False, "last_seen": 2},
+    "c": {"name": "Bob", "class": "Monk", "level": 1, "paragon": 200, "hardcore": False, "last_seen": 3},
+    "d": {"name": "Cid", "class": "Monk", "level": 61, "paragon": 100, "hardcore": False, "last_seen": 4},
+}
+check("ranks: Paragon, then level, then name",
+      [line.split("**")[1] for line in ranks_text(tied).splitlines()[2:6]],
+      ["Bob", "Amy", "Zed", "Cid"])
+cap = {"%d" % n: {"name": "P%d" % n, "class": "Monk", "level": 70, "paragon": n,
+                     "hardcore": False, "last_seen": n} for n in range(1, RANKS_MAX + 6)}
+check("ranks: trim drops oldest", trim_ranks(cap), True)
+check("ranks: trim keeps limit", len(cap), RANKS_MAX)
+check("ranks: trim keeps newest", "1" not in cap and str(RANKS_MAX + 5) in cap, True)
+check("state: default file is beside board.py",
+      default_state_path().endswith(os.sep + "board_state.json"), True)
+with tempfile.TemporaryDirectory(prefix="d3rpc-ranks-") as folder:
+    state = os.path.join(folder, "board_state.json")
+    check("ranks: missing file loads empty", load_ranks(state), {})
+    check("ranks: save succeeds", save_ranks(ranks, state), True)
+    check("ranks: save and load round trip", load_ranks(state), ranks)
+    raw_state = open(state, encoding="utf-8").read()
+    check("ranks: store has only minor stats",
+          all(part not in raw_state for part in ("Kadala", "Mask of the Searing Sky",
+                                                   "Old Ruins", "Second Server", "sheet_key")), True)
+    with open(state, "w", encoding="utf-8") as f:
+        f.write("{broken")
+    check("ranks: corrupt file starts empty", load_ranks(state), {})
+    check("ranks: corrupt file is kept as .bad", os.path.isfile(state + ".bad"), True)
+    with open(state, "w", encoding="utf-8") as f:
+        f.write('{"version":1,"players":{"bad":{"name":"X"},"5":{"name":"Nova",'
+                '"class":"Wizard","level":70,"paragon":9,"hardcore":false,"last_seen":5}}}')
+    check("ranks: bad records dropped", sorted(load_ranks(state)), ["5:s"])
+    with open(state, "w", encoding="utf-8") as f:
+        f.write('{"version":1,"players":{'
+                '"1":{"name":"NaN","class":"Monk","level":NaN,"paragon":1,"hardcore":false,"last_seen":1},'
+                '"2":{"name":"Inf","class":"Monk","level":70,"paragon":Infinity,"hardcore":false,"last_seen":1},'
+                '"3":{"name":"Nano","class":"Monk","level":70,"paragon":1,"hardcore":false,"last_seen":NaN},'
+                '"4":{"name":"Good","class":"Monk","level":70,"paragon":2,"hardcore":false,"last_seen":2}}}')
+    check("ranks: non-finite numbers are dropped safely", sorted(load_ranks(state)), ["4:s"])
+    with open(state, "w", encoding="utf-8") as f:
+        f.write('{"version":1,"players":{'
+                '"6":{"name":"Odd","class":5,"level":70,"paragon":2,"hardcore":false,"last_seen":2},'
+                '"7":{"name":"Good","class":"Monk","level":70,"paragon":2,"hardcore":false,"last_seen":2}}}')
+    loaded = load_ranks(state)
+    check("ranks: a non-text class does not crash the load",
+          [sorted(loaded), loaded["7:s"]["class"]], [["6:s", "7:s"], "Monk"])
+    check("sheet: non-finite numbers become zero", [clean_number(float("nan")), clean_number(float("inf"))], [0, 0])
+    saved = {}
+    kept_players, kept_members = {}, {"10": {"2": "Tide"}}
+    see_path = os.path.join(folder, "seen.json")
+    see(kept_players, kept_members, "10", presence("2", "tide", [hard]), APP, saved, see_path)
+    check("ranks: see saves a valid card", sorted(saved), ["2:h"])
+    check("ranks: see writes the state file", load_ranks(see_path), saved)
+    seen_card = card("Greater Rift 87", "Barb · LVL 70 · Paragon 900 · HC")
+    see(kept_players, kept_members, "20", presence("2", "tide", [seen_card]),
+        APP, saved, see_path)
+    check("ranks: another server updates one record",
+          [len(saved), saved["2:h"]["paragon"]], [1, 900])
+    check("ranks: updated record is saved", load_ranks(see_path)["2:h"]["paragon"], 900)
+    saved["2:h"]["last_seen"] = 1
+    see(kept_players, kept_members, "20", presence("2", "tide", [seen_card]),
+        APP, saved, see_path)
+    check("ranks: refreshed last seen is saved", load_ranks(see_path)["2:h"]["last_seen"] > 1, True)
+    cfg_path = os.path.join(folder, "bot.txt")
+    with open(cfg_path, "w", encoding="utf-8") as f:
+        f.write("state_file = saved-ranks.json\n")
+    old_env = os.environ.pop("BOARD_STATE_FILE", None)
+    try:
+        check("state: state_file from bot.txt", read_config(cfg_path).get("state_file"),
+              "saved-ranks.json")
+        os.environ["BOARD_STATE_FILE"] = "from-env.json"
+        check("state: BOARD_STATE_FILE wins", read_config(cfg_path).get("state_file"),
+              "from-env.json")
+    finally:
+        if old_env is None:
+            os.environ.pop("BOARD_STATE_FILE", None)
+        else:
+            os.environ["BOARD_STATE_FILE"] = old_env
+
+check("player: a card with no text says so",
+      player_text({"10": {"2": ("Tide", {"status": "online",
+                                        "activities": [{"application_id": APP}]})}}, {}, "10", "2"),
+      "📋 **Diablo III — Tide**\n\n📋 the card carries no text yet.\n\n"
+      "_No gear and no stats yet: the mod has not sent a sheet. "
+      "A Discord card has no room for them._")
+
+# What the bot keeps: a name per member, and only what an answer reads.
+kept, names = {}, {"10": {"5": "Nova"}}
+see(kept, names, "10", presence("5", "nova", [card("In the menus", "Wizard · LVL 70")]))
+check("storage: a stored name is the display name", kept["10"]["5"][0], "Nova")
+check("storage: the presence keeps only status and activities",
+      sorted(kept["10"]["5"][1]), ["activities", "status"])
+check("storage: the card is still found after the trim",
+      card_of(kept["10"]["5"][1], APP) is not None, True)
+check("storage: an activity keeps only the fields an answer reads",
+      kept_card({"name": "Diablo III", "type": 0, "application_id": APP,
+                 "details": "Greater Rift 87", "state": "Barb · LVL 70",
+                 "party": {"id": "d3", "size": [2, 4]}, "timestamps": {"start": 1},
+                 "buttons": ["a"], "assets": {"large_image": "game",
+                                               "small_image": "diff_torment13"},
+                 "emoji": {"name": "x"}}),
+      {"application_id": APP, "name": "Diablo III", "details": "Greater Rift 87",
+       "state": "Barb · LVL 70", "party": {"size": [2, 4]},
+       "assets": {"large_image": "game", "small_image": "diff_torment13"}})
+check("invite: the link has both scopes",
+      "client_id=42&scope=bot%20applications.commands&permissions=3072" in invite_text("42"), True)
+check("invite: no id yet", invite_text("").startswith("🔗 **Add the bot**"), True)
+check("help: one page", help_page("top").startswith("%s **D3RPC — /top**" % PAGE), True)
+check("commands: the reduced set", NAMES,
+      ["board", "online", "presence", "who", "player", "me", "top", "ranks",
+       "ping", "invite", "help"])
+check("help: a page for every command, and no other",
+      sorted(HELP) == sorted(NAMES) == sorted(c["name"] for c in COMMANDS), True)
+check("help: one table holds the short text, the options and the page",
+      all(isinstance(entry[0], str) and isinstance(entry[1], list)
+          and isinstance(entry[2], str) for entry in HELP.values()), True)
+check("help: the whole list fits one message", len(help_text()) < 1900, True)
+check("help: every command is in the list",
+      all("**/%s**" % n in help_text() for n in NAMES), True)
+check("help: an unknown name gives the list", help_page("nope"), help_text())
+check("each answer starts with its command's character",
+      all(text.startswith(MARK[name]) for name, text in
+          (("board", board_text(players)), ("online", online_text(two)),
+           ("presence", presence_text(players)),
+           ("who", who_text({"10": players}, {}, "10", "2")),
+           ("player", player_text({"10": players}, {}, "10", "2")),
+           ("me", who_text({"10": players}, {}, "10", "2", mark=MARK["me"])),
+           ("top", top_text(players)), ("top", top_text(players, wanted_class="Necro")),
+           ("top", top_text(players, hardcore=True)),
+           ("top", top_text(players, rift_only=True)),
+           ("ranks", ranks_text(ranks)),
+           ("invite", invite_text("42")), ("help", help_text()))), True)
+
+# A full server must stay inside one message, decorations included.
+many = {"%d" % n: ("Player%03d" % n, presence(str(n), "p%d" % n, [
+    card("Greater Rift 87", "Barb · LVL 70 · Paragon 812 · HC")])) for n in range(120)}
+for name, text in (("board", board_text(many)), ("top", top_text(many)),
+                   ("top class", top_text(many, wanted_class="Barb")),
+                   ("top hardcore", top_text(many, hardcore=True)),
+                   ("top rift", top_text(many, rift_only=True)),
+                   ("player", player_text({"10": many}, {}, "10", "1")),
+                   ("presence", presence_text(many)),
+                   ("presence with sheets", presence_text(many, APP, sheets={}))):
+    check("length: /%s stays under 2000 with 120 players" % name, len(text) < 2000, True)
+many_ranks = {"%d" % n: {"name": "Player%03d" % n, "class": "Barbarian", "level": 70,
+                         "paragon": 812, "hardcore": n % 2 == 0, "last_seen": n} for n in range(120)}
+for mode in (True, False):
+    shown_text = ranks_text(many_ranks, mode)
+    shown = sum(1 for line in shown_text.splitlines()
+                if line.startswith(MARK["ranks"] + " ") and line.split()[1].rstrip(".").isdigit())
+    note_ok = ("top %d of 60 players" % shown) in shown_text if shown < 60 else "_60 players_" in shown_text
+    check("length: /ranks stays under 2000 with 120 players (%s)" % ("hardcore" if mode else "softcore"),
+          len(shown_text) < 2000 and note_ok, True)
+
+# The endpoint itself: no key means 403 for a body that would otherwise be good.
+async def endpoint_checks():
+    from aiohttp.test_utils import TestClient, TestServer
+    sheets = {}
+    async with TestClient(TestServer(sheet_app(sheets, ""))) as client:
+        reply = await client.post("/sheet", json=json.loads(MOD_SHEET))
+        check("endpoint: no key, a good sheet gets 403", reply.status, 403)
+        check("endpoint: no key, nothing is kept", sheets, {})
+        reply = await client.post("/sheet", data="not json")
+        check("endpoint: no key, even a bad body gets 403", reply.status, 403)
+    async with TestClient(TestServer(sheet_app(sheets, "secret"))) as client:
+        reply = await client.post("/sheet", json=json.loads(MOD_SHEET))
+        check("endpoint: no header with a key set gets 403", reply.status, 403)
+        reply = await client.post("/sheet", json=json.loads(MOD_SHEET),
+                                  headers={"X-Sheet-Key": "Secret"})
+        check("endpoint: a wrong key gets 403", reply.status, 403)
+        reply = await client.post("/sheet", json=json.loads(MOD_SHEET),
+                                  headers={"X-Sheet-Key": "secret"})
+        check("endpoint: the key takes the mod's sheet", reply.status, 200)
+        check("endpoint: it is kept under its user", sorted(sheets), ["123456789012345678"])
+        reply = await client.get("/class/barbarian.png")
+        check("endpoint: serves a class thumbnail", reply.status, 200)
+        reply = await client.get("/class/barbarian.png?v=" + CLASS_ART_REV)
+        check("endpoint: serves a class thumbnail with the version tag", reply.status, 200)
+        reply = await client.get("/class/nope.png")
+        check("endpoint: refuses another class name", reply.status, 404)
+        check("endpoint: the body cap is 16 KB", SHEET_MAX, 16384)
+        reply = await client.post("/sheet", json=json.loads(MOD_SHEET2),
+                                  headers={"X-Sheet-Key": "secret"})
+        check("endpoint: the key takes a version 2 sheet", reply.status, 200)
+        check("endpoint: version 2 is kept under its user", sorted(sheets),
+              ["123456789012345678"])
+        newer_sheet = json.loads(MOD_SHEET2)
+        newer_sheet["v"] = 3
+        newer_sheet["future_field"] = {"ignored": True}
+        reply = await client.post("/sheet", json=newer_sheet,
+                                  headers={"X-Sheet-Key": "secret"})
+        check("endpoint: the key takes a newer sheet version", reply.status, 200)
+        big = {"v": 2, "user": "2", "hero": "x" * (SHEET_MAX + 100)}
+        reply = await client.post("/sheet", json=big, headers={"X-Sheet-Key": "secret"})
+        check("endpoint: a body over 16 KB is refused", reply.status, 413)
+        reply = await client.get("/sheet")
+        check("endpoint: GET /sheet is refused", reply.status, 405)
+    site = {}
+    async with TestClient(TestServer(sheet_app(sheets, "secret", site))) as client:
+        reply = await client.post("/sheet", json=json.loads(MOD_SHEET),
+                                  headers={"Host": "evil.example", "X-Forwarded-Host": "evil.example"})
+        check("endpoint: a refused POST does not set the public address",
+              [reply.status, site], [403, {}])
+        reply = await client.post("/sheet", json=json.loads(MOD_SHEET),
+                                  headers={"X-Sheet-Key": "secret",
+                                           "X-Forwarded-Host": "bot.example",
+                                           "X-Forwarded-Proto": "https"})
+        check("endpoint: an accepted POST sets the public address",
+              [reply.status, site.get("base")], [200, "https://bot.example"])
+
+asyncio.run(endpoint_checks())
+
+reply = command_reply(board)
+check("the command answers with a message", reply["type"], 4)
+check("the answer is the board", reply["data"]["content"], board)
+check("no private flag by default", "flags" in reply["data"], False)
+check("a quiet answer is only for the caller", command_reply(board, private=True)["data"]["flags"], 64)
+check("an embed answer carries no text and keeps the flags",
+      command_reply("", True, {"title": "x"})["data"],
+      {"embeds": [{"title": "x"}], "flags": 64})
+
+print()
+print("%d check(s) failed" % failed if failed else "board test: all checks passed")
+sys.exit(1 if failed else 0)

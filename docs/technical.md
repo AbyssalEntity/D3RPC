@@ -32,6 +32,15 @@ system the zip is for. Both drop-in zips also hold `LICENSE` and `NOTICE.txt`;
 `D3RPC-assets.zip` holds `NOTICE.txt` with the pictures. No other file in your
 NSD3Recomp folder is written, and no save file is read or changed.
 
+New releases (from v0.4.66-4 on) also carry `d3rpc-board.zip`, the deploy file
+for the optional board bot. Its source is in `bot/`; `bot/package.py` builds it
+through `tools/package.sh` with fixed entry order, timestamps and modes, so the
+same bot files and Python/zlib build give the same bytes; the updater checks
+the uploaded file's size and SHA-256. The updater includes it in `EXPECTED_ASSETS` and
+`SHA256SUMS.txt` and verifies it with the other release files. Releases before
+v0.4.66-4 had no bot zip; the updater accepts their legacy four-file set and
+requires the bot zip from v0.4.66-4 on.
+
 ## What goes to Discord
 
 D3RPC sets the activity of the application in `discord_app`:
@@ -102,8 +111,15 @@ guard as v1 names. The body limit is 16 KB (`D3_SHEET_MAX` 16384), matching the 
 cap. All resistance is the average of the six damage types, the same average the
 game's damage reduction uses. Hero deaths are not sent yet: the game's accessible
 counters (`Player.nDeaths` and `STAT_COUNTER_PLAYER_DEATHS`) count PVP deaths only. A
-new mod sends v2; an old bot refuses it, so deploy the bot before the mod; an old
-mod's v1 sheet still works with a new bot.
+new mod sends v2; an old bot refuses it, so with an old bot deploy the bot before
+the mod; an old mod's v1 sheet still works with a new bot. The current bot's
+`sheet_of()` also reads any later sheet version with the v2 layout: later sheets
+keep the v2 field names and meanings and add optional fields, which are ignored.
+`tests/bot_contract_test.py` reads the exact JSON fixtures from
+`tests/sheet_json_test.cpp`, feeds them to `sheet_of()`, and checks that a newer
+version with extra fields is read as v2; `tests/bot_test.sh` runs it with the
+bot's own tests on every release check. A mod change that breaks the bot's parser
+fails before a release is published, and a future sheet version needs no new bot.
 
 The host thread posts the JSON when it changes, and again every 60 to 90 seconds so the
 bot, which keeps a sheet for five minutes, still has a live one. The request is
@@ -221,7 +237,7 @@ started by hand from the Actions tab. `tools/updater.py` does the work:
 * Only after every check passes does it commit `VERSION` and the drop files and push
   to `main` (only if `main` is still the commit it started from; it never rebases).
   It then creates the lightweight tag at the tested commit, makes a hidden draft
-  release, uploads the four files, and downloads and checks their names, sizes,
+  release, uploads the five files, and downloads and checks their names, sizes,
   SHA-256 values, sums, title and notes. Only then does it make the draft public.
 * A release that fails a check or later verification is marked bad: it becomes a
   hidden draft again, its title starts with `HIDDEN: `, and its notes start with a
@@ -258,11 +274,12 @@ PYTHONDONTWRITEBYTECODE=1 python3 tests/updater_e2e_test.py
 ./tests/doctor_test.sh
 ./tests/socket_fail_test.sh
 ./tests/tools_test.sh                     # the shared helper tool and its wrappers
+./tests/bot_test.sh                       # the board bot tests and sheet contract (needs aiohttp, websockets)
 ./tests/wire_test.sh                      # sends a presence to a stand-in Discord
 D3RPC_UPSTREAM=$PWD/upstream ./tools/compile-check.sh   # Linux, Windows if compiler
 tests/package_test.sh                     # builds both zips twice and checks them
 ./tests/install_test.sh                   # install, repair, uninstall on copies
-./tools/package.sh                        # dist/D3RPC-linux.zip, -windows.zip, -assets.zip
+./tools/package.sh                        # dist/D3RPC-linux.zip, -windows.zip, -assets.zip, d3rpc-board.zip
 ```
 
 Repeat the same steps in a separate checkout with the previous NSD3Recomp release to
@@ -272,8 +289,9 @@ run the compatibility check by hand.
 except one: the Discord code is `src/recomp/src/host/discord.cpp` for Linux (a
 socket) and `src/windows/host/discord.cpp` for Windows (the named pipe, with the
 Windows fixes listed in `src/windows/README.txt`). So the two zips have different
-checksums, and each one fits the system it names. The workflow attaches the files
-from `dist/` to the GitHub release.
+checksums, and each one fits the system it names. It also builds `d3rpc-board.zip`
+from `bot/` through `bot/package.py`; the deploy zip stays out of the drop-in zips.
+The workflow attaches the files from `dist/` to the GitHub release.
 
 ## Tests
 
@@ -291,11 +309,22 @@ and reads the JSON back. It checks the user id from the stand-in's READY frame, 
 button settings in order, button 2 alone, and that a button URL that is not HTTPS adds
 no button.
 
-`tests/package_test.sh` builds the Linux and Windows zips twice in a temporary
-folder, checks that the two builds are byte-identical, and checks that each zip holds
-its own system's `discord.cpp` and every file of the drop, with `LICENSE`,
-`NOTICE.txt`, correct manifests and `SHA256SUMS.txt`. With
-`D3RPC_REQUIRE_ASSETS=1`, missing pictures are a failure instead of a skip.
+`tests/package_test.sh` builds the Linux and Windows zips and the bot deploy zip
+twice in a temporary folder, checks that the two builds are byte-identical, and
+checks that each drop-in zip holds its own system's `discord.cpp` and every file of
+the drop, with `LICENSE`, `NOTICE.txt`, correct manifests and `SHA256SUMS.txt`.
+It also checks that `d3rpc-board.zip` holds the bot code, class pictures, LICENSE
+and NOTICE.txt with fixed timestamps and modes, no private files, and is listed in
+`SHA256SUMS.txt`. With `D3RPC_REQUIRE_ASSETS=1`, missing pictures are a failure
+instead of a skip.
+
+`tests/bot_test.sh` runs `bot/board_test.py`, `bot/bot_wire_test.sh` and
+`tests/bot_contract_test.py`. The workflow installs `python3-aiohttp` and
+`python3-websockets` with the Windows cross compiler: the bot imports aiohttp,
+and the stand-in Discord in the tests imports websockets. `tests/bot_contract_test.py`
+reads the exact sheet JSON fixtures from `tests/sheet_json_test.cpp`, checks that the
+bot takes them and that a newer sheet version with extra fields is read as the v2
+layout, and checks that `board_test.py` keeps the same v2 fixture.
 `tests/sync_test.py` covers comment/string-safe symbol and edit checks, conflict
 scanning and stale drop files; `tests/updater_test.py` covers the updater's release
 selection, waits, downgrade guard, notes and release verification.

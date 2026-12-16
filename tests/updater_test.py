@@ -192,6 +192,7 @@ class ReleaseTextTests(unittest.TestCase):
         self.assertIn("D3RPC build 0.4.67-1", body)
         self.assertIn("Changes made to the D3RPC mod:", body)
         self.assertIn("  - Fix buttons", body)
+        self.assertIn("d3rpc-board.zip", body)
         self.assertIn(updater.INSTALL_URL, body)
 
     def test_notes_up_to_date_mod(self):
@@ -253,6 +254,7 @@ class VerifyReleaseTests(unittest.TestCase):
             "D3RPC-linux.zip": b"linux",
             "D3RPC-windows.zip": b"windows",
             "D3RPC-assets.zip": b"assets",
+            "d3rpc-board.zip": b"board",
             "SHA256SUMS.txt": b"sums",
         }
 
@@ -300,6 +302,36 @@ class VerifyReleaseTests(unittest.TestCase):
         self.assertTrue(any("asset names" in p for p in problems), problems)
         self.assertTrue(any("SHA256SUMS" in p for p in problems) or any("asset names" in p for p in problems))
 
+    def test_missing_bot_zip_reported_for_new_release(self):
+        files = self.local_files()
+        del files["d3rpc-board.zip"]
+        sums = []
+        for name, data in files.items():
+            if name != "SHA256SUMS.txt":
+                sums.append("%s  %s" % (hashlib.sha256(data).hexdigest(), name))
+        files["SHA256SUMS.txt"] = ("\n".join(sums) + "\n").encode()
+        release = make_release(files, title="D3RPC for NSD3Recomp v0.4.66")
+        release["tag_name"] = "v0.4.66-3"
+        gh = FakeGitHub(release, files)
+        problems = updater.verify_remote_release(gh, release)
+        self.assertTrue(any("asset names" in p for p in problems), problems)
+        self.assertFalse(updater.is_release_complete(gh, release, "0.4.66-4")[0])
+
+    def test_legacy_release_without_bot_zip_is_accepted_only_before_bot_release(self):
+        files = self.local_files()
+        del files["d3rpc-board.zip"]
+        sums = []
+        for name, data in files.items():
+            if name != "SHA256SUMS.txt":
+                sums.append("%s  %s" % (hashlib.sha256(data).hexdigest(), name))
+        files["SHA256SUMS.txt"] = ("\n".join(sums) + "\n").encode()
+        release = make_release(files, title="D3RPC for NSD3Recomp v0.4.66")
+        release["tag_name"] = "v0.4.66-3"
+        gh = FakeGitHub(release, files)
+        self.assertEqual(updater.verify_remote_release(gh, release, allow_legacy_assets=True), [])
+        self.assertTrue(updater.is_release_complete(gh, release, "0.4.66-3")[0])
+        self.assertFalse(updater.is_release_complete(gh, release, "0.4.66-4")[0])
+
 
 class ReleasePathsTests(unittest.TestCase):
     def test_tools_and_installers_are_release_paths(self):
@@ -309,6 +341,10 @@ class ReleasePathsTests(unittest.TestCase):
     def test_package_tools_are_release_paths(self):
         for rel in ("tools/package.sh", "tools/make-zip.py"):
             self.assertIn(rel, updater.RELEASE_PATHS)
+
+    def test_bot_source_is_a_release_path(self):
+        self.assertIn("bot", updater.RELEASE_PATHS)
+        self.assertIn("d3rpc-board.zip", updater.EXPECTED_ASSETS)
 
 
 if __name__ == "__main__":

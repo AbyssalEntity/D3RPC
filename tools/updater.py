@@ -45,12 +45,19 @@ PAUSE_PATH = ".github/updater-pause.txt"
 WAIT_UPSTREAM = datetime.timedelta(hours=2)
 WAIT_MOD_ONLY = datetime.timedelta(hours=12)
 
+BOT_ASSET = "d3rpc-board.zip"
 EXPECTED_ASSETS = [
     "D3RPC-linux.zip",
     "D3RPC-windows.zip",
     "D3RPC-assets.zip",
+    BOT_ASSET,
     "SHA256SUMS.txt",
 ]
+# Releases before this version were published before the bot deploy zip was
+# added. They may have the old four-file set; every newer release must have
+# all five files.
+FIRST_BOT_RELEASE = ((0, 4, 66), 4)
+LEGACY_EXPECTED_ASSETS = [name for name in EXPECTED_ASSETS if name != BOT_ASSET]
 RELEASE_PATHS = [
     "VERSION",
     "src/recomp",
@@ -58,6 +65,7 @@ RELEASE_PATHS = [
     "mods",
     "settings",
     "assets",
+    "bot",
     "README.txt",
     "LICENSE",
     "NOTICE.txt",
@@ -304,6 +312,9 @@ def release_notes(version, upstream_tag, upstream_url, mode, mod_changes):
     lines = [
         "D3RPC build %s for [NSD3Recomp version %s](%s)."
         % (version, upstream_tag, upstream_url),
+        "",
+        "The board bot deploy file `%s` is in the release files. It keeps the "
+        "same bytes while the bot code and build tools are unchanged." % BOT_ASSET,
         "",
         "Changes:",
     ]
@@ -666,7 +677,8 @@ def find_release_by_tag(releases, tag):
     return matches[0]
 
 
-def verify_remote_release(gh, release, local_info=None, expected_title=None, expected_body=None):
+def verify_remote_release(gh, release, local_info=None, expected_title=None, expected_body=None,
+                          allow_legacy_assets=False):
     """Check title, notes, asset names, sizes and hashes. Returns a list of problems."""
     problems = []
     if expected_title is not None and release.get("name") != expected_title:
@@ -696,16 +708,26 @@ def verify_remote_release(gh, release, local_info=None, expected_title=None, exp
             if got != info["sha"]:
                 problems.append("%s sha256 is %s, expected %s" % (name, got, info["sha"]))
     else:
-        if sorted(by_name) != sorted(EXPECTED_ASSETS):
+        allowed = [EXPECTED_ASSETS]
+        if allow_legacy_assets:
+            allowed.append(LEGACY_EXPECTED_ASSETS)
+        names = sorted(by_name)
+        wanted = None
+        for candidate in allowed:
+            if names == sorted(candidate):
+                wanted = candidate
+                break
+        if wanted is None:
+            wanted = EXPECTED_ASSETS
             problems.append("asset names are %s, expected %s"
-                            % (sorted(by_name), sorted(EXPECTED_ASSETS)))
+                            % (names, sorted(EXPECTED_ASSETS)))
         sums_asset = by_name.get("SHA256SUMS.txt")
         if not sums_asset:
             problems.append("SHA256SUMS.txt is missing")
             return problems
         sums_text = gh.download_asset(sums_asset).decode("utf-8", "replace")
         sums = parse_sha256sums(sums_text)
-        for name in EXPECTED_ASSETS:
+        for name in wanted:
             if name == "SHA256SUMS.txt":
                 continue
             if name not in sums:
@@ -726,7 +748,9 @@ def is_release_complete(gh, release, version):
         return False, "title is not recognized for this version/upstream tag"
     if is_hidden_release(release):
         return False, "release is marked hidden"
-    problems = verify_remote_release(gh, release)
+    parsed = parse_version(version)
+    allow_legacy = bool(parsed) and parsed < FIRST_BOT_RELEASE
+    problems = verify_remote_release(gh, release, allow_legacy_assets=allow_legacy)
     return not problems, "; ".join(problems)
 
 
@@ -943,6 +967,7 @@ def run_tests(repo, upstream_dir, env, full=True):
         ["./tests/doctor_test.sh"],
         ["./tests/socket_fail_test.sh"],
         ["./tests/tools_test.sh"],
+        ["./tests/bot_test.sh"],
         ["./tests/wire_test.sh"],
         ["./tools/compile-check.sh"],
         ["./tests/package_test.sh"],
