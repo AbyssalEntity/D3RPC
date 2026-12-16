@@ -91,7 +91,7 @@ The host thread posts the JSON when it changes, and again every 60 to 90 seconds
 bot, which keeps a sheet for five minutes, still has a live one. The request is
 `POST <sheet_url>` with `X-Sheet-Key` and `Content-Type: application/json`; the
 response's status is all that is read. A failure or a 5xx gets one more try five seconds
-later, because a free FadeHost address sleeps when idle and its first request can be
+later, because a remote sheet host can sleep when idle and its first request can be
 slow. The first success, and the first failure, each write one `sheet:` line to the game
 log; a repeated failure stays quiet until it works again.
 

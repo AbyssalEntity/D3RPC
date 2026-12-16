@@ -48,14 +48,14 @@ static void ParseChecks()
     using d3_sheet_host::ParseUrl;
     char szWhy[160];
     d3_sheet_host::ParsedUrl t;
-    Check(ParseUrl("https://abc.fadehost.app/sheet", t, szWhy, sizeof szWhy) && t.bHttps &&
-              t.nPort == 443 && strcmp(t.szHost, "abc.fadehost.app") == 0 &&
+    Check(ParseUrl("https://abc.example.com/sheet", t, szWhy, sizeof szWhy) && t.bHttps &&
+              t.nPort == 443 && strcmp(t.szHost, "abc.example.com") == 0 &&
               strcmp(t.szPath, "/sheet") == 0,
           "an https address");
     Check(ParseUrl("http://127.0.0.1:8080/sheet", t, szWhy, sizeof szWhy) && !t.bHttps &&
               t.nPort == 8080 && strcmp(t.szPath, "/sheet") == 0,
           "an http address with a port");
-    Check(ParseUrl("https://abc.fadehost.app", t, szWhy, sizeof szWhy) && t.nPort == 443 &&
+    Check(ParseUrl("https://abc.example.com", t, szWhy, sizeof szWhy) && t.nPort == 443 &&
               strcmp(t.szPath, "/") == 0,
           "an address with no path");
     Check(!ParseUrl("ftp://abc/sheet", t, szWhy, sizeof szWhy), "a wrong scheme");

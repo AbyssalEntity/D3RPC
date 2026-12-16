@@ -603,7 +603,7 @@ inline bool IsIpLiteral(const char * szHost)
 }
 
 // A connection with limits: ten seconds to connect, ten to send and thirty to read. The sheet
-// thread has nothing else to do, so a slow FadeHost start cannot hurt the game.
+// thread has nothing else to do, so a slow host start cannot hurt the game.
 inline int ConnectTcp(const ParsedUrl & tUrl, char * szWhy, size_t cbWhy)
 {
     char szPort[16];
@@ -1028,7 +1028,7 @@ inline void SheetRun()
             nStatus = HttpPost(tUrl, szKey, sWanted.data(), sWanted.size(), szWhy, sizeof szWhy);
             if (nStatus == 0 || nStatus >= 500)
             {
-                // FadeHost's free address sleeps when idle: the first request wakes it and can
+                // a free host's address sleeps when idle: the first request wakes it and can
                 // time out. One more try, five seconds later. The settings and the sheet are
                 // read again first: a sheet turned off during the wait must not go out.
                 std::this_thread::sleep_for(std::chrono::seconds(5));
