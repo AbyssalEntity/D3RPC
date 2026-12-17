@@ -1450,6 +1450,7 @@ def sheet_app(sheets, key="", site=None, keys=None, rate=SHEET_RATE, user_rate=S
     hidden = hidden if isinstance(hidden, set) else set(hidden or ())
     seen = set()
     here = CLASSES_DIR
+    class_files = {key: os.path.join(here, key + ".png") for key in CLASS_KEYS.values()}
     ip_hits = {}
     user_hits = {}
     rejected = {}
@@ -1520,10 +1521,8 @@ def sheet_app(sheets, key="", site=None, keys=None, rate=SHEET_RATE, user_rate=S
 
     async def class_png(request):
         name = request.match_info.get("name", "")
-        if name not in CLASS_KEYS.values():
-            raise web.HTTPNotFound()
-        path = os.path.join(here, name + ".png")
-        if not os.path.isfile(path):
+        path = class_files.get(name)
+        if path is None or not os.path.isfile(path):
             raise web.HTTPNotFound()
         return web.FileResponse(path, headers={"Cache-Control": "public, max-age=86400"})
 
