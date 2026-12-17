@@ -86,16 +86,27 @@ On Linux:
 curl -fsSL https://raw.githubusercontent.com/AbyssalEntity/D3RPC/main/tools/install.sh | bash -s -- install
 ```
 
-On Windows, open Command Prompt or PowerShell and run:
+On Windows, open PowerShell, move to your **NSD3Recomp folder itself** (the folder
+that holds `src\recomp` and `release.txt`), and run:
+
+```powershell
+Set-Location 'C:\Games\NSD3Recomp'
+irm 'https://raw.githubusercontent.com/AbyssalEntity/D3RPC/main/tools/install.ps1' | iex
+```
+
+Keep the quotes around the path if it has spaces. The path must be the direct
+NSD3Recomp folder, not `C:\Users\<you>` or another folder. From Command Prompt,
+move to that folder first and run:
 
 ```bat
+cd /d C:\Games\NSD3Recomp
 powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; irm 'https://raw.githubusercontent.com/AbyssalEntity/D3RPC/main/tools/install.ps1' | iex"
 ```
 
 Add `--recomp /path/to/NSD3Recomp --data /path/to/data` on Linux, or `-Recomp
 C:\path\to\NSD3Recomp -Data C:\path\to\data` on Windows, if the folders are not
-found. To pass options on Windows, download `tools/install.ps1` and run it
-directly. For `src/mods/mod_rows.h` and `src/mods/options_page.inc`, the installer
+found. Give the direct NSD3Recomp folder to `-Recomp` too. To pass options on
+Windows, download `tools/install.ps1` and run it directly. For `src/mods/mod_rows.h` and `src/mods/options_page.inc`, the installer
 inserts only the D3RPC additions into your existing files, so another mod's
 changes in them stay. If a hook point is missing, it stops with an error before
 changing any file. Use `repair` to restore the drop files and `uninstall` to put

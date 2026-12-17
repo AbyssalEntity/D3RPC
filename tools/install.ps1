@@ -92,7 +92,7 @@ function Find-Recomp {
             if ($found -notcontains $abs) { $found += $abs }
         }
     }
-    if ($found.Count -eq 0) { Fail "no NSD3Recomp folder found. Give it with -Recomp C:\path\to\NSD3Recomp" }
+    if ($found.Count -eq 0) { Fail "no NSD3Recomp folder found. Run from the NSD3Recomp folder itself, or give it with -Recomp C:\path\to\NSD3Recomp" }
     if ($found.Count -gt 1) { Fail ("several NSD3Recomp folders found: " + ($found -join ", ") + ". Choose one with -Recomp") }
     $script:Recomp = $found[0]
 }
