@@ -1,0 +1,53 @@
+name: Windows tests
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check install.ps1 parses with Windows PowerShell
+        shell: powershell
+        run: |
+          $tokens = $null
+          $errors = $null
+          $path = Join-Path $PWD.Path "tools\install.ps1"
+          [void][System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
+          if ($errors -and $errors.Count) {
+            $errors | ForEach-Object { [Console]::Error.WriteLine($_.Message) }
+            exit 1
+          }
+          Write-Host "ok    install.ps1 parses in Windows PowerShell $($PSVersionTable.PSVersion)"
+
+      - name: Check install.ps1 parses with PowerShell 7
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          $path = Join-Path $PWD.Path "tools\install.ps1"
+          [void][System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
+          if ($errors -and $errors.Count) {
+            $errors | ForEach-Object { [Console]::Error.WriteLine($_.Message) }
+            exit 1
+          }
+          Write-Host "ok    install.ps1 parses in PowerShell $($PSVersionTable.PSVersion)"
+
+      - name: Test install, repair, uninstall and .cmd wrappers
+        shell: powershell
+        run: |
+          & (Join-Path $PWD.Path "tests\install_windows_test.ps1")
