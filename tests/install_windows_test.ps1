@@ -153,12 +153,13 @@ function New-ZipFromTree {
 }
 
 function New-ReleaseFixture {
-    param([string]$Dist)
-    $stage = Join-Path $work "stage"
+    param([string]$Dist, [string]$Version = $relVersion)
+    $stage = Join-Path $work ("stage-" + [IO.Path]::GetFileName($Dist))
     $drop = Join-Path $stage "D3RPC"
-    foreach ($name in @("README.txt", "VERSION", "LICENSE", "NOTICE.txt")) {
+    foreach ($name in @("README.txt", "LICENSE", "NOTICE.txt")) {
         Copy-File (Join-Path $root $name) (Join-Path $drop $name)
     }
+    Write-Text (Join-Path $drop "VERSION") ($Version + "`n")
     Copy-File (Join-Path $root "settings\mods.txt") (Join-Path $drop "settings\mods.txt")
 
     $srcRecomp = (Get-Item -LiteralPath (Join-Path $root "src\recomp")).FullName
@@ -279,6 +280,21 @@ try {
     $appLines = @(Get-Lines $mods | Where-Object { $_ -match '^discord_app\s*=' })
     Assert-True ($appLines.Count -eq 1) "re-run duplicated a setting"
     Ok "re-run is safe and idempotent"
+
+    $upVersion = $relBase + "-" + ([int]($relVersion -replace '^.*-', '') + 1)
+    $upDist = Join-Path $work "dist-up"
+    New-Item -ItemType Directory -Force -Path $upDist | Out-Null
+    $upDrop = New-ReleaseFixture $upDist $upVersion
+    $res = Invoke-Installer @("install", "-Recomp", $recomp, "-Data", $data, "-ReleaseDir", $upDist)
+    Assert-True ($res.Code -eq 0) ("upgrade install failed: " + $res.Output.Trim())
+    Assert-True ((Get-TrimmedText (Join-Path $data "d3rpc-installer\drop\VERSION")) -eq $upVersion) "upgrade kept the wrong VERSION"
+    $stateLines = Get-Lines (Join-Path $data "d3rpc-installer\state")
+    $stateVersion = @($stateLines | Where-Object { $_.StartsWith("version`t") } | Select-Object -First 1)
+    Assert-True ($stateVersion.Count -eq 1 -and $stateVersion[0] -eq ("version`t" + $upVersion)) "upgrade wrote the wrong state version: $stateVersion"
+    Assert-True ($res.Output.Contains("D3RPC $upVersion installed")) "upgrade message has the wrong version"
+    Assert-True ((Get-Sha256 $mods) -eq $modsHash) "upgrade changed mods.txt"
+    Assert-True ((Get-TrimmedText (Join-Path $data "d3rpc-installer\backup\src\host\discord.cpp")) -eq "upstream discord") "upgrade overwrote the original backup"
+    Ok "upgrade records the new release version in installer state"
 
     $tools = Join-Path $drop "tools"
     $oldPython = $env:D3RPC_PYTHON

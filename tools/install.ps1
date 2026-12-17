@@ -572,9 +572,9 @@ function Apply-Drop([string]$Drop) {
     $stateFile = Join-Path $stateDir "state"
     $backupDir = Join-Path $stateDir "backup"
     Verify-Manifest $Drop
-    $script:StateVersion = ([IO.File]::ReadAllText((Join-Path $Drop "VERSION"))).Trim()
-    if (-not $script:StateVersion) { Fail "release is incomplete: VERSION is empty" }
-    Check-RecompVersion $Recomp $script:StateVersion
+    $releaseVersion = ([IO.File]::ReadAllText((Join-Path $Drop "VERSION"))).Trim()
+    if (-not $releaseVersion) { Fail "release is incomplete: VERSION is empty" }
+    Check-RecompVersion $Recomp $releaseVersion
     Test-MenuFiles $Recomp
 
     New-Item -ItemType Directory -Force -Path $stateDir, $backupDir | Out-Null
@@ -587,6 +587,7 @@ function Apply-Drop([string]$Drop) {
             Fail "the installer state in $Data belongs to another data folder: $($script:StateData)"
         }
     }
+    $script:StateVersion = $releaseVersion
     $script:StateRecomp = $Recomp
     $script:StateData = $Data
 

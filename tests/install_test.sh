@@ -147,6 +147,51 @@ fi
 [ "$(grep -c '^discord_app =' "$data/saves/mods.txt")" = 1 ] || fail "re-run duplicated a setting"
 ok "re-run is safe and idempotent"
 
+up_version="${rel_base}-$(( ${rel_version#*-} + 1 ))"
+updist="$work/dist-up"
+mkdir -p "$updist"
+python3 - "$zip" "$updist/D3RPC-linux.zip" "$up_version" <<'PY'
+import hashlib
+import sys
+import zipfile
+
+src, dst, version = sys.argv[1:4]
+version_data = (version + "\n").encode("utf-8")
+with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
+    for info in zin.infolist():
+        data = zin.read(info)
+        if info.filename == "D3RPC/VERSION":
+            data = version_data
+        elif info.filename == "D3RPC/MANIFEST.txt":
+            lines = []
+            for line in data.decode("utf-8").splitlines():
+                parts = line.split()
+                if len(parts) == 3 and parts[0] == "VERSION":
+                    line = "VERSION %d %s" % (len(version_data), hashlib.sha256(version_data).hexdigest()[:16])
+                lines.append(line)
+            data = ("\n".join(lines) + "\n").encode("utf-8")
+        entry = zipfile.ZipInfo(info.filename, info.date_time)
+        entry.compress_type = info.compress_type
+        entry.external_attr = info.external_attr
+        entry.create_system = info.create_system
+        zout.writestr(entry, data)
+PY
+sha256sum "$updist/D3RPC-linux.zip" | awk '{print $1 "  D3RPC-linux.zip"}' > "$updist/SHA256SUMS.txt"
+if ! out=$(bash "$root/tools/install.sh" install --recomp "$recomp" --data "$data" \
+        --release-dir "$updist" 2>&1); then
+    printf '%s\n' "$out"
+    fail "upgrade install failed"
+fi
+[ "$(awk -F '\t' '$1 == "version" {print $2}' "$data/d3rpc-installer/state")" = "$up_version" ] || \
+    fail "upgrade wrote the wrong state version"
+[ "$(tr -d '\r\n' < "$data/d3rpc-installer/drop/VERSION")" = "$up_version" ] || \
+    fail "upgrade kept the wrong drop VERSION"
+echo "$out" | grep -qF "D3RPC $up_version installed" || fail "upgrade message has the wrong version"
+[ "$(sha "$data/saves/mods.txt")" = "$mods_hash" ] || fail "upgrade changed mods.txt"
+[ "$(cat "$data/d3rpc-installer/backup/src/host/discord.cpp")" = "upstream discord" ] || \
+    fail "upgrade overwrote the original backup"
+ok "upgrade records the new release version in installer state"
+
 badrecomp="$work/bad/NSD3Recomp"
 baddata="$work/bad/data"
 make_recomp "$badrecomp" "$rel_base"

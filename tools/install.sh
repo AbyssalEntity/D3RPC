@@ -826,12 +826,12 @@ stage_menu_files() {   # stage_menu_files <recomp> <drop>
 }
 
 apply_drop() {   # apply_drop <drop folder>
-    local drop=$1 rel dest src old i staged tmp_dest
+    local drop=$1 rel dest src old i staged tmp_dest release_version
     local state_dir="$data/d3rpc-installer"
-    state_version=$(tr -d '\r\n' < "$drop/VERSION" 2>/dev/null || true)
-    [ -n "$state_version" ] || die "release is incomplete: VERSION is empty"
+    release_version=$(tr -d '\r\n' < "$drop/VERSION" 2>/dev/null || true)
+    [ -n "$release_version" ] || die "release is incomplete: VERSION is empty"
     verify_manifest "$drop"
-    check_recomp_version "$recomp" "$state_version"
+    check_recomp_version "$recomp" "$release_version"
 
     # Prepare the menu options patches before changing any file, so a changed
     # upstream anchor stops the install with the tree untouched.
@@ -847,6 +847,7 @@ apply_drop() {   # apply_drop <drop folder>
             die "the installer state in $data belongs to another data folder: $state_data"
         fi
     fi
+    state_version=$release_version
     state_recomp=$recomp
     state_data=$data
 
