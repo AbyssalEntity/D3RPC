@@ -13,16 +13,21 @@ import sys
 import tempfile
 
 DROP_FILES = [
-    "src/host/discord.cpp",
+    "src/host/d3rpc_discord.inc",
+    "src/host/d3rpc_mod_settings.inc",
     "src/host/presence_activity.h",
     "src/host/sheet_json.h",
     "src/host/sheet_post.h",
-    "src/host/mod_settings.cpp",
-    "src/mods/presence.cpp",
+    "src/mods/d3rpc_presence.inc",
     "src/mods/d3rpc_options.h",
-    "src/mods/mod_rows.h",
-    "src/mods/options_page.inc",
-    "src/compat/d3_mod_settings.h",
+]
+SHARED_BLOCKS = [
+    ("src/host/discord.cpp", "D3RPC-BEGIN:discord-d3rpc"),
+    ("src/host/mod_settings.cpp", "D3RPC-BEGIN:mod-settings-d3rpc"),
+    ("src/compat/d3_mod_settings.h", "D3RPC-BEGIN:settings-helper"),
+    ("src/mods/mod_rows.h", "D3RPC-BEGIN:menu-rows-include"),
+    ("src/mods/options_page.inc", "D3RPC-BEGIN:tooltip"),
+    ("src/mods/presence.cpp", "D3RPC-BEGIN:presence-d3rpc"),
 ]
 
 def here_dir():
@@ -197,6 +202,20 @@ def drop_file_sizes(recomp):
         else:
             lines.append("  %-42s MISSING" % rel)
             missing = 1
+    for rel, marker in SHARED_BLOCKS:
+        path = os.path.join(base, *rel.split("/"))
+        marked = False
+        if os.path.isfile(path):
+            try:
+                with open(path, "r", encoding="utf-8", errors="replace") as f:
+                    marked = marker in f.read()
+            except OSError:
+                marked = False
+        if marked:
+            lines.append("  %-42s marked block present" % rel)
+        else:
+            lines.append("  %-42s MISSING marked block" % rel)
+            missing = 1
     return lines, missing
 
 def find_discord_socket():
@@ -324,13 +343,13 @@ def cmd_check(args):
 
     if recomp:
         out.append("")
-        out.append("The ten files in %s:" % recomp)
+        out.append("The D3RPC files in %s:" % recomp)
         lines, missing = drop_file_sizes(recomp)
         out.extend(lines)
         if missing == 0:
-            out.append("  (the short checksums should match the lines in MANIFEST.txt in the zip)")
+            out.append("  (the added files' short hashes should match PATCHES.json in the release zip)")
         else:
-            out.append("  Copy the zip's src folder onto %s, then build again." % recomp)
+            out.append("  Run the D3RPC installer (or install the release again) for %s, then build again." % recomp)
 
     found = find_discord_socket()
     out.append("")
@@ -444,9 +463,9 @@ def cmd_doctor(args):
         lines, missing = drop_file_sizes(recomp)
         out.extend(lines)
         if missing == 0:
-            out.append("  (all ten present; the short hashes match MANIFEST.txt in the zip unless another mod changed the options files)")
+            out.append("  (all present; the added files' short hashes match PATCHES.json in the release zip)")
         else:
-            out.append("  Copy the zip's src folder onto %s, then build again." % recomp)
+            out.append("  Run the D3RPC installer (or install the release again) for %s, then build again." % recomp)
     else:
         out.append("D3RPC drop files: (not checked; give the NSD3Recomp folder as the second path)")
     out.append("")

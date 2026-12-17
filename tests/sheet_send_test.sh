@@ -33,9 +33,21 @@ if [ ! -f "$src/host/sheet_post.h" ] || [ ! -f "$src/host/sheet_json.h" ]; then
     echo "usage: $0 <path to NSD3Recomp's src/recomp, after the drop>"
     exit 2
 fi
+if [ -f "$src/compat/d3_mod_settings.h" ]; then
+    compat_flags=(-I "$src/host" -I "$src/compat")
+elif [ -n "${D3RPC_UPSTREAM:-}" ] && [ -f "$D3RPC_UPSTREAM/src/compat/d3_mod_settings.h" ]; then
+    compat_flags=(-I "$src/host" -I "$D3RPC_UPSTREAM/src/host" -I "$D3RPC_UPSTREAM/src/compat")
+else
+    if [ "${D3RPC_REQUIRE_UPSTREAM:-0}" = "1" ]; then
+        echo "FAIL: sheet send test needs upstream compat/d3_mod_settings.h (set D3RPC_UPSTREAM)"
+        exit 1
+    fi
+    echo "skip: no compat/d3_mod_settings.h (set D3RPC_UPSTREAM)"
+    exit 0
+fi
 
 g++ -std=c++17 -Wall -Wextra -pthread \
-    -I "$src/host" -I "$src/compat" \
+    "${compat_flags[@]}" \
     "$here/sheet_send_test.cpp" -o "$work/sheet_send_test" -ldl
 "$work/sheet_send_test" --parse
 

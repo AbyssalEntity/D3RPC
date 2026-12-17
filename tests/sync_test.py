@@ -267,19 +267,36 @@ class SymbolTests(unittest.TestCase):
 
 class SyncCommandTests(unittest.TestCase):
     def make_fixture(self, tree):
+        import sys as _sys
+        _sys.path.insert(0, str(ROOT / "tools"))
+        import make_manifest
         write(tree, "CMakeLists.txt", "set(PLATFORM src/host/zar.cpp src/host/discord.cpp)\n")
-        write(tree, "cmake/DecompSources.cmake",
-              'list(APPEND D3_DECOMP_SOURCES "${PROJECT_SOURCE_DIR}/src/mods/presence.cpp")\n')
-        write(tree, "src/mods/dev.cpp",
-              "void D3ModDevToolsUpdate()\n{\n    D3ModPresenceUpdate();\n}\n")
-        write(tree, "src/compat/d3_mod_settings.h",
-              "#pragma once\nint IsOn(const char *s) { return d3_mod_text_on(s); }\n")
+        write(tree, "src/mods/dev.cpp", "void D3ModDevToolsUpdate(){ D3ModPresenceUpdate(); }\n")
+        by_path = {}
+        for anchor in make_manifest.ANCHORS:
+            rel = anchor["path"]
+            rel = rel[len("src/recomp/"):] if rel.startswith("src/recomp/") else rel
+            if rel == "src/host/mod_settings.cpp":
+                continue
+            target = anchor["target"] if isinstance(anchor["target"], list) else [anchor["target"]]
+            lines = by_path.setdefault(rel, [])
+            lines.extend(anchor.get("context_before", []))
+            lines.extend(target)
+            lines.extend(anchor.get("context_after", []))
+            lines.append("")
         write(tree, "src/host/mod_settings.cpp",
+              "// The mods' settings (src/compat/d3_mod_settings.h): <save>/mods.txt over the build's values.\n"
+              "//\n"
               "// d3_mod_text_on(s); ReplaceSettingsFile\n"
-              "// kv.first == \"sheet_key\" (hidden) (hidden) (hidden)\n")
-        write(tree, "src/mods/mod_rows.h",
-              "namespace D3ModRows {\n}  // namespace D3ModRows\n")
-        write(tree, "src/mods/options_page.inc", OPTIONS_PAGE_MIN)
+              "// kv.first == \"sheet_key\" (hidden) (hidden) (hidden)\n"
+              "}\n"
+              "\n"
+              "extern \"C\" int d3_mods_reverted(void)\n"
+              "{\n"
+              "    return g_reverted.load();\n"
+              "}\n")
+        for rel, lines in by_path.items():
+            write(tree, rel, "\n".join(lines) + "\n")
 
     def run_sync(self, *args):
         return subprocess.run(
@@ -296,12 +313,13 @@ class SyncCommandTests(unittest.TestCase):
             self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
             r = self.run_sync("--tree", str(tree), "--out", str(out))
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-            self.assertTrue((out / "src/host/discord.cpp").is_file())
+            self.assertTrue((out / "src/host/d3rpc_discord.inc").is_file())
             self.assertTrue((out / "src/mods/d3rpc_options.h").is_file())
-            self.assertIn('D3_MOD_PAGE("Mods: D3RPC", kD3RpcRows, -1, -1),  // PAGE_D3RPC',
-                          (out / "src/mods/options_page.inc").read_text(encoding="utf-8"))
-            self.assertIn('#include "d3rpc_options.h"',
-                          (out / "src/mods/mod_rows.h").read_text(encoding="utf-8"))
+            self.assertTrue((out / "src/mods/d3rpc_presence.inc").is_file())
+            self.assertTrue((out / "src/host/d3rpc_mod_settings.inc").is_file())
+            self.assertFalse((out / "src/host/discord.cpp").exists())
+            self.assertFalse((out / "src/mods/options_page.inc").exists())
+            self.assertTrue((root / "PATCHES.json").is_file())
             r = self.run_sync("--tree", str(tree), "--out", str(out), "--check")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             stale = out / "src/old.cpp"

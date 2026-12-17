@@ -16,6 +16,8 @@ version_given=0
 system=""
 system_given=0
 skip_version_check=0
+dry_run=0
+no_build=0
 repo_slug=${D3RPC_REPO:-AbyssalEntity/D3RPC}
 base_url=${D3RPC_RELEASE_BASE_URL:-https://github.com/$repo_slug/releases}
 
@@ -38,12 +40,16 @@ Options:
   --version TAG        release tag to download (default: latest)
   --system linux|windows  which drop zip to use (default: from uname)
   --skip-version-check ignore a missing or different NSD3Recomp version
+  --dry-run            show what would change, without writing files
+  --no-build           do not rebuild the changed files after installing or removing
   -h, --help           show this help
 
 Without --recomp or --data the installer searches near the current folder and
 the usual game places. With both paths given it changes only the named folders.
-Checksums are verified before anything is written. The uninstall puts back the
-NSD3Recomp files that were replaced and removes the files D3RPC added.
+Checksums are verified before anything is written. The uninstall removes added
+files and marked blocks only when their text still matches what D3RPC added;
+changed files and settings stay. It also removes settings lines that D3RPC added
+and still match the saved state.
 EOF
 }
 
@@ -100,6 +106,14 @@ while [ $# -gt 0 ]; do
             ;;
         --skip-version-check)
             skip_version_check=1
+            shift
+            ;;
+        --dry-run)
+            dry_run=1
+            shift
+            ;;
+        --no-build)
+            no_build=1
             shift
             ;;
         -h|--help)
@@ -264,8 +278,7 @@ find_data() {
 
         local picked=""
         for hit in "${found[@]}"; do
-            if [ -f "$hit/d3rpc-installer/state" ]; then
-                [ -z "$picked" ] || picked=""
+            if [ -f "$hit/d3rpc-installer/state" ] || [ -f "$hit/d3rpc-installer/state.json" ]; then
                 picked=$hit
                 break
             fi
@@ -373,7 +386,11 @@ verify_manifest() {   # verify_manifest <drop folder>
     [ -f "$drop/VERSION" ] || die "release is incomplete: VERSION is missing"
     [ -f "$drop/LICENSE" ] || die "release is incomplete: LICENSE is missing"
     [ -f "$drop/NOTICE.txt" ] || die "release is incomplete: NOTICE.txt is missing"
-    [ -d "$drop/src/recomp" ] || die "release is incomplete: src/recomp is missing"
+    if [ ! -d "$drop/src/recomp" ]; then
+        if [ ! -d "$drop/files" ] || [ ! -f "$drop/PATCHES.json" ] || [ ! -f "$drop/tools/overlay.py" ]; then
+            die "release is incomplete: src/recomp or overlay files are missing"
+        fi
+    fi
     while IFS= read -r line || [ -n "$line" ]; do
         line=${line%$'\r'}
         if [[ "$line" =~ ^path[[:space:]]+bytes[[:space:]]+sha256 ]]; then
@@ -825,6 +842,87 @@ stage_menu_files() {   # stage_menu_files <recomp> <drop>
     patch_menu_options_file "$menu_stage/options_page.inc"
 }
 
+find_python() {
+    local py
+    for py in python3 python; do
+        if command -v "$py" >/dev/null 2>&1; then
+            printf '%s\n' "$py"
+            return 0
+        fi
+    done
+    return 1
+}
+
+find_cmake() {
+    local bundled
+    for bundled in "$recomp/toolchain/cmake/bin/cmake" "$recomp/toolchain/cmake/bin/cmake.exe"; do
+        if [ -x "$bundled" ]; then
+            printf '%s\n' "$bundled"
+            return 0
+        fi
+    done
+    if command -v cmake >/dev/null 2>&1; then
+        command -v cmake
+        return 0
+    fi
+    return 1
+}
+
+rebuild_after_change() {
+    if [ "$no_build" = 1 ]; then
+        say "Skipped the build (--no-build). Build NSD3Recomp again before you start the game."
+        return 0
+    fi
+    if [ ! -f "$data/build/CMakeCache.txt" ]; then
+        say "No build folder found in $data/build. One full build is needed before the game can use the changes."
+        return 0
+    fi
+    local cmake_cmd rebuild_path rel dir
+    if ! cmake_cmd=$(find_cmake); then
+        warn "cmake is not on PATH and no bundled cmake was found in $recomp/toolchain; rebuild with $recomp/NSD3Recomp.sh --rebuild --data=$data"
+        return 0
+    fi
+    rebuild_path=$PATH
+    for rel in llvm-mingw/bin llvm/bin cmake/bin ninja python python/Scripts python/bin glslang/bin ffmpeg/bin protoc/bin; do
+        dir="$recomp/toolchain/$rel"
+        if [ -d "$dir" ]; then
+            rebuild_path="$dir:$rebuild_path"
+        fi
+    done
+    say "Building only changed files in $data/build ..."
+    if ! PATH="$rebuild_path" "$cmake_cmd" --build "$data/build" --target d3; then
+        die "cmake --build failed; the files are changed but the game was not rebuilt"
+    fi
+    say "Rebuild finished."
+}
+
+apply_overlay() {   # apply_overlay <drop folder> <release version>
+    local drop=$1 release_version=$2 py state_dir
+    py=$(find_python) || die "python3 is needed to apply the D3RPC overlay"
+    [ -f "$drop/tools/overlay.py" ] || die "release is incomplete: tools/overlay.py is missing"
+    [ -f "$drop/PATCHES.json" ] || die "release is incomplete: PATCHES.json is missing"
+    if [ "$dry_run" = 1 ]; then
+        "$py" "$drop/tools/overlay.py" apply --recomp "$recomp" --data "$data" \
+            --manifest "$drop/PATCHES.json" --drop "$drop" --dry-run || die "overlay check failed"
+        say "Dry run: no files were changed."
+        return 0
+    fi
+    "$py" "$drop/tools/overlay.py" apply --recomp "$recomp" --data "$data" \
+        --manifest "$drop/PATCHES.json" --drop "$drop" || die "overlay apply failed; no release files were changed by the installer after the error above"
+    state_dir="$data/d3rpc-installer"
+    if [ "$(abspath "$drop")" != "$(abspath "$state_dir/drop")" ]; then
+        rm -rf "$state_dir/drop" || die "cannot replace $state_dir/drop"
+        mkdir -p "$state_dir/drop" || die "cannot create $state_dir/drop"
+        cp -R "$drop/." "$state_dir/drop/" || die "cannot keep the release files in $state_dir/drop"
+        chmod +x "$state_dir/drop/tools/"*.sh 2>/dev/null || true
+    fi
+    say "D3RPC $release_version applied as an add-only overlay in $recomp"
+    say "  added files and marked blocks are recorded in $state_dir/state.json"
+    say "  settings file: $data/saves/mods.txt"
+    rebuild_after_change
+    say "To undo: $PROG uninstall --data $(printf '%q' "$data")"
+}
+
 apply_drop() {   # apply_drop <drop folder>
     local drop=$1 rel dest src old i staged tmp_dest release_version
     local state_dir="$data/d3rpc-installer"
@@ -832,6 +930,10 @@ apply_drop() {   # apply_drop <drop folder>
     [ -n "$release_version" ] || die "release is incomplete: VERSION is empty"
     verify_manifest "$drop"
     check_recomp_version "$recomp" "$release_version"
+    if [ -f "$drop/PATCHES.json" ]; then
+        apply_overlay "$drop" "$release_version"
+        return 0
+    fi
 
     # Prepare the menu options patches before changing any file, so a changed
     # upstream anchor stops the install with the tree untouched.
@@ -943,9 +1045,54 @@ apply_drop() {   # apply_drop <drop folder>
     say "To undo: $PROG uninstall --data $(printf '%q' "$data")"
 }
 
+state_json_recomp() {   # state_json_recomp <state.json>
+    local state_file=$1 py
+    py=$(find_python) || return 1
+    "$py" - "$state_file" <<'PY' 2>/dev/null
+import json
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        data = json.load(f)
+    recomp = data.get("recomp")
+    if isinstance(recomp, str) and recomp:
+        print(recomp)
+except Exception:
+    pass
+PY
+}
+
 do_uninstall() {
     local state_dir="$data/d3rpc-installer"
-    local state_file="$state_dir/state" rel dest backup i key value restored=0 removed=0
+    local state_file="$state_dir/state" rel dest backup i key value restored=0 removed=0 py overlay
+    if [ -f "$state_dir/state.json" ]; then
+        py=$(find_python) || die "python3 is needed to remove the D3RPC overlay"
+        if [ -z "$recomp" ]; then
+            recomp=$(state_json_recomp "$state_dir/state.json" || true)
+        fi
+        if [ -z "$recomp" ]; then
+            find_recomp
+        else
+            [ -d "$recomp" ] || die "NSD3Recomp folder not found: $recomp"
+            recomp=$(abspath "$recomp") || die "cannot read NSD3Recomp folder: $recomp"
+        fi
+        overlay="$state_dir/drop/tools/overlay.py"
+        if [ ! -f "$overlay" ]; then
+            overlay="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/overlay.py"
+        fi
+        [ -f "$overlay" ] || die "overlay.py was not found; cannot uninstall safely"
+        if [ "$dry_run" = 1 ]; then
+            "$py" "$overlay" uninstall --recomp "$recomp" --data "$data" --dry-run || die "uninstall check failed"
+            say "Dry run: no files were changed."
+            return 0
+        fi
+        "$py" "$overlay" uninstall --recomp "$recomp" --data "$data" || die "overlay uninstall failed"
+        rm -rf "$state_dir/drop" "$state_dir/backup" || die "cannot remove $state_dir"
+        rmdir "$state_dir" 2>/dev/null || true
+        rebuild_after_change
+        return 0
+    fi
     [ -f "$state_file" ] || die "D3RPC is not installed by this installer (no $state_file)"
     load_state "$state_file"
     if [ -z "$recomp" ]; then
@@ -1026,13 +1173,14 @@ find_data
 state_dir="$data/d3rpc-installer"
 
 if [ "$action" = "repair" ] && [ -z "$zip_file" ] && [ -z "$release_dir" ] && [ "$version_given" -eq 0 ] \
-   && [ -f "$state_dir/state" ] && [ -d "$state_dir/drop" ]; then
+   && { [ -f "$state_dir/state" ] || [ -f "$state_dir/state.json" ]; } && [ -d "$state_dir/drop" ]; then
     drop="$state_dir/drop"
     apply_drop "$drop"
     exit 0
 fi
 
-if [ "$action" = "repair" ] && [ ! -f "$state_dir/state" ] && [ -z "$zip_file" ] && [ -z "$release_dir" ]; then
+if [ "$action" = "repair" ] && [ ! -f "$state_dir/state" ] && [ ! -f "$state_dir/state.json" ] \
+   && [ -z "$zip_file" ] && [ -z "$release_dir" ]; then
     die "D3RPC has no installer state in $data; run install first, or give --zip FILE / --release-dir DIR"
 fi
 

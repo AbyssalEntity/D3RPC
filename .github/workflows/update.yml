@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - VERSION
+      - PATCHES.json
+      - blocks/**
       - src/recomp/**
       - src/windows/**
       - mods/**

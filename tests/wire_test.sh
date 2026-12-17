@@ -5,15 +5,31 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "${1:-$here/..}" && pwd)
 lang=${2:-de}
 src="$root/src/recomp/src"
+if [ ! -f "$src/host/d3rpc_discord.inc" ]; then
+    echo "wire test: no D3RPC Discord source in $src"
+    exit 2
+fi
+if [ -f "$src/compat/d3_mod_settings.h" ]; then
+    compat_flags=(-I "$src/compat")
+elif [ -n "${D3RPC_UPSTREAM:-}" ] && [ -f "$D3RPC_UPSTREAM/src/compat/d3_mod_settings.h" ]; then
+    compat_flags=(-I "$D3RPC_UPSTREAM/src/host" -I "$D3RPC_UPSTREAM/src/compat")
+else
+    if [ "${D3RPC_REQUIRE_UPSTREAM:-0}" = "1" ]; then
+        echo "FAIL: wire test needs upstream compat/d3_mod_settings.h (set D3RPC_UPSTREAM)"
+        exit 1
+    fi
+    echo "skip  wire test: no compat/d3_mod_settings.h (set D3RPC_UPSTREAM)"
+    exit 0
+fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 g++ -std=c++17 -Wall -DD3_DISCORD_IDLE_SECONDS=2 -DD3_DISCORD_SEND_SECONDS=2 \
-    -I "$src/host" -I "$src/compat" \
-    "$here/wire_test.cpp" "$src/host/discord.cpp" -o "$work/wire_test"
+    -I "$src/host" "${compat_flags[@]}" \
+    "$here/wire_test.cpp" -x c++ "$src/host/d3rpc_discord.inc" -o "$work/wire_test"
 g++ -std=c++17 -Wall -DD3_DISCORD_IDLE_SECONDS=2 -DD3_DISCORD_SEND_SECONDS=2 \
-    -DD3_DISCORD_RECHECK_SECONDS=2 -I "$src/host" -I "$src/compat" \
-    "$here/wire_test.cpp" "$src/host/discord.cpp" -o "$work/wire_recheck_test"
+    -DD3_DISCORD_RECHECK_SECONDS=2 -I "$src/host" "${compat_flags[@]}" \
+    "$here/wire_test.cpp" -x c++ "$src/host/d3rpc_discord.inc" -o "$work/wire_recheck_test"
 
 mkdir -p "$work/xdg"
 python3 "$here/fake-discord.py" --dir "$work/xdg" --seconds 25 > "$work/fake.log" 2>&1 &

@@ -1,0 +1,6 @@
+// D3RPC-BEGIN:tooltip
+    if ((int32)tSelection.m_eOptionID == MOD_TAB + PAGE_D3RPC && !d3_mods_reverted())
+    {
+        return CRefString("Discord presence: what your friends see on your Discord profile.");
+    }
+// D3RPC-END:tooltip

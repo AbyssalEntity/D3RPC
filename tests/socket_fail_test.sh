@@ -4,17 +4,33 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "${1:-$here/..}" && pwd)
 src="$root/src/recomp/src"
+if [ ! -f "$src/host/d3rpc_discord.inc" ]; then
+    echo "socket fail test: no D3RPC Discord source in $src"
+    exit 2
+fi
+if [ -f "$src/compat/d3_mod_settings.h" ]; then
+    compat_flags=(-I "$src/compat")
+elif [ -n "${D3RPC_UPSTREAM:-}" ] && [ -f "$D3RPC_UPSTREAM/src/compat/d3_mod_settings.h" ]; then
+    compat_flags=(-I "$D3RPC_UPSTREAM/src/host" -I "$D3RPC_UPSTREAM/src/compat")
+else
+    if [ "${D3RPC_REQUIRE_UPSTREAM:-0}" = "1" ]; then
+        echo "FAIL: socket fail test needs upstream compat/d3_mod_settings.h (set D3RPC_UPSTREAM)"
+        exit 1
+    fi
+    echo "skip  socket fail test: no compat/d3_mod_settings.h (set D3RPC_UPSTREAM)"
+    exit 0
+fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 g++ -std=c++17 -Wall -DD3_DISCORD_IDLE_SECONDS=1 -DD3_DISCORD_SEND_SECONDS=1 \
-    -I "$src/host" -I "$src/compat" \
-    "$here/socket_fail.cpp" "$src/host/discord.cpp" -o "$work/socket_fail"
+    -I "$src/host" "${compat_flags[@]}" \
+    "$here/socket_fail.cpp" -x c++ "$src/host/d3rpc_discord.inc" -o "$work/socket_fail"
 
 g++ -std=c++17 -Wall -DD3_DISCORD_IDLE_SECONDS=1 -DD3_DISCORD_SEND_SECONDS=1 \
     -DD3_DISCORD_RETRY_SECONDS=1 \
-    -I "$src/host" -I "$src/compat" \
-    "$here/socket_fail.cpp" "$src/host/discord.cpp" -o "$work/socket_fail_once"
+    -I "$src/host" "${compat_flags[@]}" \
+    "$here/socket_fail.cpp" -x c++ "$src/host/d3rpc_discord.inc" -o "$work/socket_fail_once"
 
 if ls /tmp/discord-ipc-* >/dev/null 2>&1; then
     echo "skip  socket fail test: /tmp has discord-ipc-* (a real Discord socket)"

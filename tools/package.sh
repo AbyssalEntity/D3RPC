@@ -10,10 +10,11 @@ case "$dist" in
     ""|"/"|"$root"|"$root/") echo "Refusing to use $dist as the output folder" >&2; exit 2 ;;
 esac
 
-linux_discord="$root/src/recomp/src/host/discord.cpp"
+linux_discord="$root/src/recomp/src/host/d3rpc_discord.inc"
 windows_discord="$root/src/windows/host/discord.cpp"
 [ -f "$linux_discord" ] || { echo "No $linux_discord"; exit 2; }
 [ -f "$windows_discord" ] || { echo "No $windows_discord"; exit 2; }
+[ -d "$root/blocks" ] || { echo "No $root/blocks"; exit 2; }
 
 if [ "${D3RPC_REQUIRE_ASSETS:-0}" = "1" ] && ! compgen -G "$root/assets/diff_*.webp" > /dev/null; then
     echo "FAIL: assets/*.webp are missing but D3RPC_REQUIRE_ASSETS=1" >&2
@@ -25,26 +26,30 @@ mkdir -p "$dist/work"
 
 stage_drop()
 {
-    local out=$1 system=$2 discord=$3
-    mkdir -p "$out/settings" "$out/tools" "$out/src/recomp"
+    local out=$1 system=$2 discord=$3 version
+    mkdir -p "$out/settings" "$out/tools" "$out/files" "$out/blocks"
 
     cp "$root/README.txt" "$root/VERSION" "$root/LICENSE" "$root/NOTICE.txt" "$out/"
     cp "$root/settings/mods.txt" "$out/settings/"
-
-    cp -r "$root/src/recomp/." "$out/src/recomp/"
-    cp "$discord" "$out/src/recomp/src/host/discord.cpp"
+    cp -r "$root/src/recomp/." "$out/files/"
+    cp "$discord" "$out/files/src/host/d3rpc_discord.inc"
+    cp -r "$root/blocks/." "$out/blocks/"
 
     cp "$root/tools/d3rpc.py" "$root/tools/check.sh" "$root/tools/find-data.sh" \
        "$root/tools/settings.sh" "$root/tools/doctor.sh" "$root/tools/install.sh" \
-       "$out/tools/"
-    chmod +x "$out/tools/"*.sh "$out/tools/d3rpc.py"
+       "$root/tools/overlay.py" "$out/tools/"
+    chmod +x "$out/tools/"*.sh "$out/tools/d3rpc.py" "$out/tools/overlay.py"
     if [ "$system" = "Windows" ]; then
         cp "$root"/tools/windows/*.cmd "$root/tools/install.ps1" "$out/tools/"
     fi
 
+    version=$(tr -d '\r\n' < "$root/VERSION")
+    "$python" "$here/make_manifest.py" --files "$out/files" --blocks "$out/blocks" \
+        --release "$version" --out "$out/PATCHES.json"
+
     {
         printf 'D3RPC for NSD3Recomp\n\n'
-        printf 'This drop is for %s: src/recomp/src/host/discord.cpp is the %s Discord code.\n\n' \
+        printf 'This add-only overlay is for %s: files/src/host/d3rpc_discord.inc is the %s Discord code.\n\n' \
             "$system" "$system"
         printf '%-46s %9s  %s\n' "path" "bytes" "sha256 (first 16)"
         (cd "$out" && find . -type f ! -name MANIFEST.txt -printf '%P\n' \

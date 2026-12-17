@@ -17,20 +17,22 @@ WHAT IS IN THIS ZIP
   MANIFEST.txt      each file's size and checksum
   VERSION           the D3RPC build version
   settings/mods.txt settings lines to add to the game
-  src/              files to copy onto your NSD3Recomp folder
-  tools/            helper tools for Linux and Windows (check, doctor, settings, find-data)
+  files/            new source files to add to your NSD3Recomp folder
+  blocks/           marked blocks to add to shared source files
+  PATCHES.json      the add-only overlay list
+  tools/            installer, overlay and helper tools for Linux and Windows
 
 INSTALL IN SHORT
   Take D3RPC-linux.zip or D3RPC-windows.zip from
-  https://github.com/AbyssalEntity/D3RPC/releases. Unpack it, copy src (and
-  any CMakeLists.txt or cmake folder) onto your NSD3Recomp folder, build
-  again, and add the lines from settings/mods.txt to
-  <data folder>/saves/mods.txt. Keep the lines already in that file. In the
-  game, the main settings are also on the Mods > D3RPC page. Start the game,
-  load a hero and enter a world. The Discord application 962491557716566056
-  already holds every picture. The optional board bot's
-  source is in bot/ in the repository; build its deploy file locally with
-  bot/build.sh. It is not part of the release files.
+  https://github.com/AbyssalEntity/D3RPC/releases. Use the installer:
+  tools/install.sh on Linux or tools/install.ps1 on Windows. It adds the new
+  files and the marked blocks to your NSD3Recomp folder, adds missing settings
+  lines to <data folder>/saves/mods.txt, and rebuilds only the changed files.
+  Keep the lines already in mods.txt. In the game, the main settings are also
+  on the Mods > D3RPC page. Start the game, load a hero and enter a world. The
+  Discord application 962491557716566056 already holds every picture. The
+  optional board bot's source is in bot/ in the repository; build its deploy
+  file locally with bot/build.sh. It is not part of the release files.
 
 FULL STEPS, SETTINGS AND HELP
   Installation, every setting, the optional bot sheet, buttons,

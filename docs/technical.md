@@ -4,40 +4,48 @@ This page is for readers who want the detail. [INSTALL.md](../INSTALL.md) has th
 player setup, settings and troubleshooting steps. The [README](../README.md) has the
 short overview.
 
-## The ten files
+## The add-only overlay
 
-D3RPC replaces four files that NSD3Recomp already has, adds four headers, and adds its
-in-game **Mods > D3RPC** page through small additions in two shared options files
-(`src/mods/mod_rows.h` and `src/mods/options_page.inc`). The folder layout is the same,
-so the zips merge into an NSD3Recomp source tree. On an older NSD3Recomp without the
-Discord hooks, `tools/sync.py` also writes the small build-file edits (`CMakeLists.txt`,
-`cmake/DecompSources.cmake`, `src/mods/dev.cpp`), and the zip holds those too.
+D3RPC adds new files from `files/` and adds marked blocks from `blocks/` to shared
+NSD3Recomp files. It does not replace whole existing files. Every block starts with
+`// D3RPC-BEGIN:<id>` and ends with `// D3RPC-END:<id>`, and its SHA-256 is in
+`PATCHES.json`. The manifest also holds an anchor for each block: the lines in the
+original file that show where the block goes. `tools/overlay.py` checks all anchors,
+blocks and hashes before it writes. If two blocks or another mod's edit conflict with
+an anchor or a recorded hash, it stops and changes no file.
 
-| Path | What it does |
+| Added file | What it does |
 | --- | --- |
-| `src/host/discord.cpp` | the connection to Discord: a named pipe on Windows, a socket on Linux; it also starts the sheet's send |
+| `src/host/d3rpc_discord.inc` | the connection to Discord: a named pipe on Windows, a socket on Linux; it also starts the sheet's send |
+| `src/host/d3rpc_mod_settings.inc` | the settings reader: one rule for on and off |
 | `src/host/presence_activity.h` | the text rules, the difficulty names and their keys, the mission-name guard |
-| `src/mods/presence.cpp` | reads the area, act, class, level, Paragon, experience, party and difficulty from the game; builds the sheet |
 | `src/host/sheet_json.h` | the sheet the bot's endpoint takes: v1 fields plus optional v2 fields (stats, skills, progress, item quality), with its own test |
 | `src/host/sheet_post.h` | the sheet's send: Discord's user id, the newest sheet, the HTTPS POST with the key |
-| `src/host/mod_settings.cpp` | the settings reader: one rule for on and off |
-| `src/compat/d3_mod_settings.h` | that rule in the header the game shares |
 | `src/mods/d3rpc_options.h` | the four rows on the in-game Mods > D3RPC page |
-| `src/mods/mod_rows.h` | NSD3Recomp's rows plus one include of `d3rpc_options.h` |
-| `src/mods/options_page.inc` | NSD3Recomp's page code plus the Mods: D3RPC page entry at the end, its description, its page id and its skip of an unneeded Restart now |
+| `src/mods/d3rpc_presence.inc` | reads the area, act, class, level, Paragon, experience, party and difficulty from the game; builds the sheet |
+
+| Shared file | Marked blocks |
+| --- | --- |
+| `src/host/discord.cpp` | disables the upstream code with `#if 0` and includes `d3rpc_discord.inc` |
+| `src/host/mod_settings.cpp` | disables the upstream code with `#if 0` and includes `d3rpc_mod_settings.inc` |
+| `src/compat/d3_mod_settings.h` | adds the shared on/off helper |
+| `src/mods/mod_rows.h` | includes `d3rpc_options.h` before the end of the namespace |
+| `src/mods/options_page.inc` | adds the Mods: D3RPC page entry, page id, tooltip and Restart now skip |
+| `src/mods/presence.cpp` | disables the upstream code with `#if 0` and includes `d3rpc_presence.inc`; `dev.cpp` calls `D3ModPresenceUpdate` and the build already compiles `presence.cpp` |
 
 The D3RPC page is appended after every NSD3Recomp page. Other pages, their rows and
 their option ids stay as NSD3Recomp made them.
 
-The Windows zip holds a second copy of `src/host/discord.cpp`: it is
-`src/windows/host/discord.cpp` in this repository, the same protocol with the Windows-only
-fixes (`src/windows/README.txt` explains each one). `tools/package.sh` puts it in place of
-the first one when it builds the Windows zip.
+The Windows zip holds a second copy of the Discord code as
+`files/src/host/d3rpc_discord.inc`: it is `src/windows/host/discord.cpp` in this
+repository, the same protocol with the Windows-only fixes (`src/windows/README.txt`
+explains each one). `tools/package.sh` puts it in place of the Linux file when it
+builds the Windows zip.
 
 `MANIFEST.txt` in each zip gives every other file's size and SHA-256, and names the
 system the zip is for. Both drop-in zips also hold `LICENSE` and `NOTICE.txt`;
-`D3RPC-assets.zip` holds `NOTICE.txt` with the pictures. No other file in your
-NSD3Recomp folder is written, and no save file is read or changed.
+`D3RPC-assets.zip` holds `NOTICE.txt` with the pictures. The overlay writes only the
+listed files and marked blocks, and it does not read or change a save file.
 
 The optional board bot source is in `bot/`. Its local deploy zip is built by
 `bot/package.py` or `bot/build.sh` with fixed entry order, timestamps and modes,
@@ -226,17 +234,15 @@ your name in a voice channel is that application's icon; the game cannot change 
 
 ## Following NSD3Recomp
 
-`tools/sync.py` builds the drop from an NSD3Recomp source tree:
+`tools/sync.py` builds the add-only drop from an NSD3Recomp source tree:
 
-* it puts our six existing files in place (four replaced, two extended only by
-  added lines) and adds our four headers;
-* it puts the D3RPC page at the end of `sgarModPages` and includes its rows from the
-  new header, so every later NSD3Recomp page and option id stays as it is; it computes
-  the D3RPC page id from the list length; the options edits only add lines, they do
-  not change an upstream line;
-* it makes the small edits an older tree still needs, and skips an edit the tree
-  already has; if upstream changed an anchor or already uses the D3RPC page names, it
-  stops instead of overwriting a later mod or making a duplicate page;
+* it writes only the added files under `src/recomp/` and regenerates `PATCHES.json`
+  from `blocks/` and the fixed anchor list in `tools/make_manifest.py`; it removes stale
+  files from `src/recomp/`;
+* it checks every anchor against the upstream file before it writes, and fails if an
+  anchor matches zero or several places;
+* it checks for upstream conflicts: a file with the same name as an added file, an
+  include of a D3RPC header, or a use of a D3RPC symbol outside the shared hooks;
 * it checks that every game function our files name is still in that tree, so a
   renamed or removed function fails here instead of in someone's build;
 * it writes only the files that differ, so the drop stays small.
@@ -291,10 +297,12 @@ Run the same steps yourself. First prepare clean NSD3Recomp and game decomp sour
 folders in `upstream/` and `decomp/`:
 
 ```sh
-python3 tools/sync.py --tree upstream --decomp decomp   # writes src/recomp/
+python3 tools/sync.py --tree upstream --decomp decomp   # writes src/recomp/ and PATCHES.json
 PYTHONDONTWRITEBYTECODE=1 python3 tests/sync_test.py
+PYTHONDONTWRITEBYTECODE=1 python3 tests/overlay_test.py
 PYTHONDONTWRITEBYTECODE=1 python3 tests/updater_test.py
 PYTHONDONTWRITEBYTECODE=1 python3 tests/updater_e2e_test.py
+export D3RPC_UPSTREAM=$PWD/upstream   # upstream NSD3Recomp source, for its compat header
 ./tests/run.sh ./src/recomp               # the text, settings and sheet tests
 ./tests/sheet_send_test.sh ./src/recomp   # the sheet's HTTPS send, with no bot needed
 ./tests/doctor_test.sh
@@ -302,7 +310,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 tests/updater_e2e_test.py
 ./tests/tools_test.sh                     # the shared helper tool and its wrappers
 ./tests/bot_test.sh                       # the board bot tests and sheet contract (needs aiohttp, websockets)
 ./tests/wire_test.sh                      # sends a presence to a stand-in Discord
-D3RPC_UPSTREAM=$PWD/upstream ./tools/compile-check.sh   # Linux, Windows if compiler
+./tools/compile-check.sh                  # Linux, Windows if compiler
 tests/package_test.sh                     # builds both zips twice and checks them
 ./tests/install_test.sh                   # install, repair, uninstall on copies
 ./tools/package.sh                        # dist/D3RPC-linux.zip, -windows.zip, -assets.zip
@@ -312,10 +320,11 @@ Repeat the same steps in a separate checkout with the previous NSD3Recomp releas
 run the compatibility check by hand.
 
 `tools/package.sh` builds the two drop-in zips one at a time. They hold the same files
-except one: the Discord code is `src/recomp/src/host/discord.cpp` for Linux (a
-socket) and `src/windows/host/discord.cpp` for Windows (the named pipe, with the
-Windows fixes listed in `src/windows/README.txt`). So the two zips have different
-checksums, and each one fits the system it names. The workflow attaches the files
+except one: the Discord code is `files/src/host/d3rpc_discord.inc` from
+`src/recomp/src/host/d3rpc_discord.inc` for Linux (a socket) and from
+`src/windows/host/discord.cpp` for Windows (the named pipe, with the Windows fixes
+listed in `src/windows/README.txt`). So the two zips have different checksums and
+manifests, and each one fits the system it names. The workflow attaches the files
 from `dist/` to the GitHub release.
 
 ## Tests
@@ -336,9 +345,10 @@ no button.
 
 `tests/package_test.sh` builds the Linux and Windows zips twice in a temporary
 folder, checks that the two builds are byte-identical, and checks that each
-drop-in zip holds its own system's `discord.cpp` and every file of the drop,
-with `LICENSE`, `NOTICE.txt`, correct manifests and `SHA256SUMS.txt`. With
-`D3RPC_REQUIRE_ASSETS=1`, missing pictures are a failure instead of a skip.
+drop-in zip holds its own system's `d3rpc_discord.inc`, every file under `files/`
+and `blocks/`, `PATCHES.json`, the overlay tool, `LICENSE`, `NOTICE.txt`, correct
+manifests and `SHA256SUMS.txt`. With `D3RPC_REQUIRE_ASSETS=1`, missing pictures are
+a failure instead of a skip.
 
 `tests/bot_test.sh` runs `bot/board_test.py`, `bot/bot_wire_test.sh` and
 `tests/bot_contract_test.py`. The workflow installs `python3-aiohttp` and
@@ -379,22 +389,30 @@ find-data, check, settings list/get/set/unset/menu, CRLF and duplicate keys, hid
 
 `tools/install.sh` (Linux) and `tools/install.ps1` (Windows) install the drop from a
 release zip: they check `SHA256SUMS.txt` and `MANIFEST.txt` (no unlisted files or
-malformed lines), compare the drop `VERSION` base with `<recomp>/release.txt`, copy
-only `src/recomp/**`, back up replaced files under `<data>/d3rpc-installer/backup/`,
-keep the release files under `<data>/d3rpc-installer/drop/`, and add only missing
-settings lines to `saves/mods.txt`. For `src/mods/mod_rows.h` and
-`src/mods/options_page.inc`, they leave the existing files in place and insert only
-the D3RPC additions, so changes from another mod stay; if an anchor is missing they
-stop before changing any file. `repair` re-applies the saved drop; `uninstall`
-restores the backups and removes added files and untouched added settings lines.
+malformed lines), compare the drop `VERSION` base with `<recomp>/release.txt`, then
+run `tools/overlay.py apply`. The overlay checks every anchor, block hash and file
+conflict before it writes, writes with a temporary file and rename, records what it
+added in `<data>/d3rpc-installer/state.json`, keeps the release files under
+`<data>/d3rpc-installer/drop/`, and adds only missing settings lines to
+`saves/mods.txt`. It never replaces a whole shared file. `repair` re-applies the saved
+drop, putting back missing added files and settings. `uninstall` removes only added
+files and marked blocks whose text still matches the recorded hash, removes only
+settings whose value still matches, and leaves changed files and settings alone.
+`--dry-run` prints the plan and writes nothing; `--no-build` skips the rebuild. After
+an install, repair or uninstall, the installer runs `cmake --build <data>/build
+--target d3` when a build folder exists, so only changed files compile. Rebuild by
+hand with `./NSD3Recomp.sh --rebuild --data=<data folder>` or
+`NSD3Recomp.exe --rebuild --data=<data folder>`.
 Both release zips carry `tools/install.sh`; the Windows zip also carries
-`tools/install.ps1`. The docs give a one-line command for each system that
+`tools/install.ps1`. `tests/install_test.sh` runs install, idempotent re-run, upgrade,
+repair, uninstall, wrong version, bad checksum, missing paths, `--zip`, piped
+uninstall, `--system windows`, broken manifests, a missing NSD3Recomp folder on
+uninstall, local mod lines kept, a missing anchor stopping before any file change,
+and data auto-find on temporary copies. `tests/overlay_test.py` covers manifest
+validation, dry-run, conflict-before-write, updates, hash-checked uninstall and the
+real release manifest. The docs give a one-line command for each system that
 downloads the installer from the repository raw URL and the release from the
-GitHub releases URL. `tests/install_test.sh` runs install, idempotent re-run, repair,
-uninstall, wrong version, bad checksum, missing paths, `--zip`, `--system windows`,
-broken manifests, a missing NSD3Recomp folder on uninstall, local mod lines kept in
-the shared options files, a missing hook stopping before any file change, and data
-auto-find on temporary copies.
+GitHub releases URL.
 
 ## License
 

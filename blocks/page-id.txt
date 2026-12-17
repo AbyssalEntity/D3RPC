@@ -1,0 +1,3 @@
+// D3RPC-BEGIN:page-id
+const int32 PAGE_D3RPC = cnModPages - 1;  // D3RPC: its page is always added last
+// D3RPC-END:page-id

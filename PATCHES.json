@@ -1,0 +1,319 @@
+{
+  "format": 1,
+  "release": "0.4.68-1",
+  "add": [
+    {
+      "path": "src/recomp/src/host/d3rpc_discord.inc",
+      "source": "files/src/host/d3rpc_discord.inc",
+      "sha256": "2fd2d90d875abd1c4af67cf7592336e719cd442322b95b9637eb46345644af22"
+    },
+    {
+      "path": "src/recomp/src/host/d3rpc_mod_settings.inc",
+      "source": "files/src/host/d3rpc_mod_settings.inc",
+      "sha256": "faa3951abda732bbbb5f59044e9cc1c36f24c58d83a84c2edbd93b4a8e995b86"
+    },
+    {
+      "path": "src/recomp/src/host/presence_activity.h",
+      "source": "files/src/host/presence_activity.h",
+      "sha256": "24a486f138b7408cc83a8048082bc94ca130b7328c337e97dd57ee5ecbcd1a31"
+    },
+    {
+      "path": "src/recomp/src/host/sheet_json.h",
+      "source": "files/src/host/sheet_json.h",
+      "sha256": "3d62d01aa08ec4160fa3f000c3e24468b13d40359fc2a3db54346a81f884f6c8"
+    },
+    {
+      "path": "src/recomp/src/host/sheet_post.h",
+      "source": "files/src/host/sheet_post.h",
+      "sha256": "fceac0685b5a7189623a0fca91d115d4b9467b45e79f0692ec53f8002fa6e1f6"
+    },
+    {
+      "path": "src/recomp/src/mods/d3rpc_options.h",
+      "source": "files/src/mods/d3rpc_options.h",
+      "sha256": "9251ea727805ca734c3fd2633610c9c52a830521445f744ba044f616652375e0"
+    },
+    {
+      "path": "src/recomp/src/mods/d3rpc_presence.inc",
+      "source": "files/src/mods/d3rpc_presence.inc",
+      "sha256": "6dfe94ddf43c6b40bbc3ea7789368d96f19bd41d38ecd03939deea85b993ce99"
+    }
+  ],
+  "block": [
+    {
+      "id": "settings-helper",
+      "path": "src/recomp/src/compat/d3_mod_settings.h",
+      "begin": "// D3RPC-BEGIN:settings-helper",
+      "end": "// D3RPC-END:settings-helper",
+      "source": "blocks/settings-helper.txt",
+      "sha256": "5a3eeb1fa64e1956453f6bd35d209c77b61f6cf20bac14ce8379d4f9cab5e5e6",
+      "anchor": "settings-helper-after-pragma"
+    },
+    {
+      "id": "menu-rows-include",
+      "path": "src/recomp/src/mods/mod_rows.h",
+      "begin": "// D3RPC-BEGIN:menu-rows-include",
+      "end": "// D3RPC-END:menu-rows-include",
+      "source": "blocks/menu-rows-include.txt",
+      "sha256": "7ca0cd34b713c1f46e610d62abf98d21c405367d0b8ae366478ed467ed15f069",
+      "anchor": "menu-rows-end"
+    },
+    {
+      "id": "page-entry",
+      "path": "src/recomp/src/mods/options_page.inc",
+      "begin": "// D3RPC-BEGIN:page-entry",
+      "end": "// D3RPC-END:page-entry",
+      "source": "blocks/page-entry.txt",
+      "sha256": "105288b161fdb6f9362d5deafe6fd5d154b09a161190814038d53d25e14f1bcc",
+      "anchor": "options-page-entry"
+    },
+    {
+      "id": "page-id",
+      "path": "src/recomp/src/mods/options_page.inc",
+      "begin": "// D3RPC-BEGIN:page-id",
+      "end": "// D3RPC-END:page-id",
+      "source": "blocks/page-id.txt",
+      "sha256": "5532350e783f2db20cbb25fd2cc7f83aaf8f7de015f0e9b912e762bd3f8d758c",
+      "anchor": "options-page-id"
+    },
+    {
+      "id": "restart-skip",
+      "path": "src/recomp/src/mods/options_page.inc",
+      "begin": "// D3RPC-BEGIN:restart-skip",
+      "end": "// D3RPC-END:restart-skip",
+      "source": "blocks/restart-skip.txt",
+      "sha256": "42170f1c9e73ab2fde3c40ddeacf148abb94ce20eb32585e679cc4d1b4f8ee22",
+      "anchor": "options-page-restart"
+    },
+    {
+      "id": "tooltip",
+      "path": "src/recomp/src/mods/options_page.inc",
+      "begin": "// D3RPC-BEGIN:tooltip",
+      "end": "// D3RPC-END:tooltip",
+      "source": "blocks/tooltip.txt",
+      "sha256": "fd7e51fa4b850aa93a4d985cfa79b7e6f881609b29968dfe67686bd4e9e38659",
+      "anchor": "options-page-tooltip"
+    },
+    {
+      "id": "presence-disable",
+      "path": "src/recomp/src/mods/presence.cpp",
+      "begin": "// D3RPC-BEGIN:presence-disable",
+      "end": "// D3RPC-END:presence-disable",
+      "source": "blocks/presence-disable.txt",
+      "sha256": "dcb623be7daf6e60aa769f0f1bdfc0092edf3e8e7674245cdb32cb4ed95686d1",
+      "anchor": "presence-start"
+    },
+    {
+      "id": "presence-d3rpc",
+      "path": "src/recomp/src/mods/presence.cpp",
+      "begin": "// D3RPC-BEGIN:presence-d3rpc",
+      "end": "// D3RPC-END:presence-d3rpc",
+      "source": "blocks/presence-d3rpc.txt",
+      "sha256": "0b2753644cd813612059e496f0c58b1d58881fada7a23a5e9489fe5cfb6c0f90",
+      "anchor": "presence-end"
+    },
+    {
+      "id": "discord-disable",
+      "path": "src/recomp/src/host/discord.cpp",
+      "begin": "// D3RPC-BEGIN:discord-disable",
+      "end": "// D3RPC-END:discord-disable",
+      "source": "blocks/discord-disable.txt",
+      "sha256": "1a106587ce848a5974370052f37de50f0ff35d3debe9b3aa95bacc63dc11a8f6",
+      "anchor": "discord-start"
+    },
+    {
+      "id": "discord-d3rpc",
+      "path": "src/recomp/src/host/discord.cpp",
+      "begin": "// D3RPC-BEGIN:discord-d3rpc",
+      "end": "// D3RPC-END:discord-d3rpc",
+      "source": "blocks/discord-d3rpc.txt",
+      "sha256": "4e622581babc365184032687b645c5febec9049a77f17e86b57300676dbc6597",
+      "anchor": "discord-end"
+    },
+    {
+      "id": "mod-settings-disable",
+      "path": "src/recomp/src/host/mod_settings.cpp",
+      "begin": "// D3RPC-BEGIN:mod-settings-disable",
+      "end": "// D3RPC-END:mod-settings-disable",
+      "source": "blocks/mod-settings-disable.txt",
+      "sha256": "5de29a4fc6afc6fea6e6fddb5108b776822846aebaeaefff74256062deef1077",
+      "anchor": "mod-settings-start"
+    },
+    {
+      "id": "mod-settings-d3rpc",
+      "path": "src/recomp/src/host/mod_settings.cpp",
+      "begin": "// D3RPC-BEGIN:mod-settings-d3rpc",
+      "end": "// D3RPC-END:mod-settings-d3rpc",
+      "source": "blocks/mod-settings-d3rpc.txt",
+      "sha256": "fb32716798736fb92dbf130ca066ccef647f734ade31afd73d04401493f74393",
+      "anchor": "mod-settings-end"
+    }
+  ],
+  "anchor": [
+    {
+      "id": "settings-helper-after-pragma",
+      "path": "src/recomp/src/compat/d3_mod_settings.h",
+      "target": "#pragma once",
+      "placement": "after",
+      "context_before": [],
+      "context_after": [
+        "",
+        "#ifdef __cplusplus"
+      ]
+    },
+    {
+      "id": "menu-rows-end",
+      "path": "src/recomp/src/mods/mod_rows.h",
+      "target": "}  // namespace D3ModRows",
+      "placement": "before",
+      "context_before": [
+        "    return strncmp(tRow.szName, \"filter_\", 7) != 0 || strcmp(tRow.szName, \"filter_retro\") == 0 || (nDrawn & 1);",
+        "}",
+        ""
+      ],
+      "context_after": []
+    },
+    {
+      "id": "options-page-entry",
+      "path": "src/recomp/src/mods/options_page.inc",
+      "target": "    D3_MOD_PAGE(\"Mods: Loot Filter\", kD3ModLootRows, -1, -1),  // PAGE_LOOT: issue 404, src/mods/salvage.cpp",
+      "placement": "after",
+      "context_before": [
+        "    D3_MOD_PAGE(\"Mods: Scripts\", kD3ModScriptsRows, -1, -1),  // issue 73, src/mods/scripts.cpp"
+      ],
+      "context_after": []
+    },
+    {
+      "id": "options-page-id",
+      "path": "src/recomp/src/mods/options_page.inc",
+      "target": "const int32 cnModPages = (int32)(sizeof(sgarModPages) / sizeof(sgarModPages[0]));",
+      "placement": "after",
+      "context_before": [
+        "#undef D3_MOD_PAGE"
+      ],
+      "context_after": [
+        ""
+      ]
+    },
+    {
+      "id": "options-page-restart",
+      "path": "src/recomp/src/mods/options_page.inc",
+      "target": [
+        "void sAddRestart(SelectionArray & tList, int32 nPage)",
+        "{"
+      ],
+      "placement": "after",
+      "context_before": [
+        ""
+      ],
+      "context_after": [
+        "    if ((nPage == PAGE_HUD || nPage == PAGE_BUFF_COUNTDOWN || nPage == PAGE_STATUS || nPage == PAGE_ITEM_LABELS || nPage == PAGE_ITEM_FILTER || nPage == PAGE_MAP_OVERLAY ||"
+      ]
+    },
+    {
+      "id": "options-page-tooltip",
+      "path": "src/recomp/src/mods/options_page.inc",
+      "target": "    if ((int32)tSelection.m_eOptionID >= MOD_TAB && (int32)tSelection.m_eOptionID < MOD_TAB + cnModPages)",
+      "placement": "before",
+      "context_before": [
+        "        return sText;",
+        "    }"
+      ],
+      "context_after": []
+    },
+    {
+      "id": "presence-start",
+      "path": "src/recomp/src/mods/presence.cpp",
+      "target": "// Discord presence (setting discord; src/host/discord.cpp talks to Discord): what the player is",
+      "placement": "before",
+      "context_before": [],
+      "context_after": [
+        "// doing, as their Discord profile shows it. In a game: the hero's level and class, Paragon",
+        "// level, and how many players are in the game. Otherwise: in the menus."
+      ]
+    },
+    {
+      "id": "presence-end",
+      "path": "src/recomp/src/mods/presence.cpp",
+      "target": [
+        "    const int nPlayers = PlayerGetNumPlayers();",
+        "    d3_presence(szDetails, nPlayers > 1 ? \"In a party\" : \"Playing solo\", nPlayers > 1 ? nPlayers : 0, MAX_PLAYERS);",
+        "}"
+      ],
+      "placement": "after",
+      "context_before": [],
+      "context_after": []
+    },
+    {
+      "id": "discord-start",
+      "path": "src/recomp/src/host/discord.cpp",
+      "target": "// Discord presence: what the player is doing, on their Discord profile (setting discord, on by",
+      "placement": "before",
+      "context_before": [],
+      "context_after": [
+        "// default; src/mods/presence.cpp works out the text). Only with Discord's desktop program"
+      ]
+    },
+    {
+      "id": "discord-end",
+      "path": "src/recomp/src/host/discord.cpp",
+      "target": [
+        "#endif",
+        "}"
+      ],
+      "placement": "after",
+      "context_before": [
+        "        g_wake.notify_all();",
+        "    }"
+      ],
+      "context_after": []
+    },
+    {
+      "id": "mod-settings-start",
+      "path": "src/recomp/src/host/mod_settings.cpp",
+      "target": "// The mods' settings (src/compat/d3_mod_settings.h): <save>/mods.txt over the build's values.",
+      "placement": "before",
+      "context_before": [],
+      "context_after": [
+        "//"
+      ]
+    },
+    {
+      "id": "mod-settings-end",
+      "path": "src/recomp/src/host/mod_settings.cpp",
+      "target": [
+        "extern \"C\" int d3_mods_reverted(void)",
+        "{",
+        "    return g_reverted.load();",
+        "}"
+      ],
+      "placement": "after",
+      "context_before": [
+        "}",
+        ""
+      ],
+      "context_after": []
+    }
+  ],
+  "setting": [
+    {
+      "key": "discord",
+      "value": "1",
+      "file": "saves/mods.txt"
+    },
+    {
+      "key": "discord_app",
+      "value": "962491557716566056",
+      "file": "saves/mods.txt"
+    },
+    {
+      "key": "discord_image",
+      "value": "game",
+      "file": "saves/mods.txt"
+    },
+    {
+      "key": "discord_act_images",
+      "value": "0",
+      "file": "saves/mods.txt"
+    }
+  ]
+}

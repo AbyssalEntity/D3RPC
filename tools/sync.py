@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
 import argparse
+import json
 import pathlib
 import re
 import shutil
 import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+import make_manifest
 
 PAYLOAD = [
     "src/host/discord.cpp",
@@ -673,8 +679,12 @@ def check_symbols(tree, decomp=None):
         return []
     return missing
 
-OVERWRITTEN = {"src/host/discord.cpp", "src/mods/presence.cpp"}
-ADDED_HEADERS = {"src/host/presence_activity.h", "src/host/sheet_json.h", "src/host/sheet_post.h", "src/mods/d3rpc_options.h"}
+OVERWRITTEN = set()
+SHARED_ANCHORS = {"src/host/discord.cpp", "src/mods/presence.cpp", "src/host/mod_settings.cpp",
+                  "src/compat/d3_mod_settings.h", "src/mods/mod_rows.h", "src/mods/options_page.inc"}
+ADDED_HEADERS = {"src/host/presence_activity.h", "src/host/sheet_json.h", "src/host/sheet_post.h",
+                 "src/mods/d3rpc_options.h", "src/host/d3rpc_discord.inc",
+                 "src/host/d3rpc_mod_settings.inc", "src/mods/d3rpc_presence.inc"}
 CONFLICT_TOKENS = [
     "d3_presence", "d3_sheet", "d3_sheet_enabled", "d3_discord_user_id", "d3_sheet_host",
     "D3PresenceActivity", "D3Sheet", "D3ModPresenceUpdate", "kD3RpcRows", "PAGE_D3RPC",
@@ -686,9 +696,9 @@ def check_conflicts(tree):
     for rel in sorted(ADDED_HEADERS):
         if (tree / rel).is_file():
             problems.append(rel + ": upstream now has this file; our drop would overwrite it")
-    for rel in sorted(OVERWRITTEN):
+    for rel in sorted(SHARED_ANCHORS):
         if (tree / rel).is_file():
-            print(f"  {rel:<34} present upstream; will be replaced by D3RPC")
+            print(f"  {rel:<34} shared; D3RPC adds only marked blocks")
     src = tree / "src"
     if not src.is_dir():
         return problems
@@ -696,7 +706,7 @@ def check_conflicts(tree):
         if not p.is_file() or p.suffix not in CODE_SUFFIXES:
             continue
         rel = str(p.relative_to(tree))
-        if rel in OVERWRITTEN or rel in ADDED_HEADERS:
+        if rel in OVERWRITTEN or rel in ADDED_HEADERS or rel in {"src/host/discord.cpp", "src/mods/presence.cpp"}:
             continue
         try:
             raw = load(p)
@@ -720,60 +730,96 @@ def check_conflicts(tree):
                 problems.append(rel + ": references " + tok + " (incompatible with D3RPC's Discord/sheet code)")
     return problems
 
+OUTPUT_FROM_MODS = {
+    "src/host/d3rpc_discord.inc": "src/host/discord.cpp",
+    "src/host/presence_activity.h": "src/host/presence_activity.h",
+    "src/host/sheet_json.h": "src/host/sheet_json.h",
+    "src/host/sheet_post.h": "src/host/sheet_post.h",
+    "src/mods/d3rpc_options.h": "src/mods/d3rpc_options.h",
+    "src/mods/d3rpc_presence.inc": "src/mods/presence.cpp",
+}
+
+
+def check_anchors(tree):
+    """Check every anchor in the overlay manifest against the upstream tree."""
+    problems = []
+    for anchor in make_manifest.ANCHORS:
+        rel = anchor["path"]
+        rel = rel[len("src/recomp/"):] if rel.startswith("src/recomp/") else rel
+        path = tree / rel
+        if not path.is_file():
+            problems.append(f"{anchor['id']}: {rel} is missing upstream")
+            continue
+        lines = load(path).replace("\r\n", "\n").splitlines()
+        target = anchor["target"] if isinstance(anchor["target"], list) else [anchor["target"]]
+        before = anchor.get("context_before", [])
+        after = anchor.get("context_after", [])
+        hits = []
+        n = len(target)
+        for i in range(0, len(lines) - n + 1):
+            if lines[i:i + n] != target:
+                continue
+            if before and (i < len(before) or lines[i - len(before):i] != before):
+                continue
+            if after and lines[i + n:i + n + len(after)] != after:
+                continue
+            hits.append(i)
+        if len(hits) != 1:
+            problems.append(f"{anchor['id']}: anchor in {rel} matched {len(hits)} places (need exactly 1)")
+    return problems
+
+
 def main():
     here = pathlib.Path(__file__).resolve().parent.parent
-    ap = argparse.ArgumentParser(description="Build the D3RPC drop-in tree from NSD3Recomp.")
+    ap = argparse.ArgumentParser(description="Build the add-only D3RPC overlay sources from NSD3Recomp.")
     ap.add_argument("--tree", required=True, help="NSD3Recomp source checkout (holds CMakeLists.txt)")
     ap.add_argument("--decomp", help="game decomp source checkout (holds src/X) for symbol checks")
-    ap.add_argument("--out", default=str(here / "src" / "recomp"), help="where to write the drop-in")
+    ap.add_argument("--out", default=None, help="where to write the added source files (default: src/recomp)")
+    ap.add_argument("--blocks", default=str(here / "blocks"), help="folder holding the marked block texts")
+    ap.add_argument("--manifest", default=None, help="where to write PATCHES.json")
     ap.add_argument("--check", action="store_true", help="write nothing; exit 3 if out of date")
     args = ap.parse_args()
 
     tree = pathlib.Path(args.tree).resolve()
-    out = pathlib.Path(args.out).resolve()
+    out_given = args.out is not None
+    out = pathlib.Path(args.out).resolve() if out_given else (here / "src" / "recomp")
+    blocks = pathlib.Path(args.blocks).resolve()
+    manifest_path = (pathlib.Path(args.manifest).resolve() if args.manifest
+                     else (out.parent / "PATCHES.json" if out_given else here / "PATCHES.json"))
 
     for marker in ("CMakeLists.txt", "src/host/mod_settings.cpp", "src/mods/dev.cpp"):
         if not (tree / marker).is_file():
             sys.exit(f"Not an NSD3Recomp source tree (no {marker}): {tree}")
 
     written = {}
-
-    for rel in PAYLOAD:
-        src = here / "mods" / rel
+    for out_rel, mods_rel in OUTPUT_FROM_MODS.items():
+        src = here / "mods" / mods_rel
         if not src.is_file():
-            sys.exit(f"Missing in this repo: mods/{rel}")
-        written[rel] = load(src)
+            sys.exit(f"Missing in this repo: mods/{mods_rel}")
+        written[out_rel] = load(src)
 
-    edits_state = {}
-    for rel in SHARED:
-        up = tree / rel
-        if not up.is_file():
-            edits_state[rel] = "skipped: not in that tree"
-            print(f"  {rel:<34} {edits_state[rel]}")
-            continue
-        text, state = EDITS[rel](load(up))
-        edits_state[rel] = state
-        print(f"  {rel:<34} {state}")
-        if text != load(up) or state == "already":
-            if text != load(up):
-                written[rel] = text
-            else:
-                print(f"  {'':<34} left as NSD3Recomp has it")
+    mod_text, state = edit_mod_settings(load(tree / "src/host/mod_settings.cpp"))
+    if state.startswith("skipped"):
+        print(f"  src/host/mod_settings.cpp          {state}")
+        print("\nFAILED: the D3RPC settings overlay could not be made in that tree.")
+        return 1
+    print(f"  src/host/mod_settings.cpp          {state}")
+    written["src/host/d3rpc_mod_settings.inc"] = mod_text
 
-    lost = [rel for rel, state in edits_state.items() if state.startswith("skipped")]
-    if lost:
-        print("\nFAILED: the Discord edits could not be made in that tree:")
-        for rel in lost:
-            print("  " + rel + ": " + edits_state[rel])
-        print("Upstream changed the lines this mod hangs on. Fix tools/sync.py first.")
+    anchor_problems = check_anchors(tree)
+    if anchor_problems:
+        print("\nFAILED: upstream moved the lines the marked blocks hang on:")
+        for item in anchor_problems:
+            print("  " + item)
+        print("Update blocks/ and tools/make_manifest.py first.")
         return 1
 
     conflicts = check_conflicts(tree)
     if conflicts:
-        print("\nFAILED: upstream now conflicts with the D3RPC drop:")
+        print("\nFAILED: upstream now conflicts with the D3RPC overlay:")
         for item in conflicts:
             print("  " + item)
-        print("Upstream changed code our drop replaces or depends on. Fix the drop first.")
+        print("Upstream changed code our add-only overlay depends on. Fix the overlay first.")
         return 1
 
     missing = check_symbols(tree, args.decomp)
@@ -794,17 +840,29 @@ def main():
             if not args.check:
                 save(path, text)
 
-    for path in sorted(out.rglob("*")):
-        if path.is_file():
-            rel = str(path.relative_to(out))
-            if rel not in written and rel != "MANIFEST.txt":
-                print(f"  remove {rel} (no longer part of the drop)")
-                if not args.check:
-                    path.unlink()
+    stale = []
+    if out.is_dir():
+        for path in sorted(out.rglob("*")):
+            if path.is_file():
+                rel = str(path.relative_to(out))
+                if rel not in written:
+                    stale.append(rel)
+                    print(f"  remove {rel} (no longer part of the overlay)")
+                    if not args.check:
+                        path.unlink()
+
+    version = (here / "VERSION").read_text(encoding="utf-8").strip()
+    manifest = make_manifest.manifest(out, blocks, version)
+    manifest_text = json.dumps(manifest, indent=2) + "\n"
+    have = load(manifest_path) if manifest_path.is_file() else None
+    if have != manifest_text:
+        changed.append(str(manifest_path.relative_to(here)) if manifest_path.is_relative_to(here) else manifest_path.name)
+        if not args.check:
+            save(manifest_path, manifest_text)
 
     if args.check:
-        if changed:
-            print("\nOut of date: " + ", ".join(changed))
+        if changed or stale:
+            print("\nOut of date: " + ", ".join(changed or stale))
             return 3
         print("\nUp to date.")
         return 0

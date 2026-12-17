@@ -1,0 +1,4 @@
+// D3RPC-BEGIN:discord-d3rpc
+#endif
+#include "d3rpc_discord.inc"
+// D3RPC-END:discord-d3rpc

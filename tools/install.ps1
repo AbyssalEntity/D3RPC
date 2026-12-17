@@ -8,7 +8,9 @@ param(
     [string]$ReleaseDir = "",
     [string]$Version = "latest",
     [string]$System = "",
-    [switch]$SkipVersionCheck
+    [switch]$SkipVersionCheck,
+    [switch]$DryRun,
+    [switch]$NoBuild
 )
 
 $ErrorActionPreference = "Stop"
@@ -158,7 +160,8 @@ function Find-Data {
     if ($found.Count -gt 1) {
         $picked = ""
         foreach ($hit in $found) {
-            if (Test-Path -LiteralPath (Join-Path $hit "d3rpc-installer\state")) { $picked = $hit; break }
+            if ((Test-Path -LiteralPath (Join-Path $hit "d3rpc-installer\state")) -or
+                (Test-Path -LiteralPath (Join-Path $hit "d3rpc-installer\state.json"))) { $picked = $hit; break }
         }
         if (-not $picked -and $Action -ne "uninstall") {
             $withSettings = @()
@@ -233,8 +236,12 @@ function Verify-Manifest([string]$Drop) {
             Fail "release is incomplete: $need is missing"
         }
     }
-    if (-not (Test-Path -LiteralPath (Join-Path $Drop "src\recomp") -PathType Container)) {
-        Fail "release is incomplete: src\recomp is missing"
+    $legacy = Test-Path -LiteralPath (Join-Path $Drop "src\recomp") -PathType Container
+    $overlay = (Test-Path -LiteralPath (Join-Path $Drop "files") -PathType Container) -and
+               (Test-Path -LiteralPath (Join-Path $Drop "PATCHES.json") -PathType Leaf) -and
+               (Test-Path -LiteralPath (Join-Path $Drop "tools\overlay.py") -PathType Leaf)
+    if (-not $legacy -and -not $overlay) {
+        Fail "release is incomplete: src\recomp or overlay files are missing"
     }
     $count = 0
     $inEntries = $false
@@ -567,6 +574,77 @@ function Patch-MenuFiles([string]$Root) {
     Patch-MenuOptions $options
 }
 
+function Find-Python {
+    foreach ($name in @("python3", "python")) {
+        $cmd = Get-Command $name -ErrorAction SilentlyContinue
+        if ($cmd) { return $cmd.Source }
+    }
+    $py = Get-Command "py" -ErrorAction SilentlyContinue
+    if ($py) { return $py.Source }
+    return ""
+}
+
+function Invoke-Overlay([string]$Drop, [string]$Mode) {
+    $python = Find-Python
+    if (-not $python) { Fail "Python 3 is needed to apply the D3RPC overlay" }
+    $overlay = Join-Path $Drop "tools\overlay.py"
+    if (-not (Test-Path -LiteralPath $overlay -PathType Leaf)) {
+        $overlay = Join-Path $PSScriptRoot "overlay.py"
+    }
+    if (-not (Test-Path -LiteralPath $overlay -PathType Leaf)) { Fail "overlay.py was not found; cannot change the overlay safely" }
+    $argList = @()
+    if ([IO.Path]::GetFileNameWithoutExtension($python) -eq "py") { $argList += "-3" }
+    if ($Mode -eq "apply") {
+        $argList += @($overlay, "apply", "--recomp", $Recomp, "--data", $Data,
+                   "--manifest", (Join-Path $Drop "PATCHES.json"), "--drop", $Drop)
+    } else {
+        $argList += @($overlay, "uninstall", "--recomp", $Recomp, "--data", $Data)
+    }
+    if ($DryRun) { $argList += "--dry-run" }
+    & $python @argList
+    if ($LASTEXITCODE -ne 0) { Fail "overlay $Mode failed" }
+}
+
+function Find-CMake {
+    $bundled = Join-Path $script:Recomp "toolchain\cmake\bin\cmake.exe"
+    if (Test-Path -LiteralPath $bundled -PathType Leaf) { return $bundled }
+    $cmd = Get-Command "cmake" -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    return ""
+}
+
+function Rebuild-AfterChange {
+    if ($NoBuild) {
+        Say "Skipped the build (-NoBuild). Build NSD3Recomp again before you start the game."
+        return
+    }
+    $build = Join-Path $Data "build"
+    if (-not (Test-Path -LiteralPath (Join-Path $build "CMakeCache.txt") -PathType Leaf)) {
+        Say "No build folder found in $build. One full build is needed before the game can use the changes."
+        return
+    }
+    $cmake = Find-CMake
+    if (-not $cmake) {
+        Warn "cmake is not on PATH and no bundled cmake was found in $($script:Recomp)\toolchain; rebuild with NSD3Recomp.exe --rebuild --data=`"$Data`""
+        return
+    }
+    $oldPath = $env:PATH
+    $toolDirs = @()
+    foreach ($rel in @("llvm-mingw\bin", "llvm\bin", "cmake\bin", "ninja", "python", "python\Scripts", "python\bin", "glslang\bin", "ffmpeg\bin", "protoc\bin")) {
+        $dir = Join-Path $script:Recomp ("toolchain\" + $rel)
+        if (Test-Path -LiteralPath $dir -PathType Container) { $toolDirs += $dir }
+    }
+    if ($toolDirs.Count -gt 0) { $env:PATH = ($toolDirs -join ";") + ";" + $oldPath }
+    Say "Building only changed files in $build ..."
+    try {
+        & $cmake --build $build --target d3
+    } finally {
+        $env:PATH = $oldPath
+    }
+    if ($LASTEXITCODE -ne 0) { Fail "cmake --build failed; the files are changed but the game was not rebuilt" }
+    Say "Rebuild finished."
+}
+
 function Apply-Drop([string]$Drop) {
     $stateDir = Join-Path $Data "d3rpc-installer"
     $stateFile = Join-Path $stateDir "state"
@@ -575,6 +653,22 @@ function Apply-Drop([string]$Drop) {
     $releaseVersion = ([IO.File]::ReadAllText((Join-Path $Drop "VERSION"))).Trim()
     if (-not $releaseVersion) { Fail "release is incomplete: VERSION is empty" }
     Check-RecompVersion $Recomp $releaseVersion
+    if (Test-Path -LiteralPath (Join-Path $Drop "PATCHES.json") -PathType Leaf) {
+        Invoke-Overlay $Drop "apply"
+        if ($DryRun) { Say "Dry run: no files were changed."; return }
+        $stateDrop = Join-Path $stateDir "drop"
+        if ((Get-Abs $Drop) -ne (Get-Abs $stateDrop)) {
+            if (Test-Path -LiteralPath $stateDrop) { Remove-Item -LiteralPath $stateDrop -Recurse -Force }
+            New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
+            Copy-Item -LiteralPath $Drop -Destination $stateDrop -Recurse -Force
+        }
+        Say "D3RPC $releaseVersion applied as an add-only overlay in $Recomp"
+        Say "  added files and marked blocks are recorded in $stateDir\state.json"
+        Say "  settings file: $(Join-Path $Data 'saves\mods.txt')"
+        Rebuild-AfterChange
+        Say "To undo: $Prog uninstall -Data `"$Data`""
+        return
+    }
     Test-MenuFiles $Recomp
 
     New-Item -ItemType Directory -Force -Path $stateDir, $backupDir | Out-Null
@@ -675,6 +769,27 @@ function Apply-Drop([string]$Drop) {
 function Do-Uninstall {
     $stateDir = Join-Path $Data "d3rpc-installer"
     $stateFile = Join-Path $stateDir "state"
+    if (Test-Path -LiteralPath (Join-Path $stateDir "state.json") -PathType Leaf) {
+        if (-not $script:Recomp) {
+            $stateRecomp = ""
+            try {
+                $st = Get-Content -Raw -LiteralPath (Join-Path $stateDir "state.json") | ConvertFrom-Json
+                if ($st.recomp) { $stateRecomp = [string]$st.recomp }
+            } catch { }
+            if ($stateRecomp -and (Test-Path -LiteralPath $stateRecomp -PathType Container)) {
+                $script:Recomp = (Resolve-Path -LiteralPath $stateRecomp).Path
+            } else {
+                Find-Recomp
+            }
+        }
+        $Recomp = $script:Recomp
+        $Data = $script:Data
+        Invoke-Overlay (Join-Path $stateDir "drop") "uninstall"
+        if ($DryRun) { Say "Dry run: no files were changed."; return }
+        if (Test-Path -LiteralPath $stateDir) { Remove-Item -LiteralPath $stateDir -Recurse -Force }
+        Rebuild-AfterChange
+        return
+    }
     if (-not (Test-Path -LiteralPath $stateFile -PathType Leaf)) {
         Fail "D3RPC is not installed by this installer (no $stateFile)"
     }
@@ -753,11 +868,13 @@ $stateFile = Join-Path $stateDir "state"
 $stateDrop = Join-Path $stateDir "drop"
 
 if ($Action -eq "repair" -and -not $Zip -and -not $ReleaseDir -and $Version -eq "latest" -and
-    (Test-Path -LiteralPath $stateFile -PathType Leaf) -and (Test-Path -LiteralPath $stateDrop -PathType Container)) {
+    ((Test-Path -LiteralPath $stateFile -PathType Leaf) -or (Test-Path -LiteralPath (Join-Path $stateDir "state.json") -PathType Leaf)) -and
+    (Test-Path -LiteralPath $stateDrop -PathType Container)) {
     Apply-Drop $stateDrop
     exit 0
 }
-if ($Action -eq "repair" -and -not (Test-Path -LiteralPath $stateFile -PathType Leaf) -and -not $Zip -and -not $ReleaseDir) {
+if ($Action -eq "repair" -and -not (Test-Path -LiteralPath $stateFile -PathType Leaf) -and
+    -not (Test-Path -LiteralPath (Join-Path $stateDir "state.json") -PathType Leaf) -and -not $Zip -and -not $ReleaseDir) {
     Fail "D3RPC has no installer state in $Data; run install first, or give -Zip FILE / -ReleaseDir DIR"
 }
 

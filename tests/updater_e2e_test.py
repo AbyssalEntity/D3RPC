@@ -183,6 +183,11 @@ class UpdaterRunTests(unittest.TestCase):
         (self.repo / "VERSION").write_text("0.4.66-1\n", encoding="utf-8")
         (self.repo / "src/recomp/src/host").mkdir(parents=True)
         (self.repo / "src/recomp/src/host/discord.cpp").write_text("old\n", encoding="utf-8")
+        (self.repo / "blocks").mkdir()
+        (self.repo / "blocks/smoke.txt").write_text("// D3RPC-BEGIN:smoke\nx\n// D3RPC-END:smoke\n", encoding="utf-8")
+        (self.repo / "PATCHES.json").write_text(
+            '{"format": 1, "release": "0.4.66-1", "add": [], "block": [], "anchor": [], "setting": []}\n',
+            encoding="utf-8")
         (self.repo / "src/windows/host").mkdir(parents=True)
         (self.repo / "src/windows/host/discord.cpp").write_text("old\n", encoding="utf-8")
         (self.repo / "mods").mkdir()

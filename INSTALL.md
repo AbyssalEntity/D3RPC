@@ -38,8 +38,8 @@ Older releases keep their older titles:
 | `D3RPC-assets.zip` | pictures and their notice; needed only for your own Discord application |
 | `SHA256SUMS.txt` | checksums for the other files |
 
-Both drop-in zips also hold `LICENSE`, `NOTICE.txt` and `VERSION`;
-`D3RPC-assets.zip` holds `NOTICE.txt` with the pictures. Check the checksums if
+Both drop-in zips also hold `LICENSE`, `NOTICE.txt`, `VERSION` and the add-only
+overlay files; `D3RPC-assets.zip` holds `NOTICE.txt` with the pictures. Check the checksums if
 you want to be sure the download is complete. On Linux, put the release files in one folder and run
 `sha256sum -c SHA256SUMS.txt`. On Windows, you can compare the output of
 `certutil -hashfile D3RPC-windows.zip SHA256` with the matching line in
@@ -47,22 +47,26 @@ you want to be sure the download is complete. On Linux, put the release files in
 
 ## Install
 
+D3RPC uses an add-only overlay. It adds new files and adds marked blocks to shared
+files. It does not replace whole existing files, so changes from another mod stay.
+
 1. **Unpack the zip for your system.** You get one folder named `D3RPC`, with
    `README.txt`, `LICENSE`, `NOTICE.txt`, `MANIFEST.txt`, `VERSION`, `settings`,
-   `src` and `tools`.
-2. **Copy the `src` folder onto your NSD3Recomp folder.** If the zip also holds a
-   `CMakeLists.txt` or a `cmake` folder, copy those too. On Windows, choose
-   "Replace the files in the destination". On Linux, merge and replace.
-   The drop replaces the Discord files NSD3Recomp has, adds the new headers and
-   adds the **Mods > D3RPC** page to the two shared options files. Nothing else in
-   your NSD3Recomp folder is touched. If another mod changes `src/mods/mod_rows.h`
-   or `src/mods/options_page.inc`, use the installer below: it inserts only the
-   D3RPC additions and keeps the other mod's changes.
-3. **Build NSD3Recomp again**, the way you built it before. If your setup is already
-   finished, this is only the build step.
-4. **Add the settings lines** from `settings/mods.txt` to
-   `<data folder>/saves/mods.txt`. Keep the lines that are already there. The two
-   sheet lines are optional; use them only with the D3RPC board bot.
+   `files`, `blocks`, `PATCHES.json` and `tools`.
+2. **Install it into your NSD3Recomp folder.** Use the installer below. If you
+   install it by hand, run:
+   `python3 tools/overlay.py apply --recomp <NSD3Recomp folder> --data <data folder> --manifest PATCHES.json --drop .`
+   The overlay checks every file before it writes. It adds the new files from
+   `files` and the marked blocks from `blocks` to the shared files. If a hook point
+   is missing or changed, it stops before changing any file.
+3. **Rebuild only the changed files.** In the NSD3Recomp folder, run
+   `./NSD3Recomp.sh --rebuild --data=<data folder>` on Linux, or
+   `NSD3Recomp.exe --rebuild --data=<data folder>` on Windows. If you built it
+   yourself, run the normal build step again.
+4. **Check the settings.** The installer and the overlay add the four main lines
+   from `settings/mods.txt` to `<data folder>/saves/mods.txt` when they are missing.
+   They keep your existing lines. The two sheet lines are optional; use them only
+   with the D3RPC board bot.
 5. **Start the game.** Load a hero, enter a world and pick a difficulty. Wait about
    15 seconds, then open your own profile in Discord. The mod rechecks Discord every
    15 minutes, so a card that stops updating comes back by itself.
@@ -74,8 +78,8 @@ use your own application.
 ### One-line installer
 
 The one-line commands download the installer and the latest D3RPC release from
-GitHub. They install D3RPC into your NSD3Recomp folder, back up the files they
-replace, check the release checksums and add the missing settings lines to
+GitHub. They check the release checksums, put the new files in place, add the
+marked blocks to your shared files and add the missing settings lines to
 `saves/mods.txt`. Run them from the NSD3Recomp folder or from the folder that
 holds it. If the installer finds several NSD3Recomp or data folders, it stops and
 says which folders it found.
@@ -106,17 +110,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager
 Add `--recomp /path/to/NSD3Recomp --data /path/to/data` on Linux, or `-Recomp
 C:\path\to\NSD3Recomp -Data C:\path\to\data` on Windows, if the folders are not
 found. Give the direct NSD3Recomp folder to `-Recomp` too. To pass options on
-Windows, download `tools/install.ps1` and run it directly. For `src/mods/mod_rows.h` and `src/mods/options_page.inc`, the installer
-inserts only the D3RPC additions into your existing files, so another mod's
-changes in them stay. If a hook point is missing, it stops with an error before
-changing any file. Use `repair` to restore the drop files and `uninstall` to put
-the original NSD3Recomp files back. The installer keeps its backup and the
-release files in `<data>/d3rpc-installer/`. It never changes save files; it only
-adds missing D3RPC lines to `saves/mods.txt`. Rebuild NSD3Recomp after installing
-or uninstalling. Both release zips include `tools/install.sh`; the Windows zip also
-includes `tools/install.ps1` with the same actions, so repair and uninstall work
-offline. If a one-line download fails, use the release files from Download above with
-`--release-dir`.
+Windows, download `tools/install.ps1` and run it directly. The installer adds only
+new files and marked blocks, so another mod's changes in shared files stay. If a
+hook point is missing, it stops with an error before changing any file. Use
+`install --dry-run` to see what would change, `--no-build` to skip the rebuild,
+`repair` to put back missing added files and settings from the saved release, and
+`uninstall` to remove the added files and marked blocks. Uninstall removes a file
+or block only when its text still matches what D3RPC added; changed files and
+settings stay. The installer keeps its state and the release files in
+`<data>/d3rpc-installer/`. It never changes save files. Rebuild NSD3Recomp after
+installing or uninstalling. Both release zips include `tools/install.sh`; the
+Windows zip also includes `tools/install.ps1` with the same actions, so repair and
+uninstall work offline. If a one-line download fails, use the release files from
+Download above with `--release-dir`.
 
 ## Settings
 
@@ -215,7 +221,7 @@ path if they pick the wrong one.
   key each name needs, the last `discord:` and `sheet:` lines of the log, and whether
   the Discord program is open. Give it the data folder as a path if it picks the
   wrong one. You can also give the NSD3Recomp folder as a second path to list the
-  ten drop files and their short checksums.
+  added files, their short checksums and the marked blocks in shared files.
 - **`tools/doctor.sh`** (Windows: `tools\doctor.cmd`) prints one support
   report: the data folder, settings with
   `sheet_key` hidden, the last log lines, the Discord socket state, a check of the
@@ -272,7 +278,7 @@ secret before you post it in an issue.
 | No presence at all | Discord is closed, not signed in, or the game cannot reach its socket | Open Discord, sign in, then start the game. The log must say `discord: connected`. A `discord: cannot connect:` line says why (no socket, refused, taken, empty, or the handshake); run `./tools/doctor.sh` (Windows: `tools\doctor.cmd`) and read its `Fix:` line. |
 | The card stops updating | Discord stayed open but stopped showing the card | Wait up to 15 minutes: the mod rechecks Discord and sends the card again. If it still does not show, check Activity Sharing below. |
 | The Windows zip on Linux | A Windows named pipe cannot reach a Linux Discord socket | Use `D3RPC-linux.zip`. |
-| The build fails | The drop files do not match your NSD3Recomp source | Use the zip from the newest release, copy its `src` folder again, and rebuild. |
+| The build fails | The drop files do not match your NSD3Recomp source | Use the installer with the newest release (or run `repair`), then rebuild only the changed files. |
 | `/player` shows no gear | `sheet_url` or `sheet_key` is missing or wrong, or the mod has no Discord user id | Set both sheet lines in `mods.txt`; `sheet_url` must use `https://` (except localhost). The log says `sheet: sheet is off` when either is missing and `sheet: posted the sheet (HTTP 200)` when it works. HTTP 403 means the key or the signature does not match the bot's `BOARD_SHEET_KEY`. |
 | The bot cannot see a card | Discord activity sharing is off for the server | In Discord, open User Settings -> Activity Sharing, turn on "Share my activity", and use "Friends & All Servers". In a large server, also check the server's Privacy Settings -> Activity Status. |
 | A button does not show | The line is not `Label \| https://url`, or the URL is not HTTPS | Fix the line in `mods.txt`; a wrong line adds no button and the log says so once. |

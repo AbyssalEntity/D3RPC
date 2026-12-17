@@ -3,7 +3,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "${1:-$here/..}" && pwd)
-if [ ! -f "$root/src/recomp/src/host/presence_activity.h" ] || [ ! -f "$root/src/windows/host/discord.cpp" ]; then
+if [ ! -f "$root/src/recomp/src/host/presence_activity.h" ] || [ ! -f "$root/src/windows/host/discord.cpp" ] || [ ! -d "$root/blocks" ]; then
     echo "package test: no drop in $root"
     exit 2
 fi
@@ -72,17 +72,28 @@ for name, digest in sums.items():
 
 # Every file in the generated drop tree must be in both zips.
 recomp = os.path.join(root, "src", "recomp")
-drop_files = []
+file_rels = []
 for base, dirs, files in os.walk(recomp):
     dirs.sort()
     files.sort()
     for fn in files:
         rel = os.path.relpath(os.path.join(base, fn), recomp).replace(os.sep, "/")
         if rel != "MANIFEST.txt":
-            drop_files.append(rel)
-drop_files.sort()
-if "src/host/discord.cpp" not in drop_files:
-    problems.append("src/recomp has no src/host/discord.cpp")
+            file_rels.append(rel)
+file_rels.sort()
+block_rels = []
+blocks_dir = os.path.join(root, "blocks")
+for base, dirs, files in os.walk(blocks_dir):
+    dirs.sort()
+    files.sort()
+    for fn in files:
+        rel = os.path.relpath(os.path.join(base, fn), blocks_dir).replace(os.sep, "/")
+        block_rels.append(rel)
+block_rels.sort()
+if "src/host/d3rpc_discord.inc" not in file_rels:
+    problems.append("src/recomp has no src/host/d3rpc_discord.inc")
+if not block_rels:
+    problems.append("blocks has no block source files")
 
 want_version = read(os.path.join(root, "VERSION"))
 want_readme = read(os.path.join(root, "README.txt"))
@@ -93,9 +104,11 @@ want_tool = read(os.path.join(root, "tools", "d3rpc.py"))
 win_only = ["check.cmd", "doctor.cmd", "d3rpc.cmd", "find-data.cmd", "settings.cmd", "install.ps1"]
 want_install_sh = read(os.path.join(root, "tools", "install.sh"))
 want_install_ps1 = read(os.path.join(root, "tools", "install.ps1"))
+want_overlay = read(os.path.join(root, "tools", "overlay.py"))
+want_patches = read(os.path.join(root, "PATCHES.json"))
 zip_names = []
 for name, system, discord_source in (
-        ("D3RPC-linux.zip", "Linux", os.path.join(root, "src", "recomp", "src", "host", "discord.cpp")),
+        ("D3RPC-linux.zip", "Linux", os.path.join(root, "src", "recomp", "src", "host", "d3rpc_discord.inc")),
         ("D3RPC-windows.zip", "Windows", os.path.join(root, "src", "windows", "host", "discord.cpp"))):
     path = os.path.join(dist, name)
     if not os.path.isfile(path):
@@ -112,16 +125,41 @@ for name, system, discord_source in (
         zip_names.append(names)
         held = {n: z.read(n) for n in names}
     for need in ("MANIFEST.txt", "README.txt", "LICENSE", "NOTICE.txt", "VERSION",
-                 "settings/mods.txt", "tools/d3rpc.py", "tools/check.sh",
+                 "settings/mods.txt", "PATCHES.json", "tools/d3rpc.py", "tools/check.sh",
                  "tools/find-data.sh", "tools/settings.sh", "tools/doctor.sh",
-                 "tools/install.sh"):
+                 "tools/install.sh", "tools/overlay.py"):
         if PREFIX + need not in held:
             problems.append("%s lacks %s" % (name, need))
     if held.get(PREFIX + "tools/d3rpc.py") != want_tool:
         problems.append("%s has the wrong tools/d3rpc.py" % name)
     if held.get(PREFIX + "tools/install.sh") != want_install_sh:
         problems.append("%s has the wrong tools/install.sh" % name)
-    for script in ("check.sh", "find-data.sh", "settings.sh", "doctor.sh", "install.sh"):
+    if held.get(PREFIX + "tools/overlay.py") != want_overlay:
+        problems.append("%s has the wrong tools/overlay.py" % name)
+    patches_bytes = held.get(PREFIX + "PATCHES.json")
+    if patches_bytes is None:
+        problems.append("%s lacks PATCHES.json" % name)
+    else:
+        try:
+            patches = __import__("json").loads(patches_bytes.decode("utf-8"))
+        except ValueError as err:
+            problems.append("%s has bad PATCHES.json: %s" % (name, err))
+            patches = {}
+        if patches.get("format") != 1 or patches.get("release") != want_version.decode("utf-8").strip():
+            problems.append("%s PATCHES.json has the wrong format or release" % name)
+        for entry in patches.get("add", []):
+            rel = entry.get("source", "")
+            data = held.get(PREFIX + rel)
+            if data is None or sha256(data.replace(b"\r\n", b"\n")) != entry.get("sha256"):
+                problems.append("%s PATCHES.json does not match %s" % (name, rel))
+        for entry in patches.get("block", []):
+            rel = entry.get("source", "")
+            data = held.get(PREFIX + rel)
+            if data is None or sha256(data.replace(b"\r\n", b"\n")) != entry.get("sha256"):
+                problems.append("%s PATCHES.json does not match %s" % (name, rel))
+        if system == "Linux" and patches_bytes != want_patches:
+            problems.append("%s has PATCHES.json that does not match the repository manifest" % name)
+    for script in ("check.sh", "find-data.sh", "settings.sh", "doctor.sh", "install.sh", "overlay.py"):
         mode = (infos.get(PREFIX + "tools/" + script).external_attr >> 16) & 0o777
         if not mode & 0o111:
             problems.append("%s tools/%s is not executable" % (name, script))
@@ -138,14 +176,25 @@ for name, system, discord_source in (
         elif entry in held:
             problems.append("%s should not hold the Windows tool tools/%s" % (name, cmd))
     listed = set()
-    for rel in drop_files:
-        entry = PREFIX + "src/recomp/" + rel
+    for rel in file_rels:
+        entry = PREFIX + "files/" + rel
         listed.add(entry)
         if entry not in held:
-            problems.append("%s lacks src/recomp/%s" % (name, rel))
+            problems.append("%s lacks files/%s" % (name, rel))
+        elif held[entry] != read(os.path.join(recomp, rel.replace("/", os.sep))):
+            problems.append("%s has the wrong files/%s" % (name, rel))
+    for rel in block_rels:
+        entry = PREFIX + "blocks/" + rel
+        listed.add(entry)
+        if entry not in held:
+            problems.append("%s lacks blocks/%s" % (name, rel))
+        elif held[entry] != read(os.path.join(blocks_dir, rel.replace("/", os.sep))):
+            problems.append("%s has the wrong blocks/%s" % (name, rel))
     for entry in held:
-        if entry.startswith(PREFIX + "src/recomp/") and entry not in listed:
-            problems.append("%s has an extra file under src/recomp: %s" % (name, entry[len(PREFIX):]))
+        if entry.startswith(PREFIX + "files/") and entry not in listed:
+            problems.append("%s has an extra file under files: %s" % (name, entry[len(PREFIX):]))
+        if entry.startswith(PREFIX + "blocks/") and entry not in listed:
+            problems.append("%s has an extra file under blocks: %s" % (name, entry[len(PREFIX):]))
     if held.get(PREFIX + "VERSION") != want_version:
         problems.append("%s has the wrong VERSION" % name)
     if held.get(PREFIX + "README.txt") != want_readme:
@@ -157,8 +206,8 @@ for name, system, discord_source in (
     if held.get(PREFIX + "settings/mods.txt") != want_settings:
         problems.append("%s has the wrong settings/mods.txt" % name)
     want_discord = read(discord_source)
-    if held.get(PREFIX + "src/recomp/src/host/discord.cpp") != want_discord:
-        problems.append("%s does not hold the %s discord.cpp" % (name, system))
+    if held.get(PREFIX + "files/src/host/d3rpc_discord.inc") != want_discord:
+        problems.append("%s does not hold the %s discord code" % (name, system))
     manifest = held.get(PREFIX + "MANIFEST.txt", b"").decode("utf-8", "replace")
     if ("for %s:" % system) not in manifest:
         problems.append("%s MANIFEST.txt does not name %s" % (name, system))

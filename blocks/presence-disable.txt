@@ -1,0 +1,3 @@
+// D3RPC-BEGIN:presence-disable
+#if 0
+// D3RPC-END:presence-disable

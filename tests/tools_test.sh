@@ -29,12 +29,19 @@ sheet: posted the sheet (HTTP 200)
 mods: sheet_key SENTINEL_KEY_7f3a9
 token=SENTINEL_TOKEN_abc
 EOF
-for f in src/host/discord.cpp src/host/presence_activity.h src/host/sheet_json.h \
-         src/host/sheet_post.h src/host/mod_settings.cpp src/mods/presence.cpp \
-         src/mods/d3rpc_options.h src/mods/mod_rows.h src/mods/options_page.inc \
-         src/compat/d3_mod_settings.h; do
+for f in src/host/d3rpc_discord.inc src/host/d3rpc_mod_settings.inc \
+         src/host/presence_activity.h src/host/sheet_json.h \
+         src/host/sheet_post.h src/mods/d3rpc_presence.inc \
+         src/mods/d3rpc_options.h; do
     mkdir -p "$(dirname "$recomp/src/recomp/$f")"
     printf 'test %s\n' "$f" > "$recomp/src/recomp/$f"
+done
+for pair in "src/host/discord.cpp:discord-d3rpc" "src/host/mod_settings.cpp:mod-settings-d3rpc" \
+            "src/compat/d3_mod_settings.h:settings-helper" "src/mods/mod_rows.h:menu-rows-include" \
+            "src/mods/options_page.inc:tooltip" "src/mods/presence.cpp:presence-d3rpc"; do
+    f=${pair%%:*}; tag=${pair##*:}
+    mkdir -p "$(dirname "$recomp/src/recomp/$f")"
+    printf '// D3RPC-BEGIN:%s\n' "$tag" > "$recomp/src/recomp/$f"
 done
 mods_before=$(sha256sum "$data/saves/mods.txt")
 repo_settings_before=$(sha256sum "$root/settings/mods.txt")

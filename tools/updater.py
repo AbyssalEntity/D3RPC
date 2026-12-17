@@ -38,6 +38,8 @@ EXPECTED_ASSETS = [
 ]
 RELEASE_PATHS = [
     "VERSION",
+    "PATCHES.json",
+    "blocks",
     "src/recomp",
     "src/windows",
     "mods",
@@ -56,6 +58,8 @@ RELEASE_PATHS = [
     "tools/install.ps1",
     "tools/package.sh",
     "tools/make-zip.py",
+    "tools/overlay.py",
+    "tools/make_manifest.py",
 ]
 MOD_CHANGE_PATHS = [p for p in RELEASE_PATHS if p != "VERSION"]
 INSTALL_URL = "https://github.com/AbyssalEntity/D3RPC/blob/main/INSTALL.md"
@@ -857,6 +861,7 @@ def run_tests(repo, upstream_dir, env, full=True):
     if full:
         steps += [
             [sys.executable, "tests/sync_test.py"],
+            [sys.executable, "tests/overlay_test.py"],
             [sys.executable, "tests/updater_test.py"],
             [sys.executable, "tests/updater_e2e_test.py"],
         ]
@@ -922,7 +927,8 @@ def current_run_url():
     return ""
 
 def is_allowed_commit_path(rel):
-    return rel == "VERSION" or rel.startswith("src/recomp/") or rel.startswith("src/windows/")
+    return (rel in {"VERSION", "PATCHES.json"} or rel.startswith("src/recomp/")
+            or rel.startswith("src/windows/") or rel.startswith("blocks/"))
 
 def commit_and_push(repo, start_sha, target_version, message):
     status = git(["status", "--porcelain", "--untracked-files=all"], cwd=repo,
@@ -942,7 +948,7 @@ def commit_and_push(repo, start_sha, target_version, message):
         raise PauseRequired("unexpected files changed before commit: %s" % ", ".join(outside[:10]))
     version_path = pathlib.Path(repo) / "VERSION"
     version_path.write_text(target_version + "\n", encoding="utf-8")
-    paths = ["VERSION", "src/recomp", "src/windows"]
+    paths = ["VERSION", "PATCHES.json", "blocks", "src/recomp", "src/windows"]
     git(["add", "-A", "--"] + paths, cwd=repo, capture=True)
     staged = git(["diff", "--cached", "--name-only"], cwd=repo, capture=True, check=False) or ""
     if staged.strip():
@@ -1257,7 +1263,7 @@ def cmd_run(args, gh, repo, upstream, decomp, repo_path, now, run_url):
 
         existing_tag_commit = resolve_remote_tag(repo_path, target_tag)
         if existing_tag_commit:
-            drop_status = git(["status", "--porcelain", "--", "src/recomp", "src/windows"],
+            drop_status = git(["status", "--porcelain", "--", "PATCHES.json", "blocks", "src/recomp", "src/windows"],
                               cwd=repo_path, capture=True) or ""
             needs_commit = target_version != current_raw or bool(drop_status.strip())
             if needs_commit or existing_tag_commit != start_sha:

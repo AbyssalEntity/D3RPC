@@ -1,0 +1,3 @@
+// D3RPC-BEGIN:page-entry
+    D3_MOD_PAGE("Mods: D3RPC", kD3RpcRows, -1, -1),  // PAGE_D3RPC
+// D3RPC-END:page-entry

@@ -1,0 +1,4 @@
+// D3RPC-BEGIN:mod-settings-d3rpc
+#endif
+#include "d3rpc_mod_settings.inc"
+// D3RPC-END:mod-settings-d3rpc

@@ -1,0 +1,5 @@
+// D3RPC-BEGIN:presence-d3rpc
+#endif
+
+#include "d3rpc_presence.inc"
+// D3RPC-END:presence-d3rpc
