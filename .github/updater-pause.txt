@@ -1,0 +1,7 @@
+AUTO UPDATES PAUSED
+Time: 2026-12-17 00:12 UTC
+Reason: check failed: ./tests/install_test.sh
+Workflow run: https://github.com/AbyssalEntity/D3RPC/actions/runs/49938542245
+
+Automatic and manual updater runs stop while this file exists. Fix the cause,
+then delete this file on main (or delete it in a commit) to let updates run again.
