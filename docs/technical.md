@@ -77,7 +77,12 @@ every kill. A jump of more than three shows at once. A party count is exact.
 however long the player stands still: there the first line stays the place it is in.
 
 In the menus there is no difficulty, so `small_image` and `small_text` are left out.
-They appear in a world.
+They appear in a world. `discord_hide_menus = 1` clears the presence instead of
+showing `In the menus`. `discord_private = 1` keeps the Discord card to
+`Playing Diablo III` and sends no area, class, level, Paragon or progress. The
+sheet is separate: it still sends its full fields when `sheet_url` and
+`sheet_key` are set. Remove those two lines, or use the bot's privacy commands,
+to stop or hide the sheet.
 
 ## Buttons on the card
 
@@ -127,23 +132,34 @@ fails before a release is published, and a future sheet version needs no new bot
 
 The host thread posts the JSON when it changes, and again every 60 to 90 seconds so the
 bot, which keeps a sheet for five minutes, still has a live one. The request is
-`POST <sheet_url>` with `X-Sheet-Key` and `Content-Type: application/json`; the
-response's status is all that is read. A failure or a 5xx gets one more try five seconds
-later, because a remote sheet host can sleep when idle and its first request can be
-slow. The first success, and the first failure, each write one `sheet:` line to the game
-log; a repeated failure stays quiet until it works again.
+`POST <sheet_url>` with `X-Sheet-Key`, `X-Sheet-Time`, `X-Sheet-Signature` and
+`Content-Type: application/json`; the response's status is all that is read.
+`X-Sheet-Time` is the Unix time in seconds and `X-Sheet-Signature` is
+lowercase hex HMAC-SHA256 with `sheet_key` over `<X-Sheet-Time>\n<raw-body>`.
+The bot accepts the old key-only request when neither header is present and
+requires a valid signature (within 300 seconds) when either header is present.
+It also accepts comma-separated keys from `BOARD_SHEET_KEYS` so a key can be
+rotated without a gap, and limits posts by IP (`BOARD_SHEET_RATE`, default 60 a
+minute) and by user id (`BOARD_SHEET_USER_RATE`, default 30 a minute).
+A failure or a 5xx gets one more try five seconds later, because a remote sheet
+host can sleep when idle and its first request can be slow. The first success, and
+the first failure, each write one `sheet:` line to the game log; a repeated
+failure stays quiet until it works again.
 
 With no `sheet_url` or no `sheet_key`, the sheet is off: one `sheet:` line says
 `sheet: sheet is off (needs sheet_url and sheet_key in mods.txt)`, `d3_sheet(NULL)`
 clears the sheet, and nothing is built or sent. With no Discord user id, one `sheet:`
 line says the sheet waits. The user id comes from the Discord program, so the sheet
-also needs `discord = 1` and Discord running. A menus screen clears it too, so
-`/player` does not show the gear of a hero that is no longer loaded.
+also needs `discord = 1` and Discord running. A menus screen, a hero change or a
+lost Discord connection calls `d3_sheet(NULL)`; the host then sends a signed
+`{"v":2,"user":"...","clear":true}` request so the bot drops the old sheet at
+once instead of keeping it for five minutes.
 
 The network code adds no link library or build edit. On Linux, `sheet_post.h` loads
 the system TLS library with `dlopen` and checks the certificate and the host name; a
 system without it logs one line and sends nothing. On Windows it loads the system HTTP
-library. The address must be `https://` or `http://`; the public bot is HTTPS.
+library. The address must be `https://`; `http://` is accepted only for `localhost`
+or `127.0.0.1`, for a local bot.
 
 ## The mission-name guard
 

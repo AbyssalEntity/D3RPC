@@ -270,6 +270,8 @@ def cmd_check(args):
     app = read_mods_value(mods, "discord_app")
     image = read_mods_value(mods, "discord_image")
     acts = read_mods_value(mods, "discord_act_images")
+    private = read_mods_value(mods, "discord_private")
+    hide_menus = read_mods_value(mods, "discord_hide_menus")
     on = read_mods_value(mods, "discord")
     sheet_url = read_mods_value(mods, "sheet_url")
     sheet_key = read_mods_value(mods, "sheet_key")
@@ -279,6 +281,10 @@ def cmd_check(args):
     out.append("discord_image      %s" % (image if image else "(not set: no large picture)"))
     out.append("discord_act_images %s   (1: act1..act5 take over the large picture)"
                % (acts if acts else "0"))
+    out.append("discord_private    %s   (1: only Playing Diablo III on the profile)"
+               % (private if private else "0"))
+    out.append("discord_hide_menus %s   (1: no Discord card in the menus)"
+               % (hide_menus if hide_menus else "0"))
     out.append("sheet_url          %s"
                % (sheet_url if sheet_url else "(not set: the sheet is off)"))
     if sheet_key:
@@ -450,6 +456,8 @@ def cmd_doctor(args):
         app = read_mods_value(mods, "discord_app")
         image = read_mods_value(mods, "discord_image")
         acts = read_mods_value(mods, "discord_act_images")
+        private = read_mods_value(mods, "discord_private")
+        hide_menus = read_mods_value(mods, "discord_hide_menus")
         language = read_mods_value(mods, "discord_language")
         sheet_url = read_mods_value(mods, "sheet_url")
         sheet_key = read_mods_value(mods, "sheet_key")
@@ -458,6 +466,8 @@ def cmd_doctor(args):
         out.append("  discord_app        %s" % (app if app else "(not set)"))
         out.append("  discord_image      %s" % (image if image else "(not set)"))
         out.append("  discord_act_images %s" % (acts if acts else "(not set)"))
+        out.append("  discord_private    %s" % (private if private else "(not set)"))
+        out.append("  discord_hide_menus %s" % (hide_menus if hide_menus else "(not set)"))
         out.append("  discord_language   %s" % (language if language else "(not set)"))
         out.append("  sheet_url          %s" % (sheet_url if sheet_url else "(not set)"))
         if sheet_key:
@@ -714,6 +724,9 @@ def settings_list(mods):
             sys.stdout.write(line + "\n")
     return True
 
+def onoff(value):
+    return "on" if (value or "").strip().lower() in ("1", "on", "yes", "true") else "off"
+
 def settings_menu(mods):
     while True:
         on = read_mods_value(mods, "discord")
@@ -730,7 +743,9 @@ def settings_menu(mods):
         sys.stdout.write("  3  act pictures       %s\n" % read_mods_value(mods, "discord_act_images"))
         sys.stdout.write("  4  name language      %s\n" % read_mods_value(mods, "discord_language"))
         sys.stdout.write("  5  the application    %s\n" % read_mods_value(mods, "discord_app"))
-        sys.stdout.write("  6  show every setting\n")
+        sys.stdout.write("  6  private presence   %s\n" % onoff(read_mods_value(mods, "discord_private")))
+        sys.stdout.write("  7  hide in menus      %s\n" % onoff(read_mods_value(mods, "discord_hide_menus")))
+        sys.stdout.write("  8  show every setting\n")
         sys.stdout.write("  0  done\n")
         sys.stdout.write("Choose a number: ")
         sys.stdout.flush()
@@ -761,6 +776,14 @@ def settings_menu(mods):
             settings_set(mods, "discord_app",
                          ask("Application id (a number)", read_mods_value(mods, "discord_app")))
         elif choice == "6":
+            now = onoff(read_mods_value(mods, "discord_private"))
+            settings_set(mods, "discord_private", "0" if now == "on" else "1")
+            sys.stdout.write("private presence is %s\n" % ("off" if now == "on" else "on"))
+        elif choice == "7":
+            now = onoff(read_mods_value(mods, "discord_hide_menus"))
+            settings_set(mods, "discord_hide_menus", "0" if now == "on" else "1")
+            sys.stdout.write("hide in menus is %s\n" % ("off" if now == "on" else "on"))
+        elif choice == "8":
             sys.stdout.write("\n")
             settings_list(mods)
         elif choice in ("0", ""):

@@ -3,6 +3,10 @@
 static const char * const kD3RpcRows[][3] = {
     {"Discord presence", "on discord",
      "Show your hero on your Discord profile. Needs the Discord program running."},
+    {"Private presence", "on discord_private",
+     "Show only Playing Diablo III on your Discord profile. The hero, area and progress stay hidden."},
+    {"Hide in menus", "on discord_hide_menus",
+     "Show no Discord card while you are in the menus."},
     {"ACT and Rift images", "on discord_act_images",
      "Use the act or rift picture instead of the large picture below, when the hero is in an act or rift."},
     {"Large picture", "set discord_image game=Game|act1=Act I|act2=Act II|act3=Act III|act4=Act IV|act5=Act V|rift=Rift",

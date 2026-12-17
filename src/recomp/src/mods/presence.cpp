@@ -416,9 +416,14 @@ void D3ModPresenceUpdate()
         {
             s_flMenusSince = flNow;
         }
+        d3_sheet(NULL);
+        if (d3_mod_on("discord_hide_menus"))
+        {
+            d3_presence(NULL);
+            return;
+        }
         const bool bIdle = flNow - s_flMenusSince >= 300.0;
         const D3PresenceActivity tMenus = {bIdle ? "Idle in the menus" : "In the menus", "", 0, 0, NULL, NULL, NULL, NULL};
-        d3_sheet(NULL);
         d3_presence(&tMenus);
         return;
     }
@@ -502,7 +507,31 @@ void D3ModPresenceUpdate()
     {
         D3PresenceAddPart(szWho, sizeof szWho, "HC");
     }
+    {
+        static char s_szLastHero[64];
+        static bool s_bHadHero;
+        const char * szHero = ptPlayer ? PlayerGetHeroName(*ptPlayer).str() : NULL;
+        if (!szHero)
+        {
+            szHero = "";
+        }
+        if (strncmp(szHero, s_szLastHero, sizeof s_szLastHero - 1) != 0)
+        {
+            if (s_bHadHero && s_szLastHero[0])
+            {
+                d3_sheet(NULL);
+            }
+            snprintf(s_szLastHero, sizeof s_szLastHero, "%s", szHero);
+            s_bHadHero = s_bHadHero || szHero[0] != 0;
+        }
+    }
     sUpdateSheet(*ptACD, ptPlayer, eClass, nLevel, nParagon);
+    if (d3_mod_on("discord_private"))
+    {
+        const D3PresenceActivity tPrivate = {"Playing Diablo III", "", 0, 0, "", "", "", ""};
+        d3_presence(&tPrivate);
+        return;
+    }
 
     char szMission[96] = "";
     if (snoLevelArea != SNO_NONE)

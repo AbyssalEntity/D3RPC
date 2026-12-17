@@ -1,6 +1,10 @@
 D3RPC pictures
 ==============
 
+D3RPC is an unofficial fan project. It is not affiliated with, endorsed by, or
+sponsored by Blizzard Entertainment. Diablo III and its art are property of
+Blizzard Entertainment.
+
 You only need these if you make your own Discord application. The application the
 mod uses by default (962491557716566056) already holds every picture, uploaded
 under the key of the same file name.
@@ -29,4 +33,6 @@ LICENSE AND OWNERSHIP
   These pictures are not covered by the GPL. They are cut from screens of the
   owner's own copy of the game, for their own profile and for anyone playing the
   same game. Diablo III and its art are property of Blizzard Entertainment. Do
-  not sell the pictures. See NOTICE.txt in this zip (or at the repository root).
+  not sell the pictures. To request removal of a picture, open an issue at
+  https://github.com/AbyssalEntity/D3RPC/issues.
+  See NOTICE.txt in this zip (or at the repository root).

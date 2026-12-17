@@ -34,6 +34,14 @@ USE_PLAYER = "575"
 USE_RANKS_HC = "576"
 USE_RANKS_SC = "577"
 USE_PLAYER_V2 = "578"
+USE_GEAR = "579"
+USE_SKILLS = "580"
+USE_COMPARE = "581"
+USE_BOARD_COMPACT = "582"
+USE_PRIVACY_HIDE = "583"
+USE_BOARD_HIDDEN = "584"
+USE_PRIVACY_SHOW = "585"
+USE_FORGET = "586"
 
 connections = 0
 
@@ -146,7 +154,7 @@ async def gateway(websocket):
 
     await websocket.send(ready([GUILD]))
     await websocket.send(guild_create(
-        GUILD, [member("2", "Tide")],
+        GUILD, [member("2", "Tide"), member("1", "Arno")],
         [presence("2", "Tide", [card("Greater Rift 87", "Barb · LVL 70 · Paragon 812 · HC",
                                      assets={"large_image": "game",
                                              "small_image": "diff_torment13"})])]))
@@ -182,6 +190,19 @@ async def gateway(websocket):
     await asyncio.sleep(4.5)
     await websocket.send(use(USE_PLAYER_V2, "player", [{"name": "member", "value": "2"}]))
     await asyncio.sleep(0.4)
+    for interaction_id, name, options in (
+            (USE_GEAR, "gear", [{"name": "member", "value": "2"}]),
+            (USE_SKILLS, "skills", [{"name": "member", "value": "2"}]),
+            (USE_COMPARE, "compare", [{"name": "member", "value": "2"},
+                                        {"name": "other", "value": "1"}]),
+            (USE_BOARD_COMPACT, "board", [{"name": "compact", "value": True}]),
+            (USE_PRIVACY_HIDE, "privacy", [{"name": "action", "value": "hide"}]),
+            (USE_BOARD_HIDDEN, "board", []),
+            (USE_PRIVACY_SHOW, "privacy", [{"name": "action", "value": "show"}]),
+            (USE_FORGET, "forget-me", [])):
+        await websocket.send(use(interaction_id, name, options))
+        await asyncio.sleep(0.3)
+    await asyncio.sleep(0.4)
     await websocket.send(json.dumps({"op": 0, "t": "GUILD_DELETE", "s": 10,
                                      "d": {"id": GUILD}}))
     await listen(websocket, session=session)
@@ -201,9 +222,10 @@ async def callback(request):
     body = await request.json()
     content = (body.get("data") or {}).get("content", "")
     flags = (body.get("data") or {}).get("flags", 0)
-    print("CALLBACK %s type=%s flags=%s %s" % (
-        request.match_info.get("id"), body.get("type"), flags, content.replace("\n", " | ")),
-        flush=True)
+    allowed = ((body.get("data") or {}).get("allowed_mentions") or {}).get("parse")
+    print("CALLBACK %s type=%s flags=%s allowed=%s %s" % (
+        request.match_info.get("id"), body.get("type"), flags, allowed,
+        content.replace("\n", " | ")), flush=True)
     def flat(text):
         return str(text or "").replace("\n", " / ")
 

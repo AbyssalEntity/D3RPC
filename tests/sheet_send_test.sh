@@ -84,25 +84,45 @@ check_sheet_off()
 start_server "$work/port1" "$work/log1"
 port=$(cat "$work/port1")
 TEST_SHEET_URL="https://localhost:$port/sheet" TEST_SHEET_KEY="test-key-123" \
-    TEST_SHEET_WAIT=3 SSL_CERT_FILE="$work/cert.pem" "$work/sheet_send_test"
+    TEST_SHEET_WAIT=2 TEST_SHEET_CLEAR=1 SSL_CERT_FILE="$work/cert.pem" "$work/sheet_send_test"
 stop_server
 python3 - "$work/log1" <<'PY'
+import hashlib
+import hmac
 import json
 import sys
 
 requests = [json.loads(line) for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
 bad = []
-if len(requests) != 1:
-    bad.append("wanted one request, got %d" % len(requests))
-else:
-    request = requests[0]
+key = "test-key-123"
+
+def signed_problem(request):
     headers = request["headers"]
+    stamp = headers.get("x-sheet-time", "")
+    signature = headers.get("x-sheet-signature", "")
+    if not stamp.isdigit():
+        return "X-Sheet-Time is %r" % stamp
+    expected = hmac.new(key.encode("utf-8"), (stamp + "\n").encode("ascii") +
+                        request["body"].encode("utf-8"), hashlib.sha256).hexdigest()
+    if signature != expected:
+        return "X-Sheet-Signature is %r, wanted %r" % (signature, expected)
+    return ""
+
+if len(requests) != 2:
+    bad.append("wanted the sheet and the clear, got %d request(s)" % len(requests))
+for at, request in enumerate(requests):
+    problem = signed_problem(request)
+    if problem:
+        bad.append("request %d: %s" % (at + 1, problem))
     if request["method"] != "POST":
-        bad.append("the method is %r" % request["method"])
+        bad.append("request %d method is %r" % (at + 1, request["method"]))
     if request["path"] != "/sheet":
-        bad.append("the path is %r" % request["path"])
-    if headers.get("x-sheet-key") != "test-key-123":
-        bad.append("X-Sheet-Key is %r" % headers.get("x-sheet-key"))
+        bad.append("request %d path is %r" % (at + 1, request["path"]))
+    if request["headers"].get("x-sheet-key") != key:
+        bad.append("request %d X-Sheet-Key is %r" % (at + 1, request["headers"].get("x-sheet-key")))
+request = requests[0] if requests else {}
+if request:
+    headers = request["headers"]
     if headers.get("content-type") != "application/json":
         bad.append("Content-Type is %r" % headers.get("content-type"))
     try:
@@ -142,10 +162,18 @@ else:
             bad.append("the second item is %r" % items[1])
         if len(request["body"].encode("utf-8")) > 16384:
             bad.append("the body is over the 16 KB cap")
+if len(requests) >= 2:
+    try:
+        clear_body = json.loads(requests[1]["body"])
+    except ValueError:
+        clear_body = None
+        bad.append("the clear body is not JSON: %r" % requests[1]["body"][:120])
+    if clear_body is not None and clear_body != {"v": 2, "user": "246810121416182022", "clear": True}:
+        bad.append("the clear body is %r" % clear_body)
 if bad:
     print("FAIL: " + "; ".join(bad))
     sys.exit(1)
-print("sheet send test: ok, one signed POST of the 13-item sheet")
+print("sheet send test: ok, one signed POST of the 13-item sheet and one signed clear")
 PY
 
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=otherhost \

@@ -1,7 +1,8 @@
-# D3RPC: these four lines go in <data folder>/saves/mods.txt
+# D3RPC: these lines go in <data folder>/saves/mods.txt
 # (the file the game makes on its first start; keep any lines already in it).
-# Discord presence, ACT and Rift images, the large picture and the difficulty
-# language can also be changed in the game's Mods > D3RPC page.
+# Discord presence, Private presence, Hide in menus, ACT and Rift images, the
+# large picture and the difficulty language can also be changed in the game's
+# Mods > D3RPC page.
 # <data folder> is "recompdata" beside the launcher, unless the setup used --data.
 # On/off settings are off for empty, 0, -, off or false (any letter case);
 # any other value is on.
@@ -9,6 +10,11 @@ discord = 1
 discord_app = 962491557716566056
 discord_image = game
 discord_act_images = 0
+# Private presence shows only "Playing Diablo III" on the profile (the Discord
+# card only; the sheet below is separate). Hide in menus shows no card while you
+# are in the menus.
+#discord_private = 1
+#discord_hide_menus = 1
 
 # The sheet for the D3RPC board bot: with both lines set, the game posts the
 # loaded hero's name, four numbers, 13 item names and the sheet v2 fields (class,
@@ -18,8 +24,10 @@ discord_act_images = 0
 # and nothing leaves the computer for it. The current bot reads sheet v1, v2
 # and newer v2-compatible sheets.
 # With an old bot, update the bot before this mod (an old bot refuses sheet v2).
-# sheet_url is the bot's web address with /sheet at the end; sheet_key is the
-# same long word as BOARD_SHEET_KEY on the bot.
+# sheet_url is the bot's web address with /sheet at the end; it must start with
+# https:// (http:// is accepted only for localhost or 127.0.0.1). sheet_key is
+# the same long word as BOARD_SHEET_KEY on the bot. The game signs each post
+# with X-Sheet-Time and X-Sheet-Signature (HMAC-SHA256).
 #sheet_url = https://<bot-host>/sheet
 #sheet_key = <BOARD_SHEET_KEY>
 

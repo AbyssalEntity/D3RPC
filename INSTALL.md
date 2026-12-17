@@ -109,9 +109,9 @@ offline. If a one-line download fails, use the release files from Download above
 
 ## Settings
 
-The in-game **Mods > D3RPC** page changes Discord presence, ACT and Rift images,
-Large picture and Difficulty language. The sheet, buttons and `discord_app` stay in
-`saves/mods.txt`.
+The in-game **Mods > D3RPC** page changes Discord presence, Private presence,
+Hide in menus, ACT and Rift images, Large picture and Difficulty language. The
+sheet, buttons and `discord_app` stay in `saves/mods.txt`.
 
 Add or change these lines in `<data folder>/saves/mods.txt`. Keep other lines in that
 file as they are.
@@ -122,10 +122,12 @@ file as they are.
 | `discord_app = 962491557716566056` | The Discord application the presence shows under. |
 | `discord_image = game` | The large picture's key. |
 | `discord_act_images = 0` | `1` shows the act's art (`act1`..`act5`) or `rift` instead. |
+| `discord_private = 0` | `1` shows only `Playing Diablo III` on your Discord profile (the sheet is separate). |
+| `discord_hide_menus = 0` | `1` shows no Discord card while you are in the menus. |
 | `discord_language = de` | The difficulty name's language. Leave it out for English. |
 | `diff_name_torment6 = ...` | One difficulty's name set by hand. It wins over the language. |
-| `sheet_url = https://.../sheet` | The D3RPC board bot's sheet endpoint. Leave it out to send nothing. |
-| `sheet_key = ...` | The key the bot checks (`BOARD_SHEET_KEY`). Both sheet lines are needed. |
+| `sheet_url = https://.../sheet` | The D3RPC board bot's sheet endpoint. Must start with `https://` (`http://` only for localhost). Leave it out to send nothing. |
+| `sheet_key = ...` | The key the bot checks (`BOARD_SHEET_KEY`), used to sign each post. Both sheet lines are needed. |
 | `discord_button2 = Join \| https://...` | Optional card button: the server invite. This is the useful one. |
 | `discord_button1 = ... \| https://...` | Optional second card button. |
 
@@ -152,8 +154,10 @@ level, Paragon, Hardcore, season, play time, gold and blood shards, this session
 monster, elite and gold counts, party names (sent, but `/player` does not show
 them), character-sheet stats, the six active skills with runes and four passives,
 and each item's quality, ancient and primal flags. The request is
-`POST <sheet_url>` with the key in the `X-Sheet-Key` header. Discord's `/player`
-then shows the stats, skills, progress and gear marks.
+`POST <sheet_url>` with `X-Sheet-Key`, `X-Sheet-Time` and `X-Sheet-Signature`
+headers (HMAC-SHA256 over the time, a newline and the exact body). Discord's
+`/player` then shows the stats, skills, progress and gear marks. `sheet_url` must
+start with `https://`; `http://` is accepted only for localhost or 127.0.0.1.
 
 The current bot reads sheet v1, v2 and later v2-compatible versions. A later
 version keeps the v2 field names and meanings and adds optional fields, which
@@ -161,8 +165,14 @@ the bot ignores, so a future mod release does not need a new bot. An old bot
 refuses v2; with an old bot, update the bot before this mod. The body is at most
 16 KB. Hero deaths are not sent yet.
 
-It posts when the sheet changes and again every 60 to 90 seconds. The bot keeps one
-for five minutes. With either line missing, nothing is built and nothing leaves the
+`discord_private` changes only the Discord card; the sheet still sends its full
+fields when both sheet lines are set. To stop the sheet, remove those lines or
+use the bot's `/privacy` and `/forget-me` commands.
+
+It posts when the sheet changes and again every 60 to 90 seconds. The game also
+sends a signed clear request when you go to the menus, change hero or lose the
+Discord connection, so the bot drops the old sheet at once. The bot keeps one for
+five minutes. With either line missing, nothing is built and nothing leaves the
 computer for it. It needs `discord = 1` and the Discord program running, because the
 sheet is keyed by the user id Discord gives the game. It reads no save file and
 sends no item stats or tooltips. Linux needs the system TLS library at run time;
@@ -252,7 +262,7 @@ secret before you post it in an issue.
 | The card stops updating | Discord stayed open but stopped showing the card | Wait up to 15 minutes: the mod rechecks Discord and sends the card again. If it still does not show, check Activity Sharing below. |
 | The Windows zip on Linux | A Windows named pipe cannot reach a Linux Discord socket | Use `D3RPC-linux.zip`. |
 | The build fails | The drop files do not match your NSD3Recomp source | Use the zip from the newest release, copy its `src` folder again, and rebuild. |
-| `/player` shows no gear | `sheet_url` or `sheet_key` is missing or wrong, or the mod has no Discord user id | Set both sheet lines in `mods.txt`. The log says `sheet: sheet is off` when either is missing and `sheet: posted the sheet (HTTP 200)` when it works. HTTP 403 means the key does not match the bot's `BOARD_SHEET_KEY`. |
+| `/player` shows no gear | `sheet_url` or `sheet_key` is missing or wrong, or the mod has no Discord user id | Set both sheet lines in `mods.txt`; `sheet_url` must use `https://` (except localhost). The log says `sheet: sheet is off` when either is missing and `sheet: posted the sheet (HTTP 200)` when it works. HTTP 403 means the key or the signature does not match the bot's `BOARD_SHEET_KEY`. |
 | The bot cannot see a card | Discord activity sharing is off for the server | In Discord, open User Settings -> Activity Sharing, turn on "Share my activity", and use "Friends & All Servers". In a large server, also check the server's Privacy Settings -> Activity Status. |
 | A button does not show | The line is not `Label \| https://url`, or the URL is not HTTPS | Fix the line in `mods.txt`; a wrong line adds no button and the log says so once. |
 | Need a report for an issue | You need one file with the facts | Run `./tools/doctor.sh` (Windows: `tools\doctor.cmd`; add the data folder and NSD3Recomp folder when it cannot find them) and paste the report. Hide `sheet_key` and any bot token. |

@@ -185,6 +185,11 @@ inline bool ParseUrl(const char * szUrl, ParsedUrl & tUrl, char * szWhy, size_t 
         }
         tUrl.nPort = nPort;
     }
+    if (!tUrl.bHttps && strcmp(tUrl.szHost, "localhost") != 0 && strcmp(tUrl.szHost, "127.0.0.1") != 0)
+    {
+        snprintf(szWhy, cbWhy, "sheet_url must use https:// (http:// only for localhost)");
+        return false;
+    }
     if (!szSlash)
     {
         snprintf(tUrl.szPath, sizeof tUrl.szPath, "/");
@@ -228,6 +233,180 @@ inline bool KeyOk(const char * szKey, char * szWhy, size_t cbWhy)
     return true;
 }
 
+inline uint32_t ShaRor(uint32_t x, unsigned n)
+{
+    return (x >> n) | (x << (32 - n));
+}
+
+struct Sha256
+{
+    uint32_t h[8];
+    uint64_t bits;
+    unsigned char buf[64];
+    size_t len;
+
+    void Init()
+    {
+        h[0] = 0x6a09e667u; h[1] = 0xbb67ae85u; h[2] = 0x3c6ef372u; h[3] = 0xa54ff53au;
+        h[4] = 0x510e527fu; h[5] = 0x9b05688cu; h[6] = 0x1f83d9abu; h[7] = 0x5be0cd19u;
+        bits = 0;
+        len = 0;
+    }
+
+    void Block(const unsigned char * p)
+    {
+        static const uint32_t k[64] = {
+            0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu, 0x59f111f1u,
+            0x923f82a4u, 0xab1c5ed5u, 0xd807aa98u, 0x12835b01u, 0x243185beu, 0x550c7dc3u,
+            0x72be5d74u, 0x80deb1feu, 0x9bdc06a7u, 0xc19bf174u, 0xe49b69c1u, 0xefbe4786u,
+            0x0fc19dc6u, 0x240ca1ccu, 0x2de92c6fu, 0x4a7484aau, 0x5cb0a9dcu, 0x76f988dau,
+            0x983e5152u, 0xa831c66du, 0xb00327c8u, 0xbf597fc7u, 0xc6e00bf3u, 0xd5a79147u,
+            0x06ca6351u, 0x14292967u, 0x27b70a85u, 0x2e1b2138u, 0x4d2c6dfcu, 0x53380d13u,
+            0x650a7354u, 0x766a0abbu, 0x81c2c92eu, 0x92722c85u, 0xa2bfe8a1u, 0xa81a664bu,
+            0xc24b8b70u, 0xc76c51a3u, 0xd192e819u, 0xd6990624u, 0xf40e3585u, 0x106aa070u,
+            0x19a4c116u, 0x1e376c08u, 0x2748774cu, 0x34b0bcb5u, 0x391c0cb3u, 0x4ed8aa4au,
+            0x5b9cca4fu, 0x682e6ff3u, 0x748f82eeu, 0x78a5636fu, 0x84c87814u, 0x8cc70208u,
+            0x90befffau, 0xa4506cebu, 0xbef9a3f7u, 0xc67178f2u,
+        };
+        uint32_t w[64];
+        for (int i = 0; i < 16; i++)
+        {
+            w[i] = (static_cast<uint32_t>(p[i * 4]) << 24) |
+                   (static_cast<uint32_t>(p[i * 4 + 1]) << 16) |
+                   (static_cast<uint32_t>(p[i * 4 + 2]) << 8) |
+                   static_cast<uint32_t>(p[i * 4 + 3]);
+        }
+        for (int i = 16; i < 64; i++)
+        {
+            const uint32_t s0 = ShaRor(w[i - 15], 7) ^ ShaRor(w[i - 15], 18) ^ (w[i - 15] >> 3);
+            const uint32_t s1 = ShaRor(w[i - 2], 17) ^ ShaRor(w[i - 2], 19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+        }
+        uint32_t a = h[0], b = h[1], c = h[2], d = h[3];
+        uint32_t e = h[4], f = h[5], g = h[6], hh = h[7];
+        for (int i = 0; i < 64; i++)
+        {
+            const uint32_t s1 = ShaRor(e, 6) ^ ShaRor(e, 11) ^ ShaRor(e, 25);
+            const uint32_t ch = (e & f) ^ ((~e) & g);
+            const uint32_t t1 = hh + s1 + ch + k[i] + w[i];
+            const uint32_t s0 = ShaRor(a, 2) ^ ShaRor(a, 13) ^ ShaRor(a, 22);
+            const uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
+            const uint32_t t2 = s0 + maj;
+            hh = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;
+        }
+        h[0] += a; h[1] += b; h[2] += c; h[3] += d;
+        h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+    }
+
+    void Update(const void * data, size_t n)
+    {
+        const unsigned char * p = static_cast<const unsigned char *>(data);
+        bits += static_cast<uint64_t>(n) * 8;
+        while (n)
+        {
+            size_t take = 64 - len;
+            if (take > n)
+            {
+                take = n;
+            }
+            memcpy(buf + len, p, take);
+            len += take;
+            p += take;
+            n -= take;
+            if (len == 64)
+            {
+                Block(buf);
+                len = 0;
+            }
+        }
+    }
+
+    void Final(unsigned char out[32])
+    {
+        const uint64_t saved = bits;
+        unsigned char pad[64];
+        memset(pad, 0, sizeof pad);
+        pad[0] = 0x80;
+        Update(pad, len < 56 ? 56 - len : 120 - len);
+        unsigned char tail[8];
+        for (int i = 0; i < 8; i++)
+        {
+            tail[7 - i] = static_cast<unsigned char>(saved >> (8 * i));
+        }
+        Update(tail, 8);
+        for (int i = 0; i < 8; i++)
+        {
+            out[i * 4] = static_cast<unsigned char>(h[i] >> 24);
+            out[i * 4 + 1] = static_cast<unsigned char>(h[i] >> 16);
+            out[i * 4 + 2] = static_cast<unsigned char>(h[i] >> 8);
+            out[i * 4 + 3] = static_cast<unsigned char>(h[i]);
+        }
+    }
+};
+
+inline std::string Hex32(const unsigned char * p)
+{
+    static const char * const hex = "0123456789abcdef";
+    std::string s(64, '0');
+    for (int i = 0; i < 32; i++)
+    {
+        s[static_cast<size_t>(i * 2)] = hex[p[i] >> 4];
+        s[static_cast<size_t>(i * 2 + 1)] = hex[p[i] & 15];
+    }
+    return s;
+}
+
+inline long long SheetTimeNow()
+{
+    return static_cast<long long>(std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count());
+}
+
+inline std::string SheetSignature(const char * szKey, long long nTime, const char * szBody, size_t cbBody)
+{
+    unsigned char keyBlock[64];
+    memset(keyBlock, 0, sizeof keyBlock);
+    const size_t cbKey = strlen(szKey);
+    if (cbKey > sizeof keyBlock)
+    {
+        Sha256 hash;
+        hash.Init();
+        hash.Update(szKey, cbKey);
+        hash.Final(keyBlock);
+    }
+    else
+    {
+        memcpy(keyBlock, szKey, cbKey);
+    }
+    unsigned char innerKey[64];
+    unsigned char outerKey[64];
+    for (size_t i = 0; i < sizeof keyBlock; i++)
+    {
+        innerKey[i] = static_cast<unsigned char>(keyBlock[i] ^ 0x36);
+        outerKey[i] = static_cast<unsigned char>(keyBlock[i] ^ 0x5c);
+    }
+    char szTime[32];
+    snprintf(szTime, sizeof szTime, "%lld", nTime);
+    Sha256 inner;
+    inner.Init();
+    inner.Update(innerKey, sizeof innerKey);
+    inner.Update(szTime, strlen(szTime));
+    inner.Update("\n", 1);
+    if (cbBody)
+    {
+        inner.Update(szBody, cbBody);
+    }
+    unsigned char innerDigest[32];
+    inner.Final(innerDigest);
+    Sha256 outer;
+    outer.Init();
+    outer.Update(outerKey, sizeof outerKey);
+    outer.Update(innerDigest, sizeof innerDigest);
+    unsigned char digest[32];
+    outer.Final(digest);
+    return Hex32(digest);
+}
+
 inline std::string BuildRequest(const ParsedUrl & tUrl, const char * szKey, const char * szBody, size_t cbBody)
 {
     char szHost[300];
@@ -241,6 +420,10 @@ inline std::string BuildRequest(const ParsedUrl & tUrl, const char * szKey, cons
     }
     char szNumber[32];
     snprintf(szNumber, sizeof szNumber, "%llu", static_cast<unsigned long long>(cbBody));
+    const long long nTime = SheetTimeNow();
+    const std::string sSignature = SheetSignature(szKey, nTime, szBody, cbBody);
+    char szTime[32];
+    snprintf(szTime, sizeof szTime, "%lld", nTime);
     std::string sRequest;
     sRequest += "POST ";
     sRequest += tUrl.szPath;
@@ -248,6 +431,10 @@ inline std::string BuildRequest(const ParsedUrl & tUrl, const char * szKey, cons
     sRequest += szHost;
     sRequest += "\r\nUser-Agent: D3RPC\r\nAccept: application/json\r\nContent-Type: application/json\r\nX-Sheet-Key: ";
     sRequest += szKey;
+    sRequest += "\r\nX-Sheet-Time: ";
+    sRequest += szTime;
+    sRequest += "\r\nX-Sheet-Signature: ";
+    sRequest += sSignature;
     sRequest += "\r\nContent-Length: ";
     sRequest += szNumber;
     sRequest += "\r\nConnection: close\r\n\r\n";
@@ -424,7 +611,11 @@ inline int HttpPost(const ParsedUrl & tUrl, const char * szKey, const char * szB
     }
     if (bOk)
     {
-        const std::wstring sHeaders = L"Content-Type: application/json\r\nX-Sheet-Key: " + sKey + L"\r\n";
+        const long long nTime = SheetTimeNow();
+        const std::wstring sTime = Wide(std::to_string(nTime).c_str());
+        const std::wstring sSignature = Wide(SheetSignature(szKey, nTime, szBody, cbBody).c_str());
+        const std::wstring sHeaders = L"Content-Type: application/json\r\nX-Sheet-Key: " + sKey +
+            L"\r\nX-Sheet-Time: " + sTime + L"\r\nX-Sheet-Signature: " + sSignature + L"\r\n";
         bOk = ptApi->SendRequest(hRequest, sHeaders.c_str(), static_cast<DWORD>(-1),
                                  const_cast<char *>(szBody), static_cast<DWORD>(cbBody),
                                  static_cast<DWORD>(cbBody), 0) != FALSE;
@@ -970,7 +1161,8 @@ inline void SheetRun()
         lock.unlock();
         const char * szUrl = d3_mod_str("sheet_url");
         const char * szKey = d3_mod_str("sheet_key");
-        if (!szUrl || !*szUrl || !szKey || !*szKey || sWanted.empty())
+        bool bClearing = false;
+        if (!szUrl || !*szUrl || !szKey || !*szKey || (sWanted.empty() && sSent.empty()))
         {
 
             sSent.clear();
@@ -980,6 +1172,24 @@ inline void SheetRun()
             SheetWake().wait_for(lock, std::chrono::seconds(30),
                                  [nSeen] { return SheetVersion() != nSeen; });
             continue;
+        }
+        if (sWanted.empty())
+        {
+            char szUser[24] = "";
+            if (d3_discord_user_id(szUser, sizeof szUser) == 0)
+            {
+                sSent.clear();
+                tLastSent = Clock::now() - std::chrono::seconds(3600);
+                bFailing = false;
+                lock.lock();
+                SheetWake().wait_for(lock, std::chrono::seconds(30),
+                                     [nSeen] { return SheetVersion() != nSeen; });
+                continue;
+            }
+            sWanted = "{\"v\":2,\"user\":\"";
+            sWanted += szUser;
+            sWanted += "\",\"clear\":true}";
+            bClearing = true;
         }
         if (sWanted == sSent && Clock::now() - tLastSent < std::chrono::seconds(60))
         {
@@ -994,7 +1204,7 @@ inline void SheetRun()
         if (ParseUrl(szUrl, tUrl, szWhy, sizeof szWhy) && KeyOk(szKey, szWhy, sizeof szWhy))
         {
             nStatus = HttpPost(tUrl, szKey, sWanted.data(), sWanted.size(), szWhy, sizeof szWhy);
-            if (nStatus == 0 || nStatus >= 500)
+            if (!bClearing && (nStatus == 0 || nStatus >= 500))
             {
 
                 std::this_thread::sleep_for(std::chrono::seconds(5));
@@ -1028,11 +1238,20 @@ inline void SheetRun()
         }
         if (nStatus >= 200 && nStatus < 300)
         {
-            sSent = sWanted;
-            tLastSent = Clock::now();
+            if (bClearing)
+            {
+                sSent.clear();
+                tLastSent = Clock::now() - std::chrono::seconds(3600);
+            }
+            else
+            {
+                sSent = sWanted;
+                tLastSent = Clock::now();
+            }
             if (!bSaid || bFailing)
             {
-                fprintf(stderr, "sheet: posted the sheet (HTTP %d)%s\n", nStatus,
+                fprintf(stderr, "sheet: %s (HTTP %d)%s\n",
+                        bClearing ? "cleared the sheet" : "posted the sheet", nStatus,
                         bFailing ? "; the endpoint answers again" : "");
             }
             bSaid = true;

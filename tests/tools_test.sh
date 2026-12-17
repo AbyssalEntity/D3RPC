@@ -140,6 +140,11 @@ printf '%s\n' "$out" | grep -Fq "discord is off" || fail "menu did not turn disc
 case "$out" in *SENTINEL_KEY_7f3a9*) fail "menu printed the sheet_key value" ;; esac
 [ "$("$root/tools/settings.sh" "$menu" get discord)" = "0" ] || fail "menu discord value wrong"
 [ "$("$root/tools/settings.sh" "$menu" get discord_image)" = "act1" ] || fail "menu picture value wrong"
+out=$(printf '6\n7\n0\n' | "$root/tools/settings.sh" "$menu")
+printf '%s\n' "$out" | grep -Fq "private presence is on" || fail "menu did not turn private presence on"
+printf '%s\n' "$out" | grep -Fq "hide in menus is on" || fail "menu did not turn hide in menus on"
+[ "$("$root/tools/settings.sh" "$menu" get discord_private)" = "1" ] || fail "menu private presence value wrong"
+[ "$("$root/tools/settings.sh" "$menu" get discord_hide_menus)" = "1" ] || fail "menu hide in menus value wrong"
 ok "settings: menu"
 
 nodata="$work/No Mods Here"

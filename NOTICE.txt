@@ -3,6 +3,10 @@ D3RPC
 
 Copyright (C) 2026 AbyssalEntity
 
+D3RPC is an unofficial fan project. It is not affiliated with, endorsed by, or
+sponsored by Blizzard Entertainment. Diablo III and its art are property of
+Blizzard Entertainment. No game files are included.
+
 D3RPC is free software: you can redistribute it and/or modify it under the
 terms of the GNU General Public License as published by the Free Software
 Foundation, either version 3 of the License, or (at your option) any later
@@ -18,7 +22,8 @@ The pictures in assets/ are not covered by the GPL. They are cut from screens
 of the author's own copy of Diablo III for their own Discord profile and for
 anyone playing the same game. They are not game data and are not needed to
 play. Diablo III and its art are property of Blizzard Entertainment. Do not
-sell the pictures.
+sell the pictures. To request removal of a picture, open an issue at
+https://github.com/AbyssalEntity/D3RPC/issues.
 
 This notice is in D3RPC-linux.zip, D3RPC-windows.zip and D3RPC-assets.zip.
 The board bot in bot/ is GPL-3.0-or-later too; its deploy zip includes

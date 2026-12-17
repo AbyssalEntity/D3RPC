@@ -15,7 +15,10 @@ from board import (BUILD, COMMANDS, DEFAULT_APP, HELP, MARK, NAMES, PAGE, RANKS_
                    ping_text, playing_count, presence_text, ranks_text, read_config,
                    row_of, save_ranks, see, sheet_app, sheet_of, sheet_gear_name, sheet_rows, sheet_status,
                    short_number, site_base, top_text, trim_ranks, update_ranks, who_text,
-                   CLASS_ART_REV, CLASS_COLORS, PLAYER_COLOR, _class_art_rev)
+                   CLASS_ART_REV, CLASS_COLORS, PLAYER_COLOR, _class_art_rev,
+                   allow_rate, compare_text, config_keys, dispatch, forget_ranks, gear_text,
+                   load_privacy, privacy_path, save_privacy, sheet_age_text, signature_ok,
+                   sign_sheet, skills_text, _private_member)
 
 APP = DEFAULT_APP
 
@@ -359,6 +362,48 @@ check("key: the key is taken", key_ok("secret", "secret"), True)
 check("key: a key with non-ASCII text is compared as bytes", key_ok("s\u00e9cret", "s\u00e9cret"), True)
 check("key: a wrong non-ASCII key is refused", key_ok("s\u00e9cret", "secret"), False)
 check("key: a non-string key is refused", key_ok(123, "123"), False)
+check("key: a list takes any listed key", key_ok(["old", "new"], "new"), True)
+check("key: a list refuses another key", key_ok(["old", "new"], "other"), False)
+check("keys: config reads sheet_key and the comma list",
+      config_keys({"sheet_key": "a, b", "sheet_keys": "b,c"}), ["a", "b", "c"])
+body = '{"v":2,"user":"2"}'
+ts = 1700000000
+sig = sign_sheet("secret", ts, body)
+check("signature: a valid signature is accepted",
+      signature_ok(["secret"], {"X-Sheet-Signature": sig, "X-Sheet-Time": str(ts)},
+                   body.encode(), now=ts + 10), True)
+check("signature: no headers still works for an old mod",
+      signature_ok(["secret"], {}, body.encode(), now=ts), True)
+check("signature: a wrong signature is refused",
+      signature_ok(["secret"], {"X-Sheet-Signature": "0" * 64, "X-Sheet-Time": str(ts)},
+                   body.encode(), now=ts), False)
+check("signature: a stale time is refused",
+      signature_ok(["secret"], {"X-Sheet-Signature": sig, "X-Sheet-Time": str(ts)},
+                   body.encode(), now=ts + 301), False)
+check("signature: a time without a signature is refused",
+      signature_ok(["secret"], {"X-Sheet-Time": str(ts)}, body.encode(), now=ts), False)
+check("signature: another key does not sign",
+      signature_ok(["other"], {"X-Sheet-Signature": sig, "X-Sheet-Time": str(ts)},
+                   body.encode(), now=ts), False)
+hits = {}
+check("rate: under the limit is accepted",
+      [allow_rate(hits, "ip", 2, now=100), allow_rate(hits, "ip", 2, now=101)], [True, True])
+check("rate: at the limit is refused", allow_rate(hits, "ip", 2, now=102), False)
+check("rate: after the window it is accepted", allow_rate(hits, "ip", 2, now=161), True)
+check("privacy: path beside the state file", privacy_path("/tmp/board_state.json"),
+      "/tmp/board_state.privacy.json")
+with tempfile.TemporaryDirectory() as tmp:
+    ppath = privacy_path(os.path.join(tmp, "board_state.json"))
+    saved = save_privacy({"2"}, ppath)
+    check("privacy: save and load round trip", [saved, load_privacy(ppath)], [True, {"2"}])
+check("privacy: forget ranks for one user",
+      forget_ranks({"2:h": {}, "2:s": {}, "1:s": {}}, "2"), True)
+check("privacy: hidden member text",
+      _private_member(MARK["who"], "?", {"2"}, "2"),
+      "👤 **That member** — keeps player data private.")
+compact_board = board_text(players, APP, hidden={"2"}, compact=True)
+check("compact board: short lines and hidden member left out",
+      ["Tide" in compact_board, "New Tristram · Act 1" in compact_board], [False, True])
 check("bad presence: a non-text card is read as empty, not a crash",
       [row_of("Tide", {"details": 5, "state": 7}),
        facts_of({"details": 5, "state": 7})["class"]],
@@ -647,6 +692,24 @@ cap = {"%d" % n: {"name": "P%d" % n, "class": "Monk", "level": 70, "paragon": n,
 check("ranks: trim drops oldest", trim_ranks(cap), True)
 check("ranks: trim keeps limit", len(cap), RANKS_MAX)
 check("ranks: trim keeps newest", "1" not in cap and str(RANKS_MAX + 5) in cap, True)
+check("gear: list from fresh sheet",
+      "Mask of the Searing Sky" in gear_text({"10": players}, {}, "10", "2", APP, v2_sheets, set()),
+      True)
+check("skills: list from fresh sheet",
+      "Blood Spear" in skills_text({"10": players}, {}, "10", "2", APP, v2_sheets, set()), True)
+check("gear: hidden member",
+      "private" in gear_text({"10": players}, {}, "10", "2", APP, v2_sheets, {"2"}), True)
+cmp_text = compare_text({"10": players}, {}, "10", "1", "2", APP, v2_sheets)
+check("compare: both members and sheet numbers",
+      ["Arno" in cmp_text, "Tide" in cmp_text, "Damage 4.27M" in cmp_text], [True, True, True])
+check("sheet age: fresh sheet age", sheet_age_text(debug_sheets, "2", now=112), "Sheet 12s old")
+check("ranks: class filter",
+      ["Kit" in ranks_text(ranks, False, wanted_class="Monk"),
+       "Arno" in ranks_text(ranks, False, wanted_class="Monk")], [True, False])
+check("ranks: hidden member left out", "Tide" in ranks_text(ranks, True, hidden={"2"}), False)
+check("top: sheet sort names the key",
+      top_text(players, "damage", sheets=v2_sheets).splitlines()[0],
+      "🏆 **Diablo III — by damage**")
 check("state: default file is beside board.py",
       default_state_path().endswith(os.sep + "board_state.json"), True)
 with tempfile.TemporaryDirectory(prefix="d3rpc-ranks-") as folder:
@@ -741,9 +804,9 @@ check("invite: the link has both scopes",
       "client_id=42&scope=bot%20applications.commands&permissions=3072" in invite_text("42"), True)
 check("invite: no id yet", invite_text("").startswith("🔗 **Add the bot**"), True)
 check("help: one page", help_page("top").startswith("%s **D3RPC — /top**" % PAGE), True)
-check("commands: the reduced set", NAMES,
-      ["board", "online", "presence", "who", "player", "me", "top", "ranks",
-       "ping", "invite", "help"])
+check("commands: the full set", NAMES,
+      ["board", "online", "presence", "who", "player", "gear", "skills", "compare",
+       "privacy", "forget-me", "me", "top", "ranks", "ping", "invite", "help"])
 check("help: a page for every command, and no other",
       sorted(HELP) == sorted(NAMES) == sorted(c["name"] for c in COMMANDS), True)
 check("help: one table holds the short text, the options and the page",
@@ -828,6 +891,24 @@ async def endpoint_checks():
         check("endpoint: a body over 16 KB is refused", reply.status, 413)
         reply = await client.get("/sheet")
         check("endpoint: GET /sheet is refused", reply.status, 405)
+        signed_time = int(time.time())
+        signed_headers = {"X-Sheet-Key": "secret", "Content-Type": "application/json",
+                          "X-Sheet-Time": str(signed_time),
+                          "X-Sheet-Signature": sign_sheet("secret", signed_time, MOD_SHEET)}
+        reply = await client.post("/sheet", data=MOD_SHEET, headers=signed_headers)
+        check("endpoint: a signed sheet is taken", reply.status, 200)
+        bad_headers = dict(signed_headers, **{"X-Sheet-Signature": "0" * 64})
+        reply = await client.post("/sheet", data=MOD_SHEET, headers=bad_headers)
+        check("endpoint: a wrong signature is refused", reply.status, 403)
+        old_time = signed_time - 1000
+        old_headers = {"X-Sheet-Key": "secret", "X-Sheet-Time": str(old_time),
+                       "X-Sheet-Signature": sign_sheet("secret", old_time, MOD_SHEET)}
+        reply = await client.post("/sheet", data=MOD_SHEET, headers=old_headers)
+        check("endpoint: a stale signature is refused", reply.status, 403)
+        reply = await client.post("/sheet", data=MOD_SHEET,
+                                  headers={"X-Sheet-Key": "secret",
+                                           "X-Sheet-Time": str(signed_time)})
+        check("endpoint: a time without a signature is refused", reply.status, 403)
     site = {}
     async with TestClient(TestServer(sheet_app(sheets, "secret", site))) as client:
         reply = await client.post("/sheet", json=json.loads(MOD_SHEET),
@@ -840,8 +921,104 @@ async def endpoint_checks():
                                            "X-Forwarded-Proto": "https"})
         check("endpoint: an accepted POST sets the public address",
               [reply.status, site.get("base")], [200, "https://bot.example"])
+    async with TestClient(TestServer(sheet_app(sheets, keys=["new", "old"], rate=2, user_rate=10))) as client:
+        reply = await client.post("/sheet", json=json.loads(MOD_SHEET),
+                                  headers={"X-Sheet-Key": "old"})
+        check("endpoint: an old rotating key is taken", reply.status, 200)
+        reply = await client.post("/sheet", json=json.loads(MOD_SHEET),
+                                  headers={"X-Sheet-Key": "new"})
+        check("endpoint: the new rotating key is taken", reply.status, 200)
+        reply = await client.post("/sheet", json=json.loads(MOD_SHEET),
+                                  headers={"X-Sheet-Key": "new"})
+        check("endpoint: over the rate limit is refused", reply.status, 429)
+    async with TestClient(TestServer(sheet_app(sheets, "secret"))) as client:
+        reply = await client.post("/sheet", json={"v": 2, "user": "123456789012345678", "clear": True},
+                                  headers={"X-Sheet-Key": "secret"})
+        check("endpoint: clear removes the sheet",
+              [reply.status, "123456789012345678" in sheets], [200, False])
+    hidden_sheets = {}
+    async with TestClient(TestServer(sheet_app(hidden_sheets, "secret", hidden={"123456789012345678"}))) as client:
+        reply = await client.post("/sheet", json=json.loads(MOD_SHEET),
+                                  headers={"X-Sheet-Key": "secret"})
+        check("endpoint: a hidden member's sheet is not kept",
+              [reply.status, hidden_sheets], [200, {}])
+        hidden_sheets["123456789012345678"] = (time.time(), {"user": "123456789012345678"})
+        reply = await client.post("/sheet", json={"v": 2, "user": "123456789012345678", "clear": True},
+                                  headers={"X-Sheet-Key": "secret"})
+        check("endpoint: a hidden member's clear still removes an old sheet",
+              [reply.status, hidden_sheets], [200, {}])
 
 asyncio.run(endpoint_checks())
+
+async def privacy_checks():
+    class Reply:
+        status = 204
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def text(self):
+            return ""
+
+    class Session:
+        def post(self, url, json=None):
+            return Reply()
+
+    class WS:
+        def __init__(self):
+            self.frames = []
+
+        async def send_json(self, frame):
+            self.frames.append(frame)
+
+    def interaction(name, options):
+        return {"id": "1", "token": "t", "guild_id": "10",
+                "data": {"name": name, "options": options},
+                "member": {"user": {"id": "2", "username": "tide"}}}
+
+    with tempfile.TemporaryDirectory() as tmp:
+        state_path = os.path.join(tmp, "board_state.json")
+        live = {"10": {"1": players["1"], "2": players["2"]}}
+        live_sheets = {"2": (time.time(), {"user": "2"})}
+        live_ranks = {"2:h": {"name": "Tide", "class": "Barbarian", "level": 70,
+                              "paragon": 812, "hardcore": True, "last_seen": 1}}
+        hidden = set()
+        status = {"count": -1, "at": 0.0}
+        ws = WS()
+        await dispatch(Session(), "", interaction("privacy", [{"name": "action", "value": "hide"}]),
+                       live, {}, APP, ws=ws, sheets=live_sheets, ranks=live_ranks,
+                       state_path=state_path, hidden=hidden, status=status)
+        check("privacy: hide drops the live card, sheet and ranks",
+              ["2" in live["10"], "2" in live_sheets, "2:h" in live_ranks, "2" in hidden],
+              [False, False, False, True])
+        check("privacy: hide updates the bot status",
+              [status["count"], ws.frames[-1]["d"]["activities"][0]["name"]],
+              [1, "1 playing D3RPC"])
+        see(live, {}, "10", presence("2", "tide", [card("Greater Rift 87", "Barb · LVL 70")]),
+            APP, live_ranks, state_path, hidden)
+        check("privacy: a hidden presence does not come back", "2" in live["10"], False)
+        await dispatch(Session(), "", interaction("privacy", [{"name": "action", "value": "show"}]),
+                       live, {}, APP, ws=ws, sheets=live_sheets, ranks=live_ranks,
+                       state_path=state_path, hidden=hidden, status=status)
+        check("privacy: show makes the member visible again",
+              ["2" in hidden, "2" in live["10"]], [False, False])
+        live["10"]["2"] = players["2"]
+        live_sheets["2"] = (time.time(), {"user": "2"})
+        live_ranks["2:h"] = {"name": "Tide", "class": "Barbarian", "level": 70,
+                              "paragon": 812, "hardcore": True, "last_seen": 1}
+        status["count"] = -1
+        status["at"] = 0.0
+        await dispatch(Session(), "", interaction("forget-me", []),
+                       live, {}, APP, ws=ws, sheets=live_sheets, ranks=live_ranks,
+                       state_path=state_path, hidden=hidden, status=status)
+        check("privacy: forget-me drops data and hides again",
+              ["2" in live["10"], "2" in live_sheets, "2:h" in live_ranks,
+               "2" in hidden, status["count"]], [False, False, False, True, 1])
+
+asyncio.run(privacy_checks())
 
 reply = command_reply(board)
 check("the command answers with a message", reply["type"], 4)
@@ -850,7 +1027,9 @@ check("no private flag by default", "flags" in reply["data"], False)
 check("a quiet answer is only for the caller", command_reply(board, private=True)["data"]["flags"], 64)
 check("an embed answer carries no text and keeps the flags",
       command_reply("", True, {"title": "x"})["data"],
-      {"embeds": [{"title": "x"}], "flags": 64})
+      {"allowed_mentions": {"parse": []}, "embeds": [{"title": "x"}], "flags": 64})
+check("every answer disables mention parsing",
+      command_reply("hello", False)["data"]["allowed_mentions"], {"parse": []})
 
 print()
 print("%d check(s) failed" % failed if failed else "board test: all checks passed")

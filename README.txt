@@ -1,6 +1,11 @@
 D3RPC - Discord Rich Presence for Diablo III on NSD3Recomp
 =========================================================
 
+D3RPC is an unofficial fan project. It is not affiliated with, endorsed by, or
+sponsored by Blizzard Entertainment. Diablo III and its art belong to Blizzard
+Entertainment. This package does not include game files. You need your own copy
+of the game.
+
 D3RPC changes only what Discord shows while the game runs. It does not change
 items, cheats, levels, settings or save files. With Discord closed, the game
 plays as before.
@@ -43,4 +48,5 @@ LICENSE
   D3RPC is GPL-3.0-or-later; see LICENSE for the full text. It includes
   modified NSD3Recomp source files under the same license. The pictures come
   from the owner's own copy of the game, are not covered by the GPL, and must
-  not be sold; see NOTICE.txt for the picture terms.
+  not be sold; see NOTICE.txt for the picture terms. To request removal of a
+  picture, open an issue in the repository.

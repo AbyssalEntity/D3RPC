@@ -2,6 +2,11 @@
 
 A custom Discord Rich Presence for **Diablo III** on **[NSD3Recomp](https://github.com/loremipsum1077/NSD3Recomp/)**.
 
+D3RPC is an unofficial fan project. It is not affiliated with, endorsed by, or
+sponsored by Blizzard Entertainment. Diablo III and its art belong to Blizzard
+Entertainment. This repository does not include game files. You need your own
+copy of the game.
+
 D3RPC changes what Discord shows on your profile while the game runs. Nothing else:
 no items, no cheats, no levels, no settings, no save files. With Discord closed, the
 game plays as before.
@@ -69,7 +74,8 @@ use `tools/install.ps1`. See [INSTALL.md](INSTALL.md#one-line-installer).
 
 ## The board bot
 
-The optional D3RPC board bot answers `/board`, `/player` and the other commands.
+The optional D3RPC board bot answers `/board`, `/player`, `/gear`, `/skills`,
+`/compare`, `/privacy`, `/forget-me` and the other commands.
 Its source is in [bot/](bot/) and its guide is [bot/README.txt](bot/README.txt).
 Build its deploy file locally with `bot/build.sh`; it is not part of the release
 files. The bot reads sheet
@@ -84,4 +90,8 @@ those files stay under the same license and keep their original notices. See
 
 The pictures are from the owner's own copy of the game. They are not covered by
 the GPL; do not sell them. See [NOTICE.txt](NOTICE.txt). Both drop-in zips
-include both files; the assets zip includes NOTICE.txt.
+include both files; the assets zip includes NOTICE.txt. To request removal of a
+picture, open an issue in this repository.
+
+For security reports, see [SECURITY.md](SECURITY.md). For bot data, see
+[PRIVACY.md](PRIVACY.md).

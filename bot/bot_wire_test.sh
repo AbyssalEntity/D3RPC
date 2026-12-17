@@ -63,7 +63,8 @@ stamp=$(sha256sum "$here/board.py" | cut -c1-12)
 grep -q "^board: build $stamp$" "$work/bot.log" || fail "the startup log did not show the build stamp $stamp"
 grep -q 'IDENTIFY intents=259' "$work/fake.log" || fail "the bot did not ask for the three intents"
 grep -q 'are ready in server 10' "$work/bot.log" || fail "the bot did not register the commands"
-grep -q 'COMMANDS board,online,presence,who,player,me,top,ranks,ping,invite,help' "$work/fake.log" || fail "the command list is wrong"
+grep -q 'COMMANDS board,online,presence,who,player,gear,skills,compare,privacy,forget-me,me,top,ranks,ping,invite,help' "$work/fake.log" || fail "the command list is wrong"
+grep -q 'board: 16 commands are ready in server 10' "$work/bot.log" || fail "the bot did not register 16 commands"
 grep -q 'first presence for' "$work/bot.log" || fail "the log did not print the first presence of a member"
 grep -q 'sheet endpoint on' "$work/bot.log" || fail "the sheet endpoint did not start"
 grep -q 'SESSION 2' "$work/fake.log" || fail "the bot never reconnected"
@@ -75,6 +76,8 @@ if grep -qE 'Traceback|Task exception was never retrieved|ClientConnectionResetE
   fail "a closed connection left a heartbeat error in the log"
 fi
 
+[ "$(line 555)" != "" ] || fail "answer 555 is missing"
+line 555 | grep -qF 'allowed=[]' || fail "an answer did not disable mention parsing"
 must 555 'New Tristram · Act 1' "a card with no app id was not picked up"
 must 555 'Greater Rift 87' "a card with the app id was not picked up"
 must_not 555 'In a match' "another game was listed"
@@ -135,7 +138,6 @@ if echo "$emb" | grep -qF 'come from the mod'; then fail "/player shows the gear
 if echo "$emb" | grep -qF 'has not sent a sheet'; then fail "/player ignored the posted sheet"; fi
 [ "$(flags 575)" = "64" ] || fail "/player must be quiet by default"
 grep -q 'the first sheet for 2: Kadala, 2 items' "$work/bot.log" || fail "the endpoint did not log the sheet"
-grep -q '"name":"Tide"' "$work/board_state.json" || fail "the saved ranks file did not keep Tide"
 must 576 'Hardcore ranks' "/ranks did not show the hardcore board"
 must 576 'Tide' "/ranks hardcore lost Tide"
 must_not 576 'Arno' "/ranks hardcore included a softcore player"
@@ -155,6 +157,24 @@ echo "$emb2" | grep -qF 'Head · Ancient=Mask of the Searing Sky[inline]' || fai
 echo "$emb2" | grep -qF 'Right Hand · Primal=The Furnace[inline]' || fail "/player v2 did not mark the primal item"
 echo "$emb2" | grep -qF 'footer=Played 1h 1m · Deaths 42 · Season 34' || fail "/player v2 did not show the progress footer"
 [ "$(flags 578)" = "64" ] || fail "/player v2 must be quiet by default"
+must 579 'The Furnace' "/gear did not show the posted gear"
+must 579 'Primal' "/gear did not show the gear mark"
+[ "$(flags 579)" = "64" ] || fail "/gear must be quiet by default"
+must 580 'Blood Spear' "/skills did not show the posted skills"
+[ "$(flags 580)" = "64" ] || fail "/skills must be quiet by default"
+must 581 'Tide' "/compare did not show the first member"
+must 581 'Arno' "/compare did not show the second member"
+must 582 'Greater Rift 87 · Barbarian' "/board compact did not show the short line"
+must 583 'You are hidden' "/privacy hide did not hide the caller"
+[ "$(flags 583)" = "64" ] || fail "/privacy must be private"
+must 584 'nobody is playing' "/board still showed a hidden member"
+must 585 'visible in bot answers' "/privacy show did not show the caller again"
+must 586 'Deleted' "/forget-me did not delete the saved data"
+must 586 'hidden from bot answers' "/forget-me did not hide the caller"
+[ "$(flags 586)" = "64" ] || fail "/forget-me must be private"
+[ -f "$work/board_state.json" ] || fail "the saved ranks file is missing"
+if grep -q '"name":"Tide"' "$work/board_state.json"; then fail "forget-me kept the saved rank record"; fi
+grep -q '"hidden":\["2"\]' "$work/board_state.privacy.json" || fail "the privacy file did not keep the hidden member"
 
 [ "$(cat "$work/code_nokey")" = "403" ] || fail "a sheet without the key was taken (answered $(cat "$work/code_nokey"))"
 [ "$(cat "$work/code_bad")" = "400" ] || fail "a bad sheet was taken (answered $(cat "$work/code_bad"))"
@@ -178,4 +198,4 @@ if grep -qE 'UNEXPECTED (POST|PATCH|PUT|DELETE) /channels' "$work/fake.log"; the
 fi
 if grep -q 'UNEXPECTED' "$work/fake.log"; then fail "the bot made a call it must not make"; fi
 
-echo "bot wire test: ok, two sessions, twenty-four answers, eleven commands, saved cross-server hardcore and softcore ranks, sheet status, build stamp, keepalive, heartbeat quiet across a reconnect, silent, private answers private, one bad option survived, leave and removal handled, status set, sheet endpoint keyed and 16 KB capped, player embeds v1 and v2 with class colour, stats, skills, gear marks and progress, no edits"
+echo "bot wire test: ok, two sessions, thirty-two answers, sixteen commands, saved cross-server hardcore and softcore ranks, gear, skills, compare, compact board, privacy hide/show, forget-me, sheet status, build stamp, keepalive, heartbeat quiet across a reconnect, silent, private answers private, one bad option survived, leave and removal handled, status set, sheet endpoint keyed and 16 KB capped, player embeds v1 and v2 with class colour, stats, skills, gear marks and progress, no edits"

@@ -51,10 +51,26 @@ static void ParseChecks()
               strcmp(t.szPath, "/") == 0,
           "an address with no path");
     Check(!ParseUrl("ftp://abc/sheet", t, szWhy, sizeof szWhy), "a wrong scheme");
+    Check(!ParseUrl("http://abc.example.com/sheet", t, szWhy, sizeof szWhy),
+          "plain http to another host");
+    Check(ParseUrl("http://localhost:8080/sheet", t, szWhy, sizeof szWhy),
+          "plain http to localhost");
     Check(!ParseUrl("https://abc/sheet?x=1", t, szWhy, sizeof szWhy), "a query");
     Check(!ParseUrl("https://abc:0/sheet", t, szWhy, sizeof szWhy), "port 0");
     Check(!ParseUrl("https://abc:70000/sheet", t, szWhy, sizeof szWhy), "a port over 65535");
     Check(!ParseUrl("https://user@abc/sheet", t, szWhy, sizeof szWhy), "a user name");
+    Check(d3_sheet_host::SheetSignature("key", 0, "The quick brown fox jumps over the lazy dog", 43) ==
+              "3e8220d933ef4d88a72a436f2de3fc9c93aed557553dbffd2788a826281a37e3",
+          "HMAC-SHA256 known vector");
+    {
+        const std::string sLong(100, 'a');
+        Check(d3_sheet_host::SheetSignature(sLong.c_str(), 1700000000, "{}", 2) ==
+                  "a5d3d8d77e447fff1dba60fce0f63d692f8765d0db57e9467e40c7b3fca6f9ef",
+              "HMAC-SHA256 long key");
+    }
+    Check(d3_sheet_host::SheetSignature("key", 0, "", 0) ==
+              "cdfd1fb8520008d65b531f947ea5e6647c8f290a57b3f7cca5e7f402a9506bcc",
+          "HMAC-SHA256 empty body");
     Check(d3_sheet_host::StatusOf("HTTP/1.1 200 OK\r\n", 17) == 200, "status 200");
     Check(d3_sheet_host::StatusOf("HTTP/1.1 403 Forbidden\r\n", 24) == 403, "status 403");
     Check(d3_sheet_host::StatusOf("HTTP/1.1 20", 11) == 0, "a status with two digits");
@@ -152,9 +168,16 @@ int main(int argc, char ** argv)
         printf("FAIL: the test's own sheet did not build\n");
         return 1;
     }
+    d3_sheet_host::RememberUser("{\"cmd\":\"DISPATCH\",\"data\":{\"v\":1,\"user\":{\"id\":\"246810121416182022\","
+                                "\"username\":\"x\"}},\"evt\":\"READY\"}");
     d3_sheet(szJson);
     const char * szWait = getenv("TEST_SHEET_WAIT");
     const int nSeconds = szWait && *szWait ? atoi(szWait) : 2;
     std::this_thread::sleep_for(std::chrono::seconds(nSeconds));
+    if (getenv("TEST_SHEET_CLEAR"))
+    {
+        d3_sheet(NULL);
+        std::this_thread::sleep_for(std::chrono::seconds(2));
+    }
     return 0;
 }

@@ -551,6 +551,7 @@ void Run()
             Close(c);
             c = kNone;
             sent.clear();
+            d3_sheet(NULL);
             continue;
         }
         if (c != kNone && wanted != "null" &&
@@ -598,6 +599,7 @@ void Run()
                 }
                 Close(c);
                 c = kNone;
+                d3_sheet(NULL);
                 std::unique_lock<std::mutex> lock(g_mutex);
                 g_wake.wait_for(lock, std::chrono::seconds(D3_DISCORD_RETRY_SECONDS));
                 continue;
@@ -638,6 +640,7 @@ void Run()
             Close(c);
             c = kNone;
             sent.clear();
+            d3_sheet(NULL);
             continue;
         }
         if (reply.find("\"evt\":\"ERROR\"") != std::string::npos)

@@ -41,6 +41,8 @@ printf '%s\n' "$out" | grep -Fq "src/host/discord.cpp" || fail "drop file list m
 printf '%s\n' "$out" | grep -Fq "discord: connected" || fail "discord log line missing"
 printf '%s\n' "$out" | grep -Fq "sheet: posted the sheet (HTTP 200)" || fail "sheet log line missing"
 printf '%s\n' "$out" | grep -Fq "sheet_key" || fail "masked sheet_key line missing"
+printf '%s\n' "$out" | grep -Fq "discord_private" || fail "private presence setting missing"
+printf '%s\n' "$out" | grep -Fq "discord_hide_menus" || fail "hide in menus setting missing"
 case "$out" in *SENTINEL_KEY_7f3a9*) fail "doctor printed the sheet_key value" ;; esac
 [ "$(printf '%s\n' "$out" | grep -c '^RESULT:')" -eq 1 ] || fail "RESULT line missing or repeated"
 [ "$(sha256sum "$data/saves/mods.txt")" = "$before" ] || fail "doctor changed mods.txt"

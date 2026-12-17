@@ -26,11 +26,11 @@ Where the code and the deploy zip live
   version 2 layout, so a D3RPC mod update does not need a new bot.
 
 What the commands show, and who sees it
-  The full list is below, next to the host steps: eleven commands, and every
-  one has a page in /help. /presence is always quiet, the two boards and /help
-  show in the channel unless private:true is added, and the other commands are
-  quiet unless public:true is added. "Quiet" means only the member who asked
-  sees it.
+  The full list is below, next to the host steps: sixteen commands, and every
+  one has a page in /help. /presence, /privacy and /forget-me are always quiet;
+  the two boards and /help show in the channel unless private:true is added,
+  and the other commands are quiet unless public:true is added. "Quiet" means
+  only the member who asked sees it.
 
   The bot's own Discord status shows the count, for example "3 playing D3RPC",
   so a member sees it in the member list without asking anything. A member in
@@ -44,7 +44,16 @@ When people leave
   back. A member who stops playing keeps a last card only until Discord sends
   their next presence, which is the same moment their profile loses the card.
   Saved rank records (one per member and mode) stay until the state file is
-  cleared (see below).
+  cleared (see below), or until the member uses /privacy action: hide or
+  /forget-me. Those two commands add the member to a small privacy file beside
+  the state file. A hidden member is left out of /board, /online, /top, /ranks,
+  /who, /player, /gear, /skills, /compare and the bot's count; their live cards
+  are dropped, the count updates, and their fresh sheet and saved rank records
+  are deleted. Sheet posts from a hidden member are accepted but not kept, so a
+  deleted sheet cannot come back. /privacy action: hide hides you,
+  /privacy action: show makes you visible again, and /privacy action: status
+  checks. /forget-me also deletes your fresh sheet and saved ranks, then hides
+  you. Both commands answer only to you.
 
   The offline case is covered too. After a reconnect the bot builds each server
   again from the member list Discord sends, so a member who left while the bot
@@ -73,22 +82,31 @@ Add it to a server and use it
   free.
 
 Commands
-  /board            who is playing in this server (in the channel; private:true keeps it)
+  /board            who is playing in this server (in the channel; private:true keeps it; compact:true is one short line per player)
   /online           who is playing in every server, no server names (same switch)
   /who member:@x    one member's card (quiet; public:true shows it)
-  /player member:@x that member's player information (quiet)
+  /player member:@x that member's player information (quiet; public:true shows it)
+  /gear member:@x   one member's gear list from the sheet (quiet; public:true shows it)
+  /skills member:@x one member's active skills and passives (quiet; public:true shows it)
+  /compare member:@a other:@b  compare two members (quiet; public:true shows it)
+  /privacy [action] hide, show or check your privacy (always quiet; action: hide, show or status)
+  /forget-me       delete your fresh sheet and saved ranks, then hide you (always quiet)
   /me               your own card (always quiet)
   /top              current players, filtered and sorted (quiet; public:true shows it)
-  /ranks mode:x     saved hardcore or softcore ranks across servers (quiet)
-  /ping             the build stamp, up time and Discord's answer time (quiet)
-  /invite           the link that adds the bot to another server (quiet)
+  /ranks mode:x     saved hardcore or softcore ranks across servers (quiet; public:true shows it)
+  /ping             the build stamp, up time and Discord's answer time (quiet; public:true shows it)
+  /invite           the link that adds the bot to another server (always quiet)
   /presence         what the bot and sheet endpoint see (always quiet)
   /help [command]   the list, or one full page (in the channel; private:true keeps it)
 
   /top replaces the old separate filter commands. It takes `sort` (paragon,
-  level or name), `class`, `mode` (hardcore or softcore), `paragon` (a minimum)
-  and `rift: true` (in a Greater Rift now), in any combination. For example:
-  `/top class: Necromancer mode: hardcore paragon: 800`.
+  level, name, damage, toughness, playtime or rift), `class`, `mode` (hardcore
+  or softcore), `paragon` (a minimum) and `rift: true` (in a Greater Rift now),
+  in any combination. For example:
+  `/top class: Necromancer mode: hardcore paragon: 800`. Sheet sorts read the
+  newest fresh sheet; a member with no sheet sorts as 0.
+
+  /ranks also takes `class` to filter the saved board.
 
   "quiet" means only the member who asked sees the answer. The two boards show
   in the channel, because a board is worth sharing; add private:true to keep one
@@ -110,7 +128,8 @@ Commands
 
   A one-line answer keeps the character too. Each command has its own character,
   so the answer names itself before you read a word (🎲 the board, 🌐 every
-  server, 🔍 /presence, 🏆 top, 🏅 ranks, 👤 /who, 📋 /player, 🪪 /me, 📡 /ping,
+  server, 🔍 /presence, 🏆 top, 🏅 ranks, 👤 /who, 📋 /player, 🛡️ /gear,
+  ✨ /skills, ⚖️ /compare, 🔒 /privacy, 🧹 /forget-me, 🪪 /me, 📡 /ping,
   🔗 /invite, 🧾 /help, 📖 one help page). /help shows every character next to
   its command, so the list is easy to scan.
 
@@ -199,6 +218,8 @@ Commands
 
       POST https://<bot-host>/sheet
       X-Sheet-Key: the key you set
+      X-Sheet-Time: Unix time in seconds
+      X-Sheet-Signature: HMAC-SHA256 hex of "<time>\n<exact body>"
       {"v":2,"user":"<discord id>","hero":"Kadala","damage":4270000,
        "toughness":31000000,"healing":120000,"mainstat":21400,
        "class":"Barbarian","level":70,"paragon":812,"hardcore":true,
@@ -227,17 +248,28 @@ Commands
     mod that sends version 2 is refused (HTTP 400), so update the bot before
     that mod.
 
-    The bot keeps one sheet per Discord user id, and /player shows it. A sheet is
-    used for 5 minutes after it arrives, so a closed game stops showing gear.
+    The bot keeps one sheet per Discord user id, and /player, /gear and /skills
+    show it. A sheet is used for 5 minutes after it arrives, so a closed game
+    stops showing gear. The mod also sends a signed clear request when you go to
+    the menus, change hero or lose Discord, so the old sheet is dropped at once.
     With no BOARD_SHEET_KEY set, the endpoint refuses every POST: the address
-    is public, and a sheet with no key would take any fake. A body over 16 KB is
-    refused. Nothing in this path writes to Discord: the endpoint answers the
-    mod, and that is all.
+    is public, and a sheet with no key would take any fake. The mod signs each
+    post with X-Sheet-Time and X-Sheet-Signature (lowercase hex HMAC-SHA256 with
+    the key over "<time>\n<exact body>"). The bot accepts the old key-only
+    request when neither header is present and requires a valid signature, within
+    300 seconds, when either header is present. A body over 16 KB is refused.
+    BOARD_SHEET_KEYS takes a comma-separated list of keys so a key can be rotated
+    without downtime; BOARD_SHEET_RATE (default 60 a minute) limits posts per IP
+    and BOARD_SHEET_USER_RATE (default 30 a minute) limits posts per user id.
+    Every answer sets allowed_mentions to an empty list, so no name can ping a
+    member or a role. Nothing in this path writes to Discord: the endpoint
+    answers the mod, and that is all.
     The mod makes this JSON with src/host/sheet_json.h, and sends it from
     src/host/sheet_post.h when both sheet_url and sheet_key are set in the
     game's mods.txt. sheet_url is this bot's web address with /sheet at the
-    end; sheet_key is the same long word as BOARD_SHEET_KEY on the host. With
-    either line empty, the game builds no sheet and sends nothing. It also needs
+    end, and it must use https:// (http:// only for localhost or 127.0.0.1);
+    sheet_key is the same long word as BOARD_SHEET_KEY on the host. With either
+    line empty, the game builds no sheet and sends nothing. It also needs
     discord = 1 and the Discord program running: the user id comes from Discord.
     Linux loads the system TLS library at run time; Windows uses the system HTTP
     library. Both have their own test.
@@ -255,7 +287,7 @@ Run it on this computer
 
     board: build <12 hex characters>
     board: connected as <name>
-    board: 11 commands are ready in server <server id>
+    board: 16 commands are ready in server <server id>
 
   Type /board in that server. Discord shows the command at once.
   The bot needs the Python module aiohttp.
@@ -361,11 +393,18 @@ On a bot host
      forward its host, set BOARD_PUBLIC_URL to https://<bot-host> (or public_url
      in bot.txt). Saved ranks use board_state.json beside board.py; set
      BOARD_STATE_FILE if the host needs another path that lasts across deploys.
+     The privacy opt-outs are kept in board_state.privacy.json beside it (the
+     state file name with .privacy before .json). Set BOARD_SHEET_KEYS to rotate
+     keys, and optionally BOARD_SHEET_RATE and BOARD_SHEET_USER_RATE for the post
+     limits. A hidden member's sheet POST returns 200 but is not stored; a clear
+     request is still accepted.
+
   4  Start command: python bot.py (leave it empty if the host uses that default).
   The bot answers when asked, keeps its status, and reads its profile once in
   10 minutes. It sends no message, so a small plan is enough. A redeploy is safe:
-  there is no message or channel post to keep. The saved ranks file can be reset
-  if the host does not keep files, and that only clears /ranks history.
+  there is no message or channel post to keep. The saved ranks file and privacy
+  file can be reset if the host does not keep files; that clears /ranks history
+  and privacy opt-outs too.
 
 Deploy checklist
   Upload a new zip only when the bot code changes. Build it locally, then check
@@ -387,7 +426,7 @@ Deploy checklist
   The first minutes in the log
     4  board: build <12 hex characters>   (must match the build stamp)
    4b  board: connected as <name>
-    5  board: 11 commands are ready in server <server id>   (one line per server)
+    5  board: 16 commands are ready in server <server id>   (one line per server)
     6  board: keepalive, up 10m 0s, N playing in M server(s)   (after 10 minutes)
    6b  board: sheet endpoint on 0.0.0.0:<port>   (only with the web address on;
        it must not end "no sheet_key: every POST is refused")
@@ -395,14 +434,15 @@ Deploy checklist
    6d  On each player's computer, when the web address is on: in mods.txt, set
        sheet_url to https://<bot-host>/sheet and sheet_key to the same
        word as BOARD_SHEET_KEY. The game log must say
-       "sheet: posted the sheet (HTTP 200)" after a hero is loaded.
+       "sheet: posted the sheet (HTTP 200)" after a hero is loaded, and
+       "sheet: cleared the sheet (HTTP 200)" when you return to the menus.
     A wrong token shows "the connection closed (code 4004)" and a wait of 15
     seconds. A server that refuses the commands shows "cannot add the commands".
     No line at all: the host is not running the program. Check the upload, the
     start command (empty), and the host's own start log.
 
   In Discord, in this order
-    7  /help                  must list 11 commands
+    7  /help                  must list 16 commands
     8  /presence              must show "✔ card" and the real line 2 of a player;
        write that line down. With a sheet it also shows "sheet: N items · ... old"
     9  /who member:@that      must show that player's card
@@ -415,6 +455,9 @@ Deploy checklist
        cross-server ranks; a member in another server stays after they leave
    10  /top                   the numbered list; try class, mode, paragon,
        rift:true and sort; public:true shows it in the channel
+   10b /gear, /skills, /compare  gear, skills and a two-member comparison
+   10c /privacy action:status  visible or hidden; try hide and show
+   10d /forget-me             deletes your sheet and saved ranks, then hides you
    11  /ping                  build stamp, up time, and Discord's answer time
    12  /me                    your own card, only to you
    13  /board                 the list; private:true keeps it to you
