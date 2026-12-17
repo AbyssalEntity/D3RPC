@@ -1,6 +1,6 @@
 # D3RPC
 
-A custom Discord Rich Presence for **Diablo III** on **NSD3Recomp**.
+A custom Discord Rich Presence for **Diablo III** on **[NSD3Recomp](https://github.com/loremipsum1077/NSD3Recomp/)**.
 
 D3RPC changes what Discord shows on your profile while the game runs. Nothing else:
 no items, no cheats, no levels, no settings, no save files. With Discord closed, the
