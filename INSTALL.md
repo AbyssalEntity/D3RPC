@@ -179,13 +179,6 @@ run anything on the computer.
 Button 2 is the useful one: put the server invite there. The board shows with
 `/board` once the bot is in the server, so it needs no button.
 
-## Will this get me banned?
-
-No. D3RPC does not change saves, items, levels, game files or the game's network.
-It adds the Discord code and the **Mods > D3RPC** page, with only small additions to
-NSD3Recomp's options files, and changes only the Discord card. Discord controls
-activity sharing; the mod cannot share a card for someone who has it off.
-
 ## Helper tools
 
 The zip holds four helper tools in `tools/`. One shared Python 3 file,
