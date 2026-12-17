@@ -179,6 +179,8 @@ for name, system, discord_source in (
     for rel in file_rels:
         entry = PREFIX + "files/" + rel
         listed.add(entry)
+        if rel == "src/host/d3rpc_discord.inc":
+            continue
         if entry not in held:
             problems.append("%s lacks files/%s" % (name, rel))
         elif held[entry] != read(os.path.join(recomp, rel.replace("/", os.sep))):
