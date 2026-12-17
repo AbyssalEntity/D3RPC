@@ -351,8 +351,8 @@ Keepalive, in case a host stops idle bots
 On a bot host
   A bot host runs the program, so this computer can stay off.
   1  Run ./build.sh to make d3rpc-board.zip, then upload it. Do not put
-     bot.txt in the zip: it holds the token. The zip holds
-     bot.py, board.py, requirements.txt, LICENSE, NOTICE.txt and classes/ (7 png files).
+     bot.txt in the zip: it holds the token. The zip holds bot.py, board.py,
+     requirements.txt, LICENSE, NOTICE.txt and classes/ (7 png files).
   2  Set the bot token as DISCORD_TOKEN. BOARD_KEEPALIVE is optional, in seconds.
   3  For the sheet endpoint, turn on the host's web address and set
      BOARD_SHEET_KEY to a long word of your own. The endpoint refuses every POST

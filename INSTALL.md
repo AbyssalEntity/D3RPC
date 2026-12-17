@@ -1,18 +1,17 @@
 # Installing D3RPC
 
 D3RPC is a custom Discord Rich Presence drop-in for **Diablo III** on
-**NSD3Recomp**. It changes what Discord
-shows on your profile while the game runs. It does not change items, cheats, levels,
-settings or save files. With Discord closed, the game plays as before.
+**NSD3Recomp**. It changes what Discord shows on your profile while the game runs.
+It does not change items, cheats, levels, settings or save files. With Discord
+closed, the game plays as before.
 
 For the project overview, see [README.md](README.md). For how it works, see
 [docs/technical.md](docs/technical.md).
 
 ## What you need
 
-1. **NSD3Recomp**, from its
-   release files, unpacked into a
-   folder. Its zip holds the toolchain, so you need nothing else to build.
+1. **NSD3Recomp**, unpacked into a folder. Its release zip holds the toolchain,
+   so you need nothing else to build.
 2. **Your own copy of the game**, which NSD3Recomp needs for setup and play: the PS4
    folder `CUSA00242` (or `CUSA00243`, `CUSA00433`, `CUSA00434`), or the Switch `.nup`.
    NSD3Recomp has no game files of its own.
@@ -29,8 +28,8 @@ first: D3RPC cannot make a broken install work.
 
 Download the files from the
 [D3RPC releases page](https://github.com/AbyssalEntity/D3RPC/releases). Pick the
-release titled `D3RPC for NSD3Recomp <version>` for the NSD3Recomp version you have;
-its notes link to that NSD3Recomp release. Older releases keep their older titles:
+release titled `D3RPC for NSD3Recomp <version>` for the NSD3Recomp version you have.
+Older releases keep their older titles:
 
 | File | Use |
 | --- | --- |
@@ -103,11 +102,10 @@ changing any file. Use `repair` to restore the drop files and `uninstall` to put
 the original NSD3Recomp files back. The installer keeps its backup and the
 release files in `<data>/d3rpc-installer/`. It never changes save files; it only
 adds missing D3RPC lines to `saves/mods.txt`. Rebuild NSD3Recomp after installing
-or uninstalling. Windows has `tools/install.ps1` with the same actions. Both
-release zips include `tools/install.sh`; the Windows zip also includes
-`tools/install.ps1`, so repair and uninstall work offline. Both one-line commands
-need the repository and its releases to be public; until then use `--release-dir`
-with the downloaded release files.
+or uninstalling. Both release zips include `tools/install.sh`; the Windows zip also
+includes `tools/install.ps1` with the same actions, so repair and uninstall work
+offline. If a one-line download fails, use the release files from Download above with
+`--release-dir`.
 
 ## Settings
 
@@ -269,8 +267,9 @@ secret before you post it in an issue.
 ## Pictures for your own Discord application
 
 The default application `962491557716566056` already holds every picture. You need
-`D3RPC-assets.zip` only if you make your own application in Discord. The optional board bot's source is
-in `bot/` in the repository; build its deploy file locally with `bot/build.sh`.
+`D3RPC-assets.zip` only if you make your own application in Discord. The optional
+board bot's source is in `bot/` in the repository; build its deploy file locally
+with `bot/build.sh`.
 
 The zip holds WebP pictures at the top level. Upload each file under the key that is
 its file name without `.webp`:
@@ -290,15 +289,14 @@ See also [`assets/README.txt`](assets/README.txt).
 
 ## License and more help
 
-D3RPC changes NSD3Recomp's source, so it is **GPL-3.0-or-later**, the same
-license. See [LICENSE](LICENSE) for the full text.
+D3RPC is **GPL-3.0-or-later**. It includes modified NSD3Recomp source files;
+those files stay under the same license and keep their original notices. See
+[LICENSE](LICENSE) for the full text. The bot source in `bot/` is
+GPL-3.0-or-later too; its deploy zip includes the bot's LICENSE and NOTICE.txt.
 
-The pictures are cut from screens of the owner's own copy of the game for their
-own Discord profile. They are not covered by the GPL; do not sell them. See
-[NOTICE.txt](NOTICE.txt) for the picture terms. Both files are in the drop-in
-zips; the assets zip includes NOTICE.txt. The bot source in `bot/` is
-GPL-3.0-or-later too; its local deploy zip includes the bot's LICENSE and
-NOTICE.txt.
+The pictures are from the owner's own copy of the game. They are not covered by
+the GPL; do not sell them. See [NOTICE.txt](NOTICE.txt). Both files are in the
+drop-in zips; the assets zip includes NOTICE.txt.
 
 - [Project overview](README.md)
 - [Technical details](docs/technical.md)

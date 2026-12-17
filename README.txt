@@ -40,7 +40,7 @@ FULL STEPS, SETTINGS AND HELP
   .cmd wrappers are for Windows (they use the NSD3Recomp toolchain's Python).
 
 LICENSE
-  The game code here is NSD3Recomp's, GPL-3.0-or-later; see LICENSE for the
-  full license text. The pictures are not covered by the GPL and come from
-  the owner's own copy of the game for their own profile. Do not sell them;
-  see NOTICE.txt for the picture terms.
+  D3RPC is GPL-3.0-or-later; see LICENSE for the full text. It includes
+  modified NSD3Recomp source files under the same license. The pictures come
+  from the owner's own copy of the game, are not covered by the GPL, and must
+  not be sold; see NOTICE.txt for the picture terms.

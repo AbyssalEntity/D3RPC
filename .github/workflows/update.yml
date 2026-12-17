@@ -1,6 +1,21 @@
 name: Follow NSD3Recomp
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - VERSION
+      - src/recomp/**
+      - src/windows/**
+      - mods/**
+      - settings/**
+      - assets/**
+      - README.txt
+      - LICENSE
+      - NOTICE.txt
+      - tools/**
+      - .github/workflows/update.yml
   schedule:
     - cron: '17 */6 * * *'
   workflow_dispatch:

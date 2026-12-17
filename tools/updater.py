@@ -251,10 +251,9 @@ def title_matches(release, version):
             allowed.add(old_release_title(version, t))
     return name in allowed
 
-def release_notes(version, upstream_tag, upstream_url, mode, mod_changes):
+def release_notes(version, upstream_tag, mode, mod_changes):
     lines = [
-        "D3RPC build %s for [NSD3Recomp version %s](%s)."
-        % (version, upstream_tag, upstream_url),
+        "D3RPC build %s for NSD3Recomp version %s." % (version, upstream_tag),
         "",
         "Changes:",
     ]
@@ -1100,9 +1099,11 @@ def cmd_run(args, gh, repo, upstream, decomp, repo_path, now, run_url):
     if pause_path.exists():
         text = pause_path.read_text(encoding="utf-8", errors="replace").strip()
         reason = " ".join(text.splitlines()[:4])
-        if os.environ.get("GITHUB_EVENT_NAME") == "schedule":
-            print("Auto updates are paused; skipped this scheduled run.\n" + reason, flush=True)
-            step_summary("Auto updates are paused; skipped this scheduled run.\n\n```\n%s\n```" % reason)
+        event = os.environ.get("GITHUB_EVENT_NAME")
+        if event in ("schedule", "push"):
+            label = "scheduled" if event == "schedule" else "push"
+            print("Auto updates are paused; skipped this %s run.\n" % label + reason, flush=True)
+            step_summary("Auto updates are paused; skipped this %s run.\n\n```\n%s\n```" % (label, reason))
             return 0
         raise TransientFailure("Auto updates are paused; fix the cause and delete %s\n%s"
                                % (PAUSE_PATH, reason))
@@ -1189,8 +1190,6 @@ def cmd_run(args, gh, repo, upstream, decomp, repo_path, now, run_url):
         if is_hidden_release(existing_target):
             raise PauseRequired("draft release %s is marked hidden; review it before publishing"
                                 % target_tag)
-    up_url = up_release.get("html_url") or (
-        "https://github.com/%s/releases/tag/%s" % (upstream, up_tag))
     print("Plan: %s -> %s (%s)" % (action["reason"], target_version, mode), flush=True)
 
     up_commit = upstream_commit_for_tag(gh, upstream, up_tag)
@@ -1242,7 +1241,7 @@ def cmd_run(args, gh, repo, upstream, decomp, repo_path, now, run_url):
         prev_our_tag = prev_our.get("tag_name") if prev_our else None
         mod_changes = mod_changes_since(repo_path, prev_our_tag) if prev_our_tag else []
         title = release_title(up_tag)
-        body = release_notes(target_version, up_tag, up_url, mode, mod_changes)
+        body = release_notes(target_version, up_tag, mode, mod_changes)
 
         if verify_upstream_pin(gh, upstream, up_release) != up_commit:
             raise PauseRequired("NSD3Recomp release %s changed before commit" % up_tag)

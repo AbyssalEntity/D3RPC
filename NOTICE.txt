@@ -8,19 +8,18 @@ terms of the GNU General Public License as published by the Free Software
 Foundation, either version 3 of the License, or (at your option) any later
 version (GPL-3.0-or-later). See LICENSE for the full license text.
 
-D3RPC changes source files from NSD3Recomp, which is also GPL-3.0-or-later.
-NSD3Recomp's own copyright and license notices apply to the parts of its
-source that these files change.
+D3RPC changes source files from NSD3Recomp. Those files stay under
+GPL-3.0-or-later and keep NSD3Recomp's copyright and license notices.
 
 Pictures (assets/)
 ------------------
 
 The pictures in assets/ are not covered by the GPL. They are cut from screens
-of the author's own copy of Diablo III, for their own Discord profile and for
+of the author's own copy of Diablo III for their own Discord profile and for
 anyone playing the same game. They are not game data and are not needed to
 play. Diablo III and its art are property of Blizzard Entertainment. Do not
 sell the pictures.
 
-This notice is included in D3RPC-linux.zip, D3RPC-windows.zip and
-D3RPC-assets.zip. The board bot in bot/ is also GPL-3.0-or-later; its local
-deploy zip includes bot/LICENSE and bot/NOTICE.txt with its own picture terms.
+This notice is in D3RPC-linux.zip, D3RPC-windows.zip and D3RPC-assets.zip.
+The board bot in bot/ is GPL-3.0-or-later too; its deploy zip includes
+bot/LICENSE and bot/NOTICE.txt.

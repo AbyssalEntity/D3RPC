@@ -225,8 +225,9 @@ your name in a voice channel is that application's icon; the game cannot change 
   renamed or removed function fails here instead of in someone's build;
 * it writes only the files that differ, so the drop stays small.
 
-`.github/workflows/update.yml` runs every 6 hours (`17 */6 * * *`) and can also be
-started by hand from the Actions tab. `tools/updater.py` does the work:
+`.github/workflows/update.yml` runs every 6 hours (`17 */6 * * *`), after a push
+to `main` that changes release files or the workflow, and by hand from the Actions
+tab. `tools/updater.py` does the work:
 
 * It reads GitHub releases, not raw tags. Only published, non-draft, non-prerelease
   NSD3Recomp releases with a `vX.Y.Z` tag count. A newer stable release with an
@@ -252,24 +253,23 @@ started by hand from the Actions tab. `tools/updater.py` does the work:
 * A release that fails a check or later verification is marked bad: it becomes a
   hidden draft again, its title starts with `HIDDEN: `, and its notes start with a
   warning. The updater also writes and commits `.github/updater-pause.txt`; while
-  that file exists, scheduled runs stop quietly and manual runs fail with the reason.
-  Delete the file after fixing or matching the change.
+  that file exists, scheduled and push runs stop quietly and manual runs fail with
+  the reason. Delete the file after fixing or matching the change.
 * To hide a published release and pause updates, run the workflow by hand with
   `hide_tag` (and `hide_reason`). Transient network or push failures fail the run
   without pausing, so the next run retries them.
 
 The workflow builds the zips in a temporary folder and attaches them to the GitHub
 release. It does not commit the built zips to `main`; it commits only `VERSION` and
-changed drop files. A change to docs alone does not start a release; use `force` for
-that. If a run commits the new files but the release is missing or incomplete, the
+changed drop files. A change to docs alone does not start a release workflow; use
+`force` for that. If a run commits the new files but the release is missing or incomplete, the
 next run publishes those files again. The GitHub checks do not build a full game
 (that needs the player's own game files); they check that the mod works against the
 public source and headers and with a working NSD3Recomp install.
 
-Each new release is titled `D3RPC for NSD3Recomp <upstream tag>`, and its notes start
-with an embedded link such as `NSD3Recomp version v0.4.67` to that upstream release,
-followed by the D3RPC build version, the changes (including any mod changes), and a
-link to [INSTALL.md](../INSTALL.md). Older releases keep their old titles.
+Each new release is titled `D3RPC for NSD3Recomp <upstream tag>`. Its notes give the
+D3RPC build version, the changes (including any mod changes), and a link to
+[INSTALL.md](../INSTALL.md). Older releases keep their old titles.
 
 Run the same steps yourself. First prepare clean NSD3Recomp and game decomp source
 folders in `upstream/` and `decomp/`:
@@ -382,14 +382,14 @@ auto-find on temporary copies.
 
 ## License
 
-D3RPC and its changes are **GPL-3.0-or-later**, the same license as NSD3Recomp.
-See [LICENSE](../LICENSE) for the full text. Both drop-in zips include it with
-[NOTICE.txt](../NOTICE.txt), which also gives the terms for the pictures in
-`assets/`.
+D3RPC is **GPL-3.0-or-later**. It includes modified NSD3Recomp source files under
+the same license. See [LICENSE](../LICENSE) for the full text. Both drop-in zips
+include it with [NOTICE.txt](../NOTICE.txt), which also gives the terms for the
+pictures in `assets/`. The bot in `bot/` has its own `LICENSE` and `NOTICE.txt`.
 
 ## Windows builds on Linux
 
 The Windows zip cannot connect from a compatibility layer on Linux. The Windows code
 opens `\\.\pipe\discord-ipc-N`, and a Discord program on Linux listens on a socket in
-`/run/user/<uid>`. The two are not joined. On Linux use `D3RPC-linux.zip`, or add
-a bridge between the Windows pipe and the Linux Discord socket.
+`/run/user/<uid>`. The two are not joined. On Linux use `D3RPC-linux.zip`, or add a
+bridge between the Windows pipe and the Linux Discord socket.

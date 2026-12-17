@@ -263,7 +263,6 @@ class UpdaterRunTests(unittest.TestCase):
             "draft": False,
             "prerelease": False,
             "published_at": iso(published),
-            "html_url": "https://github.com/%s/releases/tag/%s" % (updater.DEFAULT_UPSTREAM, tag),
             "assets": [{"id": rid * 10, "name": "NSD3Recomp.zip", "size": 1, "url": "x"}],
         }
 
@@ -356,10 +355,8 @@ class UpdaterRunTests(unittest.TestCase):
         release = releases[0]
         self.assertFalse(release["draft"])
         self.assertEqual(release["name"], "D3RPC for NSD3Recomp v0.4.67")
-        self.assertIn(
-            "[NSD3Recomp version v0.4.67]"
-            "(https://github.com/%s/releases/tag/v0.4.67)" % updater.DEFAULT_UPSTREAM,
-            release["body"])
+        self.assertIn("D3RPC build 0.4.67-1 for NSD3Recomp version v0.4.67.", release["body"])
+        self.assertNotIn("releases/tag", release["body"])
         self.assertIn("Fix buttons", release["body"])
         self.assertEqual(sorted(a["name"] for a in release["assets"]), sorted(ASSETS))
 

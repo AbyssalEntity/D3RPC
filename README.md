@@ -1,7 +1,6 @@
 # D3RPC
 
-A custom Discord Rich Presence for **Diablo III** on
-**NSD3Recomp**.
+A custom Discord Rich Presence for **Diablo III** on **NSD3Recomp**.
 
 D3RPC changes what Discord shows on your profile while the game runs. Nothing else:
 no items, no cheats, no levels, no settings, no save files. With Discord closed, the
@@ -49,7 +48,7 @@ Discord code for its own system.
 Read **[INSTALL.md](INSTALL.md)** for the full steps:
 
 - one-line install commands for Linux and Windows
-- Linux and Windows install
+- manual install for Linux and Windows
 - the in-game **Mods > D3RPC** page for the main Discord settings
 - all settings in `saves/mods.txt`
 - difficulty names in your language
@@ -79,10 +78,10 @@ not need a new bot.
 
 ## License
 
-D3RPC changes NSD3Recomp's source, so it is **GPL-3.0-or-later**, the same
-license. See [LICENSE](LICENSE) for the full text.
+D3RPC is **GPL-3.0-or-later**. It includes modified NSD3Recomp source files;
+those files stay under the same license and keep their original notices. See
+[LICENSE](LICENSE) for the full text.
 
-The pictures are cut from screens of the author's own copy of the game for their
-own Discord profile. They are not covered by the GPL; do not sell them. See
-[NOTICE.txt](NOTICE.txt) for the picture terms. Both drop-in zips include both
-files; the assets zip includes NOTICE.txt.
+The pictures are from the owner's own copy of the game. They are not covered by
+the GPL; do not sell them. See [NOTICE.txt](NOTICE.txt). Both drop-in zips
+include both files; the assets zip includes NOTICE.txt.

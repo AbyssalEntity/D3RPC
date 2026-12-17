@@ -26,7 +26,6 @@ def upstream_release(tag, published, rid=None, draft=False, prerelease=False, as
         "draft": draft,
         "prerelease": prerelease,
         "assets": [{"name": "sd3.zip"}] if assets else [],
-        "html_url": "https://github.com/upstream.invalid/NSD3Recomp/releases/tag/" + tag,
     }
     return r
 
@@ -158,6 +157,41 @@ class ActionTests(unittest.TestCase):
             updater.choose_action("0.4.66-1", releases, False, when(0),
                                   when(-100), [])
 
+class WorkflowTriggerTests(unittest.TestCase):
+    def test_push_paths_cover_release_paths(self):
+        workflow = (ROOT / ".github" / "workflows" / "update.yml").read_text(encoding="utf-8")
+        paths = []
+        in_push = False
+        in_paths = False
+        for line in workflow.splitlines():
+            if line == "  push:":
+                in_push = True
+                continue
+            if in_push and line == "  schedule:":
+                break
+            if not in_push:
+                continue
+            if line.strip() == "paths:":
+                in_paths = True
+                continue
+            if in_paths and line.startswith("      - "):
+                paths.append(line[8:].strip())
+            elif in_paths and line.strip() and not line.startswith("      "):
+                break
+        self.assertIn(".github/workflows/update.yml", paths)
+        for rel in updater.RELEASE_PATHS:
+            covered = False
+            for pattern in paths:
+                if pattern.endswith("/**"):
+                    base = pattern[:-3]
+                    if rel == base or rel.startswith(base + "/"):
+                        covered = True
+                        break
+                elif rel == pattern:
+                    covered = True
+                    break
+            self.assertTrue(covered, "push trigger paths miss %s" % rel)
+
 class ReleaseTextTests(unittest.TestCase):
     def test_titles(self):
         self.assertEqual(updater.release_title("v0.4.67"), "D3RPC for NSD3Recomp v0.4.67")
@@ -173,23 +207,19 @@ class ReleaseTextTests(unittest.TestCase):
         self.assertFalse(updater.title_matches(wrong, "0.4.66-1"))
         self.assertFalse(updater.title_matches(wrong_upstream, "0.4.66-1"))
 
-    def test_notes_link_and_mod_changes(self):
+    def test_notes_and_mod_changes(self):
         body = updater.release_notes(
             "0.4.67-1", "v0.4.67",
-            "https://github.com/upstream.invalid/NSD3Recomp/releases/tag/v0.4.67",
             "upstream", ["Fix buttons", "Update sheet JSON"])
-        self.assertIn(
-            "[NSD3Recomp version v0.4.67]"
-            "(https://github.com/upstream.invalid/NSD3Recomp/releases/tag/v0.4.67)", body)
-        self.assertIn("D3RPC build 0.4.67-1", body)
+        self.assertIn("D3RPC build 0.4.67-1 for NSD3Recomp version v0.4.67.", body)
+        self.assertNotIn("releases/tag", body)
         self.assertIn("Changes made to the D3RPC mod:", body)
         self.assertIn("  - Fix buttons", body)
         self.assertNotIn("d3rpc-board.zip", body)
         self.assertIn(updater.INSTALL_URL, body)
 
     def test_notes_up_to_date_mod(self):
-        body = updater.release_notes("0.4.66-2", "v0.4.66",
-                                     "https://example.invalid/r", "mod", [])
+        body = updater.release_notes("0.4.66-2", "v0.4.66", "mod", [])
         self.assertIn("Same NSD3Recomp version", body)
         self.assertIn("No D3RPC mod changes", body)
         self.assertNotIn("Updated the D3RPC drop", body)
