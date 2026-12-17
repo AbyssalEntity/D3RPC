@@ -505,7 +505,7 @@ function Get-PatchedMenuOptions([string]$Path) {
     $text = [IO.File]::ReadAllText($Path)
     $nl = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
     if (-not $text.Contains('const int32 PAGE_D3RPC = cnModPages - 1;')) {
-        if ($text.Contains('PAGE_D3RPC')) { Fail "cannot add PAGE_D3RPC to $Path: its name is already used" }
+        if ($text.Contains('PAGE_D3RPC')) { Fail "cannot add PAGE_D3RPC to ${Path}: its name is already used" }
         $anchor = 'const int32 cnModPages = (int32)(sizeof(sgarModPages) / sizeof(sgarModPages[0]));'
         $idx = $text.IndexOf($anchor)
         if ($idx -lt 0) { Fail "cannot add PAGE_D3RPC to $Path (is cnModPages changed?)" }
@@ -514,7 +514,7 @@ function Get-PatchedMenuOptions([string]$Path) {
         $text = $text.Substring(0, $at) + $nl + $line + $text.Substring($at)
     }
     if (-not $text.Contains('D3_MOD_PAGE("Mods: D3RPC", kD3RpcRows, -1, -1),')) {
-        if ($text.Contains('Mods: D3RPC')) { Fail "cannot add the Mods > D3RPC page to $Path: its name is already used" }
+        if ($text.Contains('Mods: D3RPC')) { Fail "cannot add the Mods > D3RPC page to ${Path}: its name is already used" }
         $start = $text.IndexOf('const ModPage sgarModPages[] = {' + $nl)
         if ($start -lt 0) { Fail "cannot add the Mods > D3RPC page to $Path (is sgarModPages changed?)" }
         $close = $text.IndexOf($nl + '};', $start)
