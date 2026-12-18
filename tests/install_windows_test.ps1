@@ -124,7 +124,7 @@ function New-Recomp {
         $byPath[$rel].Add("// fixture separator")
     }
     foreach ($rel in $byPath.Keys) {
-        $path = Join-Path $Dir ("src\recomp\" + ($rel -replace '/', '\'))
+        $path = Join-Path $Dir ($rel -replace '/', '\')
         Write-Text $path ((($byPath[$rel] -join "`n")) + "`n")
     }
     $rows = Join-Path $Dir "src\recomp\src\mods\mod_rows.h"
