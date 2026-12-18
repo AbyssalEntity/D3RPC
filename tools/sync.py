@@ -3,32 +3,12 @@ import argparse
 import json
 import pathlib
 import re
-import shutil
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import make_manifest
-
-PAYLOAD = [
-    "src/host/discord.cpp",
-    "src/host/presence_activity.h",
-    "src/host/sheet_json.h",
-    "src/host/sheet_post.h",
-    "src/mods/presence.cpp",
-    "src/mods/d3rpc_options.h",
-]
-
-SHARED = [
-    "CMakeLists.txt",
-    "cmake/DecompSources.cmake",
-    "src/mods/dev.cpp",
-    "src/compat/d3_mod_settings.h",
-    "src/host/mod_settings.cpp",
-    "src/mods/mod_rows.h",
-    "src/mods/options_page.inc",
-]
 
 SYMBOLS = [
     "ExperienceGetCurrentLevelXP", "GameGetCurrentAct", "GameIsOpenWorld",
@@ -59,67 +39,6 @@ SYMBOLS = [
     "ATTRIBUTE_SPLASH_DAMAGE_EFFECT_PERCENT", "ATTRIBUTE_HITPOINTS_MAX_TOTAL",
     "ATTRIBUTE_ARMOR_TOTAL", "ATTRIBUTE_RESISTANCE_TOTAL", "MakeAttribKey",
 ]
-
-DISCORD_BLOCK = """
-set(D3_MOD_DISCORD 1 CACHE STRING "Mod: Discord presence through the Discord program; 1 for on, empty for off")
-set(D3_MOD_DISCORD_APP "" CACHE STRING "Mod: the Discord application id the presence shows under (empty: no presence)")
-set(D3_MOD_DISCORD_IMAGE "" CACHE STRING "Mod: the name of an image uploaded to that Discord application, shown beside the presence")
-list(APPEND D3_DECOMP_SOURCES "${PROJECT_SOURCE_DIR}/src/mods/presence.cpp")
-"""
-
-HELPER = """
-#include <stddef.h>
-#include <string.h>
-
-static inline int d3_mod_text_on(const char * value)
-{
-    if (!value)
-    {
-        return 0;
-    }
-    while (*value == ' ' || *value == '\\t' || *value == '\\r' || *value == '\\n')
-    {
-        value++;
-    }
-    size_t n = strlen(value);
-    while (n && (value[n - 1] == ' ' || value[n - 1] == '\\t' || value[n - 1] == '\\r' || value[n - 1] == '\\n'))
-    {
-        n--;
-    }
-    if (!n || (n == 1 && (value[0] == '0' || value[0] == '-')))
-    {
-        return 0;
-    }
-    static const char * const kOff[] = {"off", "false"};
-    int i;
-    for (i = 0; i < 2; i++)
-    {
-        const size_t m = strlen(kOff[i]);
-        if (n != m)
-        {
-            continue;
-        }
-        size_t k = 0;
-        for (; k < m; k++)
-        {
-            char a = value[k];
-            if (a >= 'A' && a <= 'Z')
-            {
-                a = (char)(a + ('a' - 'A'));
-            }
-            if (a != kOff[i][k])
-            {
-                break;
-            }
-        }
-        if (k == m)
-        {
-            return 0;
-        }
-    }
-    return 1;
-}
-"""
 
 IS_ON_OLD = '''int IsOn(const char * s)
 {
@@ -211,74 +130,6 @@ def strip_cpp(text):
             i += 1
             continue
     return "".join(out)
-
-def strip_cmake(text):
-    out = []
-    i = 0
-    n = len(text)
-    in_quote = False
-    while i < n:
-        c = text[i]
-        if in_quote:
-            out.append(c)
-            if c == "\\" and i + 1 < n:
-                out.append(text[i + 1])
-                i += 2
-                continue
-            if c == '"':
-                in_quote = False
-            i += 1
-            continue
-        if c == '"':
-            in_quote = True
-            out.append(c)
-            i += 1
-            continue
-        if c == "#":
-            while i < n and text[i] != "\n":
-                out.append(" ")
-                i += 1
-            continue
-        out.append(c)
-        i += 1
-    return "".join(out)
-
-def edit_cmake(t):
-    code = strip_cmake(t)
-    if has_token(code, "src/host/discord.cpp"):
-        return t, "already"
-    m = re.search(r"(?<![A-Za-z0-9_])src/host/zar\.cpp(?![A-Za-z0-9_])", code)
-    if m:
-        return t[: m.start()] + "src/host/zar.cpp src/host/discord.cpp" + t[m.end():], "edited"
-    return t, "skipped: no src/host/zar.cpp in the platform list"
-
-def edit_decomp(t):
-    code = strip_cmake(t)
-    if has_token(code, "src/mods/presence.cpp"):
-        return t, "already"
-    anchor = 'list(APPEND D3_DECOMP_SOURCES "${PROJECT_SOURCE_DIR}/src/mods/dev.cpp")'
-    at = code.find(anchor)
-    if at >= 0:
-        return t[: at + len(anchor)] + "\n" + DISCORD_BLOCK.strip("\n") + t[at + len(anchor):], "edited"
-    return t, "skipped: no mods/dev.cpp line"
-
-def edit_dev(t):
-    code = strip_cpp(t)
-    call = r"(?<![A-Za-z0-9_])D3ModPresenceUpdate\s*\(\s*\)\s*;"
-    if re.search(call, code):
-        return t, "already"
-    m = re.search(r"void\s+D3ModDevToolsUpdate\s*\(\s*\)\s*\{", code)
-    if m:
-        add = "\n    void D3ModPresenceUpdate();\n    D3ModPresenceUpdate();"
-        return t[: m.end()] + add + t[m.end():], "edited"
-    return t, "skipped: no D3ModDevToolsUpdate()"
-
-def edit_header(t):
-    if "d3_mod_text_on" in t:
-        return t, "already"
-    if "#pragma once" in t:
-        return t.replace("#pragma once", "#pragma once\n" + HELPER, 1), "edited"
-    return t, "skipped: no #pragma once"
 
 def redact_log_values(t):
     changed = False
@@ -566,71 +417,6 @@ def safe_settings_writes(t):
         changed = True
     return (t, "edited") if changed else (t, "already")
 
-D3RPC_ROWS_INCLUDE = '#include "d3rpc_options.h"'
-D3RPC_PAGE_ENTRY = '    D3_MOD_PAGE("Mods: D3RPC", kD3RpcRows, -1, -1),  // PAGE_D3RPC'
-D3RPC_PAGE_ID = 'const int32 PAGE_D3RPC = cnModPages - 1;  // D3RPC: its page is always added last'
-D3RPC_RESTART_ANCHOR = "void sAddRestart(SelectionArray & tList, int32 nPage)\n{\n"
-D3RPC_RESTART_LINE = "    if (nPage == PAGE_D3RPC) return;  // D3RPC: its rows need no restart\n"
-D3RPC_DESC_ANCHOR = "    if ((int32)tSelection.m_eOptionID >= MOD_TAB && (int32)tSelection.m_eOptionID < MOD_TAB + cnModPages)\n"
-D3RPC_DESC_BRANCH = '''    if ((int32)tSelection.m_eOptionID == MOD_TAB + PAGE_D3RPC && !d3_mods_reverted())
-    {
-        return CRefString("Discord presence: what your friends see on your Discord profile.");
-    }
-'''
-
-def edit_mod_rows(t):
-    if re.search(r'(?m)^\s*#\s*include\s*"d3rpc_options\.h"\s*$', t):
-        return t, "already"
-    marker = "}  // namespace D3ModRows"
-    at = t.rfind(marker)
-    if at < 0:
-        return t, "skipped: no end of namespace D3ModRows"
-    add = "// D3RPC: the rows of the in-game Mods > D3RPC page.\n" + D3RPC_ROWS_INCLUDE + "\n\n"
-    return t[:at] + add + t[at:], "edited"
-
-def edit_options_page(t):
-    status = "already"
-    if D3RPC_PAGE_ENTRY not in t:
-        if "kD3RpcRows" in t or '"Mods: D3RPC"' in t:
-            return t, "skipped: the Mods: D3RPC page names are already used"
-        m = re.search(r"(?m)^const ModPage sgarModPages\[\] = \{\n", t)
-        if not m:
-            return t, "skipped: no sgarModPages array"
-        end = t.find("\n};", m.end())
-        if end < 0:
-            return t, "skipped: no end of the sgarModPages array"
-        t = t[:end] + "\n" + D3RPC_PAGE_ENTRY + t[end:]
-        status = "edited"
-    if D3RPC_PAGE_ID not in t:
-        if has_token(strip_cpp(t), "PAGE_D3RPC"):
-            return t, "skipped: PAGE_D3RPC is already used"
-        anchor = "const int32 cnModPages = (int32)(sizeof(sgarModPages) / sizeof(sgarModPages[0]));"
-        if anchor not in t:
-            return t, "skipped: no cnModPages line"
-        t = t.replace(anchor, anchor + "\n" + D3RPC_PAGE_ID, 1)
-        status = "edited"
-    if D3RPC_RESTART_LINE not in t:
-        if D3RPC_RESTART_ANCHOR not in t:
-            return t, "skipped: no sAddRestart()"
-        t = t.replace(D3RPC_RESTART_ANCHOR, D3RPC_RESTART_ANCHOR + D3RPC_RESTART_LINE, 1)
-        status = "edited"
-    if D3RPC_DESC_BRANCH not in t:
-        if D3RPC_DESC_ANCHOR not in t:
-            return t, "skipped: no Mods page tooltip block"
-        t = t.replace(D3RPC_DESC_ANCHOR, D3RPC_DESC_BRANCH + D3RPC_DESC_ANCHOR, 1)
-        status = "edited"
-    return t, status
-
-EDITS = {
-    "CMakeLists.txt": edit_cmake,
-    "cmake/DecompSources.cmake": edit_decomp,
-    "src/mods/dev.cpp": edit_dev,
-    "src/compat/d3_mod_settings.h": edit_header,
-    "src/host/mod_settings.cpp": edit_mod_settings,
-    "src/mods/mod_rows.h": edit_mod_rows,
-    "src/mods/options_page.inc": edit_options_page,
-}
-
 def load(path):
     return path.read_text(encoding="utf-8", errors="surrogateescape")
 
@@ -679,7 +465,6 @@ def check_symbols(tree, decomp=None):
         return []
     return missing
 
-OVERWRITTEN = set()
 SHARED_ANCHORS = {"src/host/discord.cpp", "src/mods/presence.cpp", "src/host/mod_settings.cpp",
                   "src/compat/d3_mod_settings.h", "src/mods/mod_rows.h", "src/mods/options_page.inc"}
 ADDED_HEADERS = {"src/host/presence_activity.h", "src/host/sheet_json.h", "src/host/sheet_post.h",
@@ -706,7 +491,7 @@ def check_conflicts(tree):
         if not p.is_file() or p.suffix not in CODE_SUFFIXES:
             continue
         rel = str(p.relative_to(tree))
-        if rel in OVERWRITTEN or rel in ADDED_HEADERS or rel in {"src/host/discord.cpp", "src/mods/presence.cpp"}:
+        if rel in ADDED_HEADERS or rel in {"src/host/discord.cpp", "src/mods/presence.cpp"}:
             continue
         try:
             raw = load(p)
@@ -730,14 +515,15 @@ def check_conflicts(tree):
                 problems.append(rel + ": references " + tok + " (incompatible with D3RPC's Discord/sheet code)")
     return problems
 
-OUTPUT_FROM_MODS = {
-    "src/host/d3rpc_discord.inc": "src/host/discord.cpp",
-    "src/host/presence_activity.h": "src/host/presence_activity.h",
-    "src/host/sheet_json.h": "src/host/sheet_json.h",
-    "src/host/sheet_post.h": "src/host/sheet_post.h",
-    "src/mods/d3rpc_options.h": "src/mods/d3rpc_options.h",
-    "src/mods/d3rpc_presence.inc": "src/mods/presence.cpp",
-}
+ADDED_SOURCES = [
+    "src/host/d3rpc_discord.inc",
+    "src/host/presence_activity.h",
+    "src/host/sheet_json.h",
+    "src/host/sheet_post.h",
+    "src/mods/d3rpc_options.h",
+    "src/mods/d3rpc_presence.inc",
+]
+GENERATED_SOURCE = "src/host/d3rpc_mod_settings.inc"
 
 
 def check_anchors(tree):
@@ -792,11 +578,11 @@ def main():
             sys.exit(f"Not an NSD3Recomp source tree (no {marker}): {tree}")
 
     written = {}
-    for out_rel, mods_rel in OUTPUT_FROM_MODS.items():
-        src = here / "mods" / mods_rel
+    for rel in ADDED_SOURCES:
+        src = here / "src" / "recomp" / rel
         if not src.is_file():
-            sys.exit(f"Missing in this repo: mods/{mods_rel}")
-        written[out_rel] = load(src)
+            sys.exit(f"Missing in this repo: src/recomp/{rel}")
+        written[rel] = load(src)
 
     mod_text, state = edit_mod_settings(load(tree / "src/host/mod_settings.cpp"))
     if state.startswith("skipped"):
@@ -804,7 +590,7 @@ def main():
         print("\nFAILED: the D3RPC settings overlay could not be made in that tree.")
         return 1
     print(f"  src/host/mod_settings.cpp          {state}")
-    written["src/host/d3rpc_mod_settings.inc"] = mod_text
+    written[GENERATED_SOURCE] = mod_text
 
     anchor_problems = check_anchors(tree)
     if anchor_problems:
@@ -852,7 +638,15 @@ def main():
                         path.unlink()
 
     version = (here / "VERSION").read_text(encoding="utf-8").strip()
-    manifest = make_manifest.manifest(out, blocks, version)
+    drop_root = manifest_path.parent
+    try:
+        source_prefix = out.relative_to(drop_root).as_posix()
+        blocks_prefix = blocks.relative_to(drop_root).as_posix()
+    except ValueError:
+        sys.exit(f"The manifest drop folder {drop_root} must hold {out} and {blocks}")
+    manifest = make_manifest.manifest(out, blocks, version,
+                                      source_prefix=source_prefix,
+                                      blocks_prefix=blocks_prefix)
     manifest_text = json.dumps(manifest, indent=2) + "\n"
     have = load(manifest_path) if manifest_path.is_file() else None
     if have != manifest_text:

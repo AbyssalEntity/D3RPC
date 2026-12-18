@@ -104,7 +104,7 @@ class ActionTests(unittest.TestCase):
     def test_wait_two_hours_after_upstream(self):
         releases = self.releases() + [upstream_release("v0.4.67", when(-1))]
         action = updater.choose_action("0.4.66-1", releases, False, when(0),
-                                       when(-100), ["mods/x.cpp"])
+                                       when(-100), ["src/recomp/x.cpp"])
         self.assertEqual(action["action"], "none")
         self.assertIn("waiting", action["reason"])
 
@@ -119,11 +119,11 @@ class ActionTests(unittest.TestCase):
 
     def test_mod_changes_wait_twelve_hours(self):
         action = updater.choose_action("0.4.66-1", self.releases(), False, when(0),
-                                       when(-11.9), ["mods/presence.cpp"])
+                                       when(-11.9), ["src/recomp/presence.cpp"])
         self.assertEqual(action["action"], "none")
         self.assertIn("12-hour", action["reason"])
         action = updater.choose_action("0.4.66-1", self.releases(), False, when(0),
-                                       when(-12), ["mods/presence.cpp"])
+                                       when(-12), ["src/recomp/presence.cpp"])
         self.assertEqual(action["action"], "build")
         self.assertEqual(action["mode"], "mod")
         self.assertEqual(action["target_version"], "0.4.66-2")
@@ -131,7 +131,7 @@ class ActionTests(unittest.TestCase):
     def test_mod_changes_without_pull_time_pause(self):
         with self.assertRaises(updater.PauseRequired):
             updater.choose_action("0.4.66-1", self.releases(), False, when(0),
-                                  None, ["mods/presence.cpp"])
+                                  None, ["src/recomp/presence.cpp"])
 
     def test_up_to_date_none(self):
         action = updater.choose_action("0.4.66-1", self.releases(), False, when(0),
@@ -241,7 +241,7 @@ class ReleaseTextTests(unittest.TestCase):
         self.assertTrue(updater.is_allowed_commit_path("VERSION"))
         self.assertTrue(updater.is_allowed_commit_path("src/recomp/src/host/discord.cpp"))
         self.assertTrue(updater.is_allowed_commit_path("src/windows/host/discord.cpp"))
-        self.assertFalse(updater.is_allowed_commit_path("mods/presence.cpp"))
+        self.assertFalse(updater.is_allowed_commit_path("bot/presence.cpp"))
         self.assertFalse(updater.is_allowed_commit_path("src/recomp2/x"))
 
 class FakeGitHub:

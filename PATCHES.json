@@ -4,37 +4,37 @@
   "add": [
     {
       "path": "src/recomp/src/host/d3rpc_discord.inc",
-      "source": "files/src/host/d3rpc_discord.inc",
+      "source": "src/recomp/src/host/d3rpc_discord.inc",
       "sha256": "2fd2d90d875abd1c4af67cf7592336e719cd442322b95b9637eb46345644af22"
     },
     {
       "path": "src/recomp/src/host/d3rpc_mod_settings.inc",
-      "source": "files/src/host/d3rpc_mod_settings.inc",
+      "source": "src/recomp/src/host/d3rpc_mod_settings.inc",
       "sha256": "faa3951abda732bbbb5f59044e9cc1c36f24c58d83a84c2edbd93b4a8e995b86"
     },
     {
       "path": "src/recomp/src/host/presence_activity.h",
-      "source": "files/src/host/presence_activity.h",
+      "source": "src/recomp/src/host/presence_activity.h",
       "sha256": "24a486f138b7408cc83a8048082bc94ca130b7328c337e97dd57ee5ecbcd1a31"
     },
     {
       "path": "src/recomp/src/host/sheet_json.h",
-      "source": "files/src/host/sheet_json.h",
+      "source": "src/recomp/src/host/sheet_json.h",
       "sha256": "3d62d01aa08ec4160fa3f000c3e24468b13d40359fc2a3db54346a81f884f6c8"
     },
     {
       "path": "src/recomp/src/host/sheet_post.h",
-      "source": "files/src/host/sheet_post.h",
+      "source": "src/recomp/src/host/sheet_post.h",
       "sha256": "fceac0685b5a7189623a0fca91d115d4b9467b45e79f0692ec53f8002fa6e1f6"
     },
     {
       "path": "src/recomp/src/mods/d3rpc_options.h",
-      "source": "files/src/mods/d3rpc_options.h",
+      "source": "src/recomp/src/mods/d3rpc_options.h",
       "sha256": "9251ea727805ca734c3fd2633610c9c52a830521445f744ba044f616652375e0"
     },
     {
       "path": "src/recomp/src/mods/d3rpc_presence.inc",
-      "source": "files/src/mods/d3rpc_presence.inc",
+      "source": "src/recomp/src/mods/d3rpc_presence.inc",
       "sha256": "6dfe94ddf43c6b40bbc3ea7789368d96f19bd41d38ecd03939deea85b993ce99"
     }
   ],

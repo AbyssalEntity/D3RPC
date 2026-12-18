@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build PATCHES.json for a D3RPC drop from its files/ and blocks/ folders."""
+"""Build PATCHES.json for a D3RPC drop from its added files and blocks/ folders."""
 import argparse
 import hashlib
 import pathlib
@@ -149,7 +149,24 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def manifest(files_root, blocks_root, release):
+def source_path(prefix, rel):
+    prefix = prefix.strip("/")
+    if prefix in ("", "."):
+        return rel
+    return prefix + "/" + rel
+
+
+def relative_prefix(root, drop_root, name):
+    root = pathlib.Path(root).resolve()
+    drop_root = pathlib.Path(drop_root).resolve()
+    try:
+        rel = root.relative_to(drop_root).as_posix()
+    except ValueError:
+        raise SystemExit(f"{name} folder {root} must be under the manifest folder {drop_root}")
+    return "" if rel == "." else rel
+
+
+def manifest(files_root, blocks_root, release, source_prefix="files", blocks_prefix="blocks"):
     files_root = pathlib.Path(files_root)
     blocks_root = pathlib.Path(blocks_root)
     adds = []
@@ -160,12 +177,12 @@ def manifest(files_root, blocks_root, release):
             data = data.replace(b"\r\n", b"\n")
         adds.append({
             "path": "src/recomp/" + rel,
-            "source": "files/" + rel,
+            "source": source_path(source_prefix, rel),
             "sha256": sha256(data),
         })
     blocks = []
     for bid, target, anchor in BLOCKS:
-        source_rel = "blocks/%s.txt" % bid
+        source_rel = source_path(blocks_prefix, "%s.txt" % bid)
         source = blocks_root / ("%s.txt" % bid)
         if not source.is_file():
             raise SystemExit("missing block source: %s" % source)
@@ -207,8 +224,19 @@ def main():
     ap.add_argument("--blocks", required=True)
     ap.add_argument("--release", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--source-prefix", default=None,
+                    help="folder under --out's folder for added files (default: relative path to --files)")
+    ap.add_argument("--blocks-prefix", default=None,
+                    help="folder under --out's folder for blocks (default: relative path to --blocks)")
     args = ap.parse_args()
-    data = manifest(args.files, args.blocks, args.release.strip())
+    drop_root = pathlib.Path(args.out).resolve().parent
+    files_prefix = args.source_prefix
+    if files_prefix is None:
+        files_prefix = relative_prefix(args.files, drop_root, "--files")
+    blocks_prefix = args.blocks_prefix
+    if blocks_prefix is None:
+        blocks_prefix = relative_prefix(args.blocks, drop_root, "--blocks")
+    data = manifest(args.files, args.blocks, args.release.strip(), files_prefix, blocks_prefix)
     pathlib.Path(args.out).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 

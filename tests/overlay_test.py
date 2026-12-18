@@ -380,19 +380,18 @@ class ApplyTests(unittest.TestCase):
 
 
 class ReleaseManifestTests(unittest.TestCase):
-    def test_manifest_matches_release_sources_and_applies(self):
-        # load_manifest resolves sources relative to drop; use a drop-shaped temp tree.
+    def test_repo_manifest_loads_and_applies_directly(self):
+        m = overlay.load_manifest(ROOT / "PATCHES.json", ROOT)
+        self.assertEqual(m["release"], (ROOT / "VERSION").read_text().strip())
+        self.assertGreaterEqual(len(m["add"]), 4)
+        self.assertGreaterEqual(len(m["block"]), 8)
+        for item in m["add"].values():
+            self.assertTrue(item["source"].startswith("src/recomp/"), item["source"])
+        for item in m["block"].values():
+            self.assertTrue(item["source"].startswith("blocks/"), item["source"])
+
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
-            drop = root / "drop"
-            shutil.copytree(ROOT / "src/recomp", drop / "files")
-            shutil.copytree(ROOT / "blocks", drop / "blocks")
-            shutil.copy2(ROOT / "PATCHES.json", drop / "PATCHES.json")
-            m = overlay.load_manifest(drop / "PATCHES.json", drop)
-            self.assertEqual(m["release"], (ROOT / "VERSION").read_text().strip())
-            self.assertGreaterEqual(len(m["add"]), 4)
-            self.assertGreaterEqual(len(m["block"]), 8)
-
             # Build a synthetic upstream source tree that holds every anchor once.
             recomp = root / "recomp"
             data = root / "data"
@@ -407,7 +406,7 @@ class ReleaseManifestTests(unittest.TestCase):
             snap = {str(p.relative_to(recomp)): p.read_bytes()
                     for p in recomp.rglob("*") if p.is_file()}
 
-            code, out = run_apply(drop, recomp, data)
+            code, out = run_apply(ROOT, recomp, data)
             self.assertEqual(code, 0, out)
             for item in m["add"].values():
                 target = recomp / item["path"]

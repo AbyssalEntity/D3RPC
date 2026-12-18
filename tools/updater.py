@@ -42,7 +42,6 @@ RELEASE_PATHS = [
     "blocks",
     "src/recomp",
     "src/windows",
-    "mods",
     "settings",
     "assets",
     "README.txt",

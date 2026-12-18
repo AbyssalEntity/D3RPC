@@ -157,8 +157,14 @@ for name, system, discord_source in (
             data = held.get(PREFIX + rel)
             if data is None or sha256(data.replace(b"\r\n", b"\n")) != entry.get("sha256"):
                 problems.append("%s PATCHES.json does not match %s" % (name, rel))
-        if system == "Linux" and patches_bytes != want_patches:
-            problems.append("%s has PATCHES.json that does not match the repository manifest" % name)
+        if system == "Linux":
+            expected = __import__("json").loads(want_patches.decode("utf-8"))
+            for entry in expected.get("add", []):
+                src = entry.get("source", "")
+                if src.startswith("src/recomp/"):
+                    entry["source"] = "files/" + src[len("src/recomp/"):]
+            if patches != expected:
+                problems.append("%s has PATCHES.json that does not match the repository manifest" % name)
     for script in ("check.sh", "find-data.sh", "settings.sh", "doctor.sh", "install.sh", "overlay.py"):
         mode = (infos.get(PREFIX + "tools/" + script).external_attr >> 16) & 0o777
         if not mode & 0o111:

@@ -6,13 +6,16 @@ short overview.
 
 ## The add-only overlay
 
-D3RPC adds new files from `files/` and adds marked blocks from `blocks/` to shared
-NSD3Recomp files. It does not replace whole existing files. Every block starts with
-`// D3RPC-BEGIN:<id>` and ends with `// D3RPC-END:<id>`, and its SHA-256 is in
-`PATCHES.json`. The manifest also holds an anchor for each block: the lines in the
-original file that show where the block goes. `tools/overlay.py` checks all anchors,
-blocks and hashes before it writes. If two blocks or another mod's edit conflict with
-an anchor or a recorded hash, it stops and changes no file.
+In this repository, the added source files are under `src/recomp/` and
+`PATCHES.json` in the root points there and to `blocks/`. The overlay can use the
+checkout directly with `--drop .`. A release zip copies the added files to `files/`
+and has its own `PATCHES.json` that points there. D3RPC adds marked blocks from
+`blocks/` to shared NSD3Recomp files. It does not replace whole existing files.
+Every block starts with `// D3RPC-BEGIN:<id>` and ends with `// D3RPC-END:<id>`, and
+its SHA-256 is in `PATCHES.json`. The manifest also holds an anchor for each block:
+the lines in the original file that show where the block goes. `tools/overlay.py`
+checks all anchors, blocks and hashes before it writes. If two blocks or another
+mod's edit conflict with an anchor or a recorded hash, it stops and changes no file.
 
 | Added file | What it does |
 | --- | --- |
@@ -236,9 +239,10 @@ your name in a voice channel is that application's icon; the game cannot change 
 
 `tools/sync.py` builds the add-only drop from an NSD3Recomp source tree:
 
-* it writes only the added files under `src/recomp/` and regenerates `PATCHES.json`
-  from `blocks/` and the fixed anchor list in `tools/make_manifest.py`; it removes stale
-  files from `src/recomp/`;
+* it regenerates `src/host/d3rpc_mod_settings.inc` under `src/recomp/` from the
+  upstream file and reads the other added files from `src/recomp/`; it regenerates
+  `PATCHES.json` from `src/recomp/`, `blocks/` and the fixed anchor list in
+  `tools/make_manifest.py`, and removes stale files from `src/recomp/`;
 * it checks every anchor against the upstream file before it writes, and fails if an
   anchor matches zero or several places;
 * it checks for upstream conflicts: a file with the same name as an added file, an
@@ -297,7 +301,7 @@ Run the same steps yourself. First prepare clean NSD3Recomp and game decomp sour
 folders in `upstream/` and `decomp/`:
 
 ```sh
-python3 tools/sync.py --tree upstream --decomp decomp   # writes src/recomp/ and PATCHES.json
+python3 tools/sync.py --tree upstream --decomp decomp   # updates src/recomp/ and PATCHES.json
 PYTHONDONTWRITEBYTECODE=1 python3 tests/sync_test.py
 PYTHONDONTWRITEBYTECODE=1 python3 tests/overlay_test.py
 PYTHONDONTWRITEBYTECODE=1 python3 tests/updater_test.py
@@ -357,9 +361,8 @@ and the stand-in Discord in the tests imports websockets. `tests/bot_contract_te
 reads the exact sheet JSON fixtures from `tests/sheet_json_test.cpp`, checks that the
 bot takes them and that a newer sheet version with extra fields is read as the v2
 layout, and checks that `board_test.py` keeps the same v2 fixture.
-`tests/sync_test.py` covers comment/string-safe symbol and edit checks, conflict
-scanning, the additive Mods > D3RPC page edits (including newer upstream pages and
-upstream collisions) and stale drop files; `tests/updater_test.py` covers the updater's release
+`tests/sync_test.py` covers comment/string-safe symbols, conflict scanning,
+manifest sources and stale drop files; `tests/updater_test.py` covers the updater's release
 selection, waits, downgrade guard, notes and release verification.
 `tests/updater_e2e_test.py` runs the updater off-line with a temporary git repo and a
 fake GitHub client: draft upload and verification, normal publish, publish response
