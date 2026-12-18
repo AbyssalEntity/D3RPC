@@ -296,7 +296,9 @@ try {
     $wantBlocks = (@($manifest.block | ForEach-Object { $_.id }) | Sort-Object) -join "`n"
     $gotBlocks = (@($state.blocks.PSObject.Properties.Name) | Sort-Object) -join "`n"
     Assert-True ($gotBlocks -eq $wantBlocks) "state.json block files are wrong"
-    Assert-True (@($state.settings).Count -eq @($manifest.setting).Count) "state.json setting count is wrong"
+    $wantSettings = (@("discord_act_images", "discord_app") | Sort-Object) -join "`n"
+    $gotSettings = (@($state.settings | ForEach-Object { $_.key }) | Sort-Object) -join "`n"
+    Assert-True ($gotSettings -eq $wantSettings) "state.json settings are wrong"
     $tmpDirs = @(Get-ChildItem -LiteralPath $data -Filter ".d3rpc-install-tmp-*" -ErrorAction SilentlyContinue)
     Assert-True ($tmpDirs.Count -eq 0) "temp folder left behind"
     Ok "install applies the add-only overlay, keeps originals and merges settings"
