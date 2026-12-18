@@ -1,7 +1,0 @@
-AUTO UPDATES PAUSED
-Time: 2026-12-18 05:28 UTC
-Reason: check failed: ./tests/run.sh ./src/recomp
-Workflow run: https://github.com/AbyssalEntity/D3RPC/actions/runs/50232407349
-
-Automatic and manual updater runs stop while this file exists. Fix the cause,
-then delete this file on main (or delete it in a commit) to let updates run again.

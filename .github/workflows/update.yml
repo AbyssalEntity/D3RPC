@@ -7,6 +7,8 @@ on:
     paths:
       - VERSION
       - PATCHES.json
+      - tests/**
+      - .github/updater-pause.txt
       - blocks/**
       - src/recomp/**
       - src/windows/**

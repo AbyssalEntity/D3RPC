@@ -289,9 +289,14 @@ try {
     $stateRecomp = (Resolve-Path -LiteralPath ([string]$state.recomp)).Path
     $wantRecomp = (Resolve-Path -LiteralPath $recomp).Path
     Assert-True ($stateRecomp -eq $wantRecomp) "state.json has the wrong recomp folder"
-    Assert-True (@($state.added.PSObject.Properties).Count -eq 7) "state.json added count is wrong"
-    Assert-True (@($state.blocks.PSObject.Properties).Count -eq 12) "state.json block count is wrong"
-    Assert-True (@($state.settings).Count -eq 2) "state.json setting count is wrong"
+    $manifest = Get-Content -Raw -LiteralPath (Join-Path $root "PATCHES.json") | ConvertFrom-Json
+    $wantAdded = (@($manifest.add | ForEach-Object { $_.path }) | Sort-Object) -join "`n"
+    $gotAdded = (@($state.added.PSObject.Properties.Name) | Sort-Object) -join "`n"
+    Assert-True ($gotAdded -eq $wantAdded) "state.json added files are wrong"
+    $wantBlocks = (@($manifest.block | ForEach-Object { $_.id }) | Sort-Object) -join "`n"
+    $gotBlocks = (@($state.blocks.PSObject.Properties.Name) | Sort-Object) -join "`n"
+    Assert-True ($gotBlocks -eq $wantBlocks) "state.json block files are wrong"
+    Assert-True (@($state.settings).Count -eq @($manifest.setting).Count) "state.json setting count is wrong"
     $tmpDirs = @(Get-ChildItem -LiteralPath $data -Filter ".d3rpc-install-tmp-*" -ErrorAction SilentlyContinue)
     Assert-True ($tmpDirs.Count -eq 0) "temp folder left behind"
     Ok "install applies the add-only overlay, keeps originals and merges settings"

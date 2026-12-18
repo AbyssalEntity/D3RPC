@@ -220,13 +220,14 @@ grep -qx 'discord_act_images = 0' "$data/saves/mods.txt" || fail "discord_act_im
 grep -qx 'sheet_key = test-not-real-key' "$data/saves/mods.txt" || fail "existing sheet_key line was lost"
 grep -qx 'custom = keep me' "$data/saves/mods.txt" || fail "unrelated mods.txt line was lost"
 [ "$(grep -c '^discord =' "$data/saves/mods.txt")" = 1 ] || fail "discord line was duplicated"
-python3 - "$data/d3rpc-installer/state.json" "$rel_version" "$recomp" <<'PY'
+python3 - "$data/d3rpc-installer/state.json" "$rel_version" "$recomp" "$root" <<'PY'
 import json, pathlib, sys
 state = json.load(open(sys.argv[1], encoding="utf-8"))
+manifest = json.load(open(pathlib.Path(sys.argv[4]) / "PATCHES.json", encoding="utf-8"))
 assert state["release"] == sys.argv[2], state["release"]
 assert pathlib.Path(state["recomp"]).resolve() == pathlib.Path(sys.argv[3]).resolve(), state.get("recomp")
-assert len(state["added"]) == 7, state["added"]
-assert len(state["blocks"]) == 12, state["blocks"]
+assert set(state["added"]) == {item["path"] for item in manifest["add"]}, state["added"]
+assert set(state["blocks"]) == {item["id"] for item in manifest["block"]}, state["blocks"]
 assert {x["key"] for x in state["settings"]} == {"discord_app", "discord_act_images"}, state["settings"]
 PY
 [ "$(sha "$data/saves/character.dat")" = "$save_hash" ] || fail "a save file was changed"
