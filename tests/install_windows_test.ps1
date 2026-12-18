@@ -40,7 +40,12 @@ function Copy-File([string]$From, [string]$To) {
     if ($parent -and -not (Test-Path -LiteralPath $parent)) {
         New-Item -ItemType Directory -Force -Path $parent | Out-Null
     }
-    Copy-Item -LiteralPath $From -Destination $To -Force
+    $bytes = [IO.File]::ReadAllBytes($From)
+    if ([Array]::IndexOf($bytes, [byte]0) -lt 0) {
+        $text = [Text.Encoding]::UTF8.GetString($bytes).Replace("`r`n", "`n")
+        $bytes = [Text.Encoding]::UTF8.GetBytes($text)
+    }
+    [IO.File]::WriteAllBytes($To, $bytes)
 }
 
 function Copy-Tree([string]$From, [string]$To) {
