@@ -1,0 +1,7 @@
+AUTO UPDATES PAUSED
+Time: 2026-12-19 12:16 UTC
+Reason: check failed: /usr/bin/python3 tools/sync.py --tree /home/runner/work/_temp/d3rpc-updater-vlzi72vg/upstream-previous --decomp /home/runner/work/_temp/d3rpc-updater-vlzi72vg/decomp
+Workflow run: https://github.com/AbyssalEntity/D3RPC/actions/runs/50486153695
+
+Automatic and manual updater runs stop while this file exists. Fix the cause,
+then delete this file on main (or delete it in a commit) to let updates run again.
