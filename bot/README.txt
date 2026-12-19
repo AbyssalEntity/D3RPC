@@ -26,7 +26,7 @@ Where the code and the deploy zip live
   version 2 layout, so a D3RPC mod update does not need a new bot.
 
 What the commands show, and who sees it
-  The full list is below, next to the host steps: sixteen commands, and every
+  The full list is below, next to the host steps: eighteen commands, and every
   one has a page in /help. /presence, /privacy and /forget-me are always quiet;
   the two boards and /help show in the channel unless private:true is added,
   and the other commands are quiet unless public:true is added. "Quiet" means
@@ -96,6 +96,8 @@ Commands
   /ranks mode:x     saved hardcore or softcore ranks across servers (quiet; public:true shows it)
   /ping             the build stamp, up time and Discord's answer time (quiet; public:true shows it)
   /invite           the link that adds the bot to another server (always quiet)
+  /host [action]    show whether your online server session is live (always quiet)
+  /join code:x      get a one-time game code for a host's server (always quiet)
   /presence         what the bot and sheet endpoint see (always quiet)
   /help [command]   the list, or one full page (in the channel; private:true keeps it)
 
@@ -130,7 +132,7 @@ Commands
   so the answer names itself before you read a word (🎲 the board, 🌐 every
   server, 🔍 /presence, 🏆 top, 🏅 ranks, 👤 /who, 📋 /player, 🛡️ /gear,
   ✨ /skills, ⚖️ /compare, 🔒 /privacy, 🧹 /forget-me, 🪪 /me, 📡 /ping,
-  🔗 /invite, 🧾 /help, 📖 one help page). /help shows every character next to
+  🔗 /invite, 🖥️ /host, 🎟️ /join, 🧾 /help, 📖 one help page). /help shows every character next to
   its command, so the list is easy to scan.
 
   The filters read line 2 of the card: the class (full or short name), LVL 70,
@@ -276,6 +278,38 @@ Commands
     /who and /me say when a member is here but not playing, which is the first
     thing to check when a card does not show.
 
+  Host join codes: /host and /join
+    Host join codes are not available in the game yet: this release has no
+    in-game menu to start a session or enter a code (see INSTALL.md). The bot
+    routes below are ready for a future menu. Leave host_url and host_key out
+    of mods.txt for now.
+    When the menu is added, the game will register its online server with the
+    bot when host_url and host_key are set in mods.txt. host_key is the same long word as
+    BOARD_HOST_KEY on the bot; it is not sheet_key. The bot keeps host sessions
+    and codes in memory only, never in board_state.json. A session ends after
+    120 seconds without a heartbeat (host_session in bot.txt or BOARD_HOST_SESSION
+    on the host). A host join code lasts 300 seconds. A guest game code lasts
+    120 seconds and works once.
+
+    The game signs each host request with X-Host-Key, X-Host-Time and
+    X-Host-Signature (lowercase hex HMAC-SHA256 with host_key over
+    "<time>\n<exact body>"). The bot rejects a clock skew over 300 seconds. It
+    never accepts X-Sheet-Key or sheet_key on a host route, and never accepts
+    host_key on /sheet. The routes are:
+
+      POST /host/start      register a server; reply has session, code and code_expires
+      POST /host/heartbeat  keep a session alive; unknown or wrong owner gives 404
+      POST /host/stop       stop a session; safe to repeat
+      POST /host/join       guest redeem with a game code; no host key
+
+    /join code:<host code> answers only to the person who asked. It creates a
+    one-time game code bound to that Discord user and shows the server name,
+    fingerprint and game code. It never shows the passcode in Discord and never
+    posts in a channel or sends a DM. The game gets the passcode from
+    /host/join. With host_invites = 0, the server sends no passcode and guest
+    join is refused. The bot logs session start, stop and expiry by id, name and
+    user id only; it never logs passcodes, host_key, sheet_key or tokens.
+
 Run it on this computer
   1  Applications -> your app -> Bot -> Reset Token -> Copy. Keep it private.
   2  Fill bot.txt next to this file:
@@ -287,7 +321,7 @@ Run it on this computer
 
     board: build <12 hex characters>
     board: connected as <name>
-    board: 16 commands are ready in server <server id>
+    board: 18 commands are ready in server <server id>
 
   Type /board in that server. Discord shows the command at once.
   The bot needs the Python module aiohttp.
@@ -397,7 +431,9 @@ On a bot host
      state file name with .privacy before .json). Set BOARD_SHEET_KEYS to rotate
      keys, and optionally BOARD_SHEET_RATE and BOARD_SHEET_USER_RATE for the post
      limits. A hidden member's sheet POST returns 200 but is not stored; a clear
-     request is still accepted.
+     request is still accepted. For host join codes set BOARD_HOST_KEY to a
+     different long word from BOARD_SHEET_KEY; optionally set BOARD_HOST_SESSION
+     (default 120 seconds) and BOARD_HOST_INVITES (0 refuses guest joins).
 
   4  Start command: python bot.py (leave it empty if the host uses that default).
   The bot answers when asked, keeps its status, and reads its profile once in
@@ -426,7 +462,7 @@ Deploy checklist
   The first minutes in the log
     4  board: build <12 hex characters>   (must match the build stamp)
    4b  board: connected as <name>
-    5  board: 16 commands are ready in server <server id>   (one line per server)
+    5  board: 18 commands are ready in server <server id>   (one line per server)
     6  board: keepalive, up 10m 0s, N playing in M server(s)   (after 10 minutes)
    6b  board: sheet endpoint on 0.0.0.0:<port>   (only with the web address on;
        it must not end "no sheet_key: every POST is refused")
@@ -442,7 +478,7 @@ Deploy checklist
     start command (empty), and the host's own start log.
 
   In Discord, in this order
-    7  /help                  must list 16 commands
+    7  /help                  must list 18 commands
     8  /presence              must show "✔ card" and the real line 2 of a player;
        write that line down. With a sheet it also shows "sheet: N items · ... old"
     9  /who member:@that      must show that player's card
@@ -461,6 +497,8 @@ Deploy checklist
    11  /ping                  build stamp, up time, and Discord's answer time
    12  /me                    your own card, only to you
    13  /board                 the list; private:true keeps it to you
+   13b /host                  with a live server session: name, address, fingerprint and join code
+   13c /join code:<code>      private reply with server name, fingerprint and one-time game code; no passcode
 
   If something is wrong
    14  A filter misses a player: run /presence and read the card line under

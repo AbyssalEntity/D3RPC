@@ -32,91 +32,13 @@ snapdir() {
     done)
 }
 
-# Stage Linux and Windows drops in the add-only layout, like tools/package.sh,
-# without building the release zips or the asset zip.
 make_dist() {
     local out=$1 ver=${2:-$rel_version}
-    mkdir -p "$out"
-    python3 - "$root" "$out" "$ver" <<'PY'
-import hashlib
-import importlib.util
-import os
-import pathlib
-import shutil
-import sys
-import tempfile
-import zipfile
-
-root = pathlib.Path(sys.argv[1])
-out = pathlib.Path(sys.argv[2])
-version = sys.argv[3]
-
-spec = importlib.util.spec_from_file_location("make_manifest", root / "tools" / "make_manifest.py")
-make_manifest = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(make_manifest)
-
-tools = ["d3rpc.py", "check.sh", "find-data.sh", "settings.sh", "doctor.sh",
-         "install.sh", "overlay.py"]
-win_tools = ["check.cmd", "doctor.cmd", "d3rpc.cmd", "find-data.cmd", "settings.cmd",
-             "install.ps1"]
-
-
-def stage(drop, system):
-    (drop / "settings").mkdir(parents=True)
-    (drop / "tools").mkdir()
-    shutil.copy2(root / "README.txt", drop / "README.txt")
-    shutil.copy2(root / "LICENSE", drop / "LICENSE")
-    shutil.copy2(root / "NOTICE.txt", drop / "NOTICE.txt")
-    (drop / "VERSION").write_text(version + "\n", encoding="utf-8")
-    shutil.copy2(root / "settings" / "mods.txt", drop / "settings" / "mods.txt")
-    shutil.copytree(root / "src" / "recomp", drop / "files")
-    if system == "Windows":
-        shutil.copy2(root / "src" / "windows" / "host" / "discord.cpp",
-                     drop / "files" / "src" / "host" / "d3rpc_discord.inc")
-    shutil.copytree(root / "blocks", drop / "blocks")
-    for name in tools:
-        shutil.copy2(root / "tools" / name, drop / "tools" / name)
-    if system == "Windows":
-        for name in win_tools:
-            src = root / "tools" / "windows" / name if name.endswith(".cmd") else root / "tools" / name
-            shutil.copy2(src, drop / "tools" / name)
-    data = make_manifest.manifest(drop / "files", drop / "blocks", version)
-    (drop / "PATCHES.json").write_text(
-        __import__("json").dumps(data, indent=2) + "\n", encoding="utf-8")
-    lines = [
-        "D3RPC for NSD3Recomp",
-        "",
-        "This add-only overlay is for %s: files/src/host/d3rpc_discord.inc is the %s Discord code."
-        % (system, system),
-        "",
-        "%-46s %9s  %s" % ("path", "bytes", "sha256 (first 16)"),
-    ]
-    files = sorted(p for p in drop.rglob("*") if p.is_file() and p.name != "MANIFEST.txt")
-    for path in files:
-        rel = path.relative_to(drop).as_posix()
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
-        lines.append("%-46s %9d  %s" % (rel, path.stat().st_size, digest))
-    (drop / "MANIFEST.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-
-sums = []
-with tempfile.TemporaryDirectory() as tmp:
-    for name, system in (("D3RPC-linux.zip", "Linux"), ("D3RPC-windows.zip", "Windows")):
-        drop = pathlib.Path(tmp) / system
-        stage(drop, system)
-        zpath = out / name
-        with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
-            for path in sorted(p for p in drop.rglob("*") if p.is_file()):
-                rel = "D3RPC/" + path.relative_to(drop).as_posix()
-                info = zipfile.ZipInfo(rel, (2020, 1, 1, 0, 0, 0))
-                info.compress_type = zipfile.ZIP_DEFLATED
-                mode = 0o755 if path.suffix in (".sh", ".py") or path.name == "d3rpc.py" else 0o644
-                info.external_attr = (0o100000 | mode) << 16
-                z.writestr(info, path.read_bytes())
-        digest = hashlib.sha256(zpath.read_bytes()).hexdigest()
-        sums.append("%s  %s" % (digest, name))
-(out / "SHA256SUMS.txt").write_text("\n".join(sums) + "\n", encoding="utf-8")
-PY
+    if ! D3RPC_RELEASE_VERSION="$ver" D3RPC_SKIP_ASSETS=1 \
+            "$root/tools/package.sh" "$out" > "$work/package.log" 2>&1; then
+        cat "$work/package.log"
+        fail "tools/package.sh failed"
+    fi
 }
 
 # Make a synthetic NSD3Recomp source tree that holds each real anchor once.
@@ -182,10 +104,17 @@ check_installed() {
         fail "discord.cpp has no disable block"
     grep -qF 'D3RPC-BEGIN:presence-d3rpc' "$dir/src/recomp/src/mods/presence.cpp" || \
         fail "presence.cpp has no D3RPC block"
+    grep -qF 'D3RPC-BEGIN:host-session-cmake' "$dir/src/recomp/cmake/DecompSources.cmake" || \
+        fail "DecompSources.cmake has no host session block"
+    grep -qF 'list(APPEND D3_DECOMP_SOURCES "${PROJECT_SOURCE_DIR}/src/mods/host_session.cpp")' \
+        "$dir/src/recomp/cmake/DecompSources.cmake" || \
+        fail "DecompSources.cmake does not compile host_session.cpp"
     grep -qF '#include "d3rpc_presence.inc"' "$dir/src/recomp/src/mods/presence.cpp" || \
         fail "presence.cpp does not include d3rpc_presence.inc"
-    grep -qF 'D3RPC-BEGIN:settings-helper' "$dir/src/recomp/src/compat/d3_mod_settings.h" || \
-        fail "d3_mod_settings.h has no helper block"
+    [ -f "$dir/src/recomp/src/host/d3rpc_settings.h" ] || \
+        fail "add-only d3rpc_settings.h was not installed"\
+    [ ! -e "$dir/src/recomp/src/compat/d3_mod_settings.h" ] || \
+        fail "upstream d3_mod_settings.h should not be changed by the helper"
     grep -qF '// local mod options line' "$dir/src/recomp/src/mods/options_page.inc" || \
         fail "options_page.inc lost the local mod line"
 }
@@ -415,13 +344,44 @@ if ! out=$(bash "$root/tools/install.sh" install --recomp "$recomp5" --data "$da
     fail "--zip install failed"
 fi
 check_installed "$recomp5"
-if ! out=$(bash -s -- uninstall --data "$data5" --no-build < "$root/tools/install.sh" 2>&1); then
+if ! out=$(cd "$root" && bash -s -- uninstall --data "$data5" --no-build < "$root/tools/install.sh" 2>&1); then
     printf '%s\n' "$out"
     fail "piped uninstall failed"
 fi
 [ "$(snapdir "$recomp5")" = "$recomp5_before" ] || fail "piped uninstall did not restore the source files"
 [ ! -e "$recomp5/src/recomp/src/host/sheet_json.h" ] || fail "piped uninstall left an added file"
 ok "--zip and the piped one-line form work"
+
+recomp13="$work/piped one/NSD3Recomp"
+data13="$work/piped one/data folder"
+make_recomp "$recomp13" "$rel_base"
+make_data "$data13"
+mkdir -p "$recomp13/toolchain/python/bin" "$recomp13/toolchain/cmake/bin" "$recomp13/toolchain/ninja" "$data13/build" "$work/neutral"
+printf 'CMAKE_BUILD_TYPE:STRING=Release\n' > "$data13/build/CMakeCache.txt"
+cat > "$recomp13/toolchain/python/bin/python3" <<EOF
+#!/bin/sh
+printf '%s\n' "\$0" >> "$work/piped-python.log"
+exec "$(command -v python3)" "\$@"
+EOF
+chmod +x "$recomp13/toolchain/python/bin/python3"
+cat > "$recomp13/toolchain/cmake/bin/cmake" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> "$work/piped-rebuild.log"
+EOF
+chmod +x "$recomp13/toolchain/cmake/bin/cmake"
+if ! out=$(cd "$work/neutral" && bash -s -- install --recomp "$recomp13" --data "$data13" \
+        --release-dir "$work/dist" < "$root/tools/install.sh" 2>&1); then
+    printf '%s\n' "$out"
+    fail "piped one-line install without local tools failed"
+fi
+check_installed "$recomp13"
+grep -qF "$recomp13/toolchain/python/bin/python3" "$work/piped-python.log" || \
+    fail "one-line install did not use the bundled Python"
+grep -qF -- "--build $data13/build --target d3" "$work/piped-rebuild.log" || \
+    fail "one-line install did not rebuild target d3"
+echo "$out" | grep -qF "Rebuild finished." || fail "one-line install did not report the rebuild"
+[ -z "$(find "$data13" -maxdepth 1 -name '.d3rpc-*' -print -quit)" ] || fail "one-line install left temp files"
+ok "piped install uses the bundled Python, zip tools, spaces and auto-rebuild"
 
 recomp6="$work/auto/NSD3Recomp"
 data6="$recomp6/recompdata"
@@ -435,6 +395,65 @@ fi
 check_installed "$recomp6"
 grep -qx 'discord_app = 962491557716566056' "$data6/saves/mods.txt" || fail "auto-found data folder was not updated"
 ok "data folder is found beside the NSD3Recomp folder"
+
+recomp10="$work/switch/NSD3Recomp"
+data10="$recomp10/recompdata"
+make_recomp "$recomp10" "$rel_base"
+mkdir -p "$data10/build"
+printf 'CMAKE_BUILD_TYPE:STRING=Release\n' > "$data10/build/CMakeCache.txt"
+: > "$data10/build/d3"
+if ! out=$(bash "$root/tools/install.sh" install --recomp "$recomp10" \
+        --release-dir "$work/dist" --dry-run --no-build 2>&1); then
+    printf '%s\n' "$out"
+    fail "dry-run for a finished setup without saves failed"
+fi
+[ ! -e "$data10/saves" ] || fail "dry-run created the saves folder"
+if ! out=$(bash "$root/tools/install.sh" install --recomp "$recomp10" \
+        --release-dir "$work/dist" --no-build 2>&1); then
+    printf '%s\n' "$out"
+    fail "install for a finished setup without saves failed"
+fi
+[ -d "$data10/saves" ] || fail "installer did not create the saves folder"
+grep -qx 'discord_app = 962491557716566056' "$data10/saves/mods.txt" || \
+    fail "installer wrote no settings to the new saves folder"
+echo "$out" | grep -qF "Created $data10/saves" || fail "saves folder message is missing"
+check_installed "$recomp10"
+ok "a finished setup without saves gets a saves folder"
+
+recomp12="$work/switchbin/NSD3Recomp"
+data12="$work/switchbin/other/recompdata"
+make_recomp "$recomp12" "$rel_base"
+mkdir -p "$data12/build"
+: > "$data12/build/d3"
+if ! out=$(bash "$root/tools/install.sh" install --recomp "$recomp12" \
+        --release-dir "$work/dist" 2>&1); then
+    printf '%s\n' "$out"
+    fail "install for a build-only setup failed"
+fi
+echo "$out" | grep -qF "no CMakeCache.txt" || fail "build-only install did not explain the missing build tree"
+case "$out" in *"No build folder found"*) fail "build-only install gave the wrong build message" ;; esac
+[ -d "$data12/saves" ] || fail "installer did not find the build-only setup or make saves"
+check_installed "$recomp12"
+rm -rf "$data12/saves"
+if ! out=$(bash "$root/tools/install.sh" uninstall --data "$data12" 2>&1); then
+    printf '%s\n' "$out"
+    fail "uninstall for a build-only setup without saves failed"
+fi
+echo "$out" | grep -qF "no CMakeCache.txt" || fail "build-only uninstall did not explain the missing build tree"
+[ ! -e "$data12/saves" ] || fail "uninstall created the saves folder"
+ok "a build-only setup is found, gets saves, and uninstall does not make saves"
+
+recomp11="$work/notsetup/NSD3Recomp"
+data11="$work/notsetup/data"
+make_recomp "$recomp11" "$rel_base"
+mkdir -p "$data11"
+if bash "$root/tools/install.sh" install --recomp "$recomp11" --data "$data11" \
+        --release-dir "$work/dist" --no-build > "$work/notsetup.log" 2>&1; then
+    fail "install accepted a data folder without saves or setup build"
+fi
+grep -q 'not a game data folder' "$work/notsetup.log" || fail "non-setup data error is unclear"
+[ ! -e "$data11/saves" ] || fail "rejected data folder got a saves folder"
+ok "a folder without saves or setup build is still rejected"
 
 recomp7="$work/win/NSD3Recomp"
 data7="$work/win/data"

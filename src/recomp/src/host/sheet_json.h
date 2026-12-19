@@ -61,7 +61,6 @@ struct D3Sheet
     uint64_t uHealing;
     uint64_t uMainStat;
 
-    // Optional v2 fields; unset values are left out.
     const char * szClass;
     int nLevel;
     int nParagon;

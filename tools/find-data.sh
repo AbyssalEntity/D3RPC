@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Find the game data folder. Usage: find-data.sh
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

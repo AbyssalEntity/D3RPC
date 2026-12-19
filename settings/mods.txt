@@ -1,5 +1,5 @@
 # D3RPC: these lines go in <data folder>/saves/mods.txt
-# (the file the game makes on its first start; keep any lines already in it).
+# (the installer and the game can make this file; keep any lines already in it).
 # Discord presence, Private presence, Hide in menus, ACT and Rift images, the
 # large picture and the difficulty language can also be changed in the game's
 # Mods > D3RPC page.
@@ -30,6 +30,15 @@ discord_act_images = 0
 # with X-Sheet-Time and X-Sheet-Signature (HMAC-SHA256).
 #sheet_url = https://<bot-host>/sheet
 #sheet_key = <BOARD_SHEET_KEY>
+
+# Host join codes for the board bot: the game menu for host join is not in this
+# release yet, so leave host_url and host_key out for now. When the menu is added,
+# host_url is the bot's web address (https://...) and host_key is the same long
+# word as BOARD_HOST_KEY on the bot, not sheet_key. host_invites = 0 keeps the
+# passcode off the bot and refuses guest joins.
+#host_url = https://<bot-host>
+#host_key = <BOARD_HOST_KEY>
+#host_invites = 1
 
 # Optional buttons on the Discord profile card, at most two. Each line is
 # "Label | https://url": the label is 1 to 32 characters, the URL starts with

@@ -1,6 +1,34 @@
 {
   "format": 1,
-  "release": "0.4.68-1",
+  "release": "0.4.70-1",
+  "parts": {
+    "add-only": [
+      "src/recomp/src/host/d3rpc_discord.inc",
+      "src/recomp/src/host/d3rpc_mod_settings.inc",
+      "src/recomp/src/host/d3rpc_settings.h",
+      "src/recomp/src/host/presence_activity.h",
+      "src/recomp/src/host/sheet_json.h",
+      "src/recomp/src/host/sheet_post.h",
+      "src/recomp/src/mods/d3rpc_options.h",
+      "src/recomp/src/mods/d3rpc_presence.inc",
+      "src/recomp/src/mods/host_session.cpp",
+      "src/recomp/src/mods/host_session.h"
+    ],
+    "glue": [
+      "host-session-cmake",
+      "menu-rows-include",
+      "page-entry",
+      "page-id",
+      "restart-skip",
+      "tooltip",
+      "presence-disable",
+      "presence-d3rpc",
+      "discord-disable",
+      "discord-d3rpc",
+      "mod-settings-disable",
+      "mod-settings-d3rpc"
+    ]
+  },
   "add": [
     {
       "path": "src/recomp/src/host/d3rpc_discord.inc",
@@ -10,7 +38,12 @@
     {
       "path": "src/recomp/src/host/d3rpc_mod_settings.inc",
       "source": "src/recomp/src/host/d3rpc_mod_settings.inc",
-      "sha256": "faa3951abda732bbbb5f59044e9cc1c36f24c58d83a84c2edbd93b4a8e995b86"
+      "sha256": "ccaefab2d337df3f31f2dc52f2f709d3d02fca4d1520f87ad5eaef89586411b7"
+    },
+    {
+      "path": "src/recomp/src/host/d3rpc_settings.h",
+      "source": "src/recomp/src/host/d3rpc_settings.h",
+      "sha256": "431f1795c5815839ab7cfcdef9d426b568556afe1f9f45bb33b14d08c00771ca"
     },
     {
       "path": "src/recomp/src/host/presence_activity.h",
@@ -20,12 +53,12 @@
     {
       "path": "src/recomp/src/host/sheet_json.h",
       "source": "src/recomp/src/host/sheet_json.h",
-      "sha256": "3d62d01aa08ec4160fa3f000c3e24468b13d40359fc2a3db54346a81f884f6c8"
+      "sha256": "85093b8dc734ef4f7151ab4334d93e8d0e3433082774898face7fcf0995baeed"
     },
     {
       "path": "src/recomp/src/host/sheet_post.h",
       "source": "src/recomp/src/host/sheet_post.h",
-      "sha256": "fceac0685b5a7189623a0fca91d115d4b9467b45e79f0692ec53f8002fa6e1f6"
+      "sha256": "3fce73be10757b5643d4cd8b6f4429a0843846d0353ac2fcd972b41fbc0170fd"
     },
     {
       "path": "src/recomp/src/mods/d3rpc_options.h",
@@ -35,18 +68,28 @@
     {
       "path": "src/recomp/src/mods/d3rpc_presence.inc",
       "source": "src/recomp/src/mods/d3rpc_presence.inc",
-      "sha256": "6dfe94ddf43c6b40bbc3ea7789368d96f19bd41d38ecd03939deea85b993ce99"
+      "sha256": "378077a650c5f8bce38a241eaa9b9c956c9781cd38ef95fdd64c2e3a9484661a"
+    },
+    {
+      "path": "src/recomp/src/mods/host_session.cpp",
+      "source": "src/recomp/src/mods/host_session.cpp",
+      "sha256": "e045d813677d35ebcd1c58e50e6773b7fdf22df77f2bc2e84dba2355c1bd8c5f"
+    },
+    {
+      "path": "src/recomp/src/mods/host_session.h",
+      "source": "src/recomp/src/mods/host_session.h",
+      "sha256": "69d0ba8c0d0ad503e5b6d4e9ebf77d359907dcc13c4fba6af1a6c7483b4a97d2"
     }
   ],
   "block": [
     {
-      "id": "settings-helper",
-      "path": "src/recomp/src/compat/d3_mod_settings.h",
-      "begin": "// D3RPC-BEGIN:settings-helper",
-      "end": "// D3RPC-END:settings-helper",
-      "source": "blocks/settings-helper.txt",
-      "sha256": "5a3eeb1fa64e1956453f6bd35d209c77b61f6cf20bac14ce8379d4f9cab5e5e6",
-      "anchor": "settings-helper-after-pragma"
+      "id": "host-session-cmake",
+      "path": "src/recomp/cmake/DecompSources.cmake",
+      "begin": "# D3RPC-BEGIN:host-session-cmake",
+      "end": "# D3RPC-END:host-session-cmake",
+      "source": "blocks/host-session-cmake.txt",
+      "sha256": "0053dbb04c3bbf0910a1ba15ead534a2235e2eae29ca938481647d518d919e29",
+      "anchor": "presence-cmake-end"
     },
     {
       "id": "menu-rows-include",
@@ -54,7 +97,7 @@
       "begin": "// D3RPC-BEGIN:menu-rows-include",
       "end": "// D3RPC-END:menu-rows-include",
       "source": "blocks/menu-rows-include.txt",
-      "sha256": "7ca0cd34b713c1f46e610d62abf98d21c405367d0b8ae366478ed467ed15f069",
+      "sha256": "6836d2a1d93f7284cd361d20af8fbb13daaa0db28c8215203081e8585356d8d9",
       "anchor": "menu-rows-end"
     },
     {
@@ -63,7 +106,7 @@
       "begin": "// D3RPC-BEGIN:page-entry",
       "end": "// D3RPC-END:page-entry",
       "source": "blocks/page-entry.txt",
-      "sha256": "105288b161fdb6f9362d5deafe6fd5d154b09a161190814038d53d25e14f1bcc",
+      "sha256": "3e0d15a8573be2e23a59191bd3c67f1ffb22573243d5951e90af2d22dd9aa4b4",
       "anchor": "options-page-entry"
     },
     {
@@ -72,7 +115,7 @@
       "begin": "// D3RPC-BEGIN:page-id",
       "end": "// D3RPC-END:page-id",
       "source": "blocks/page-id.txt",
-      "sha256": "5532350e783f2db20cbb25fd2cc7f83aaf8f7de015f0e9b912e762bd3f8d758c",
+      "sha256": "4f8166faa6a02490f0ac836fd8f48f5315808a387042eae7f078ebc56fbe328c",
       "anchor": "options-page-id"
     },
     {
@@ -81,7 +124,7 @@
       "begin": "// D3RPC-BEGIN:restart-skip",
       "end": "// D3RPC-END:restart-skip",
       "source": "blocks/restart-skip.txt",
-      "sha256": "42170f1c9e73ab2fde3c40ddeacf148abb94ce20eb32585e679cc4d1b4f8ee22",
+      "sha256": "3750037411d35c03b847d31167fd9784380921031f33ec3e2ea9b2b2f0f1a5e5",
       "anchor": "options-page-restart"
     },
     {
@@ -150,17 +193,6 @@
   ],
   "anchor": [
     {
-      "id": "settings-helper-after-pragma",
-      "path": "src/recomp/src/compat/d3_mod_settings.h",
-      "target": "#pragma once",
-      "placement": "after",
-      "context_before": [],
-      "context_after": [
-        "",
-        "#ifdef __cplusplus"
-      ]
-    },
-    {
       "id": "menu-rows-end",
       "path": "src/recomp/src/mods/mod_rows.h",
       "target": "}  // namespace D3ModRows",
@@ -218,6 +250,14 @@
         "        return sText;",
         "    }"
       ],
+      "context_after": []
+    },
+    {
+      "id": "presence-cmake-end",
+      "path": "src/recomp/cmake/DecompSources.cmake",
+      "target": "list(APPEND D3_DECOMP_SOURCES \"${PROJECT_SOURCE_DIR}/src/mods/presence.cpp\")",
+      "placement": "after",
+      "context_before": [],
       "context_after": []
     },
     {

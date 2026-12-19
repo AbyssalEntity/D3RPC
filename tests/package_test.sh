@@ -70,7 +70,6 @@ for name, digest in sums.items():
     elif sha256(read(path)) != digest:
         problems.append("SHA256SUMS.txt is wrong for %s" % name)
 
-# Every file in the generated drop tree must be in both zips.
 recomp = os.path.join(root, "src", "recomp")
 file_rels = []
 for base, dirs, files in os.walk(recomp):
@@ -101,6 +100,7 @@ want_license = read(os.path.join(root, "LICENSE"))
 want_notice = read(os.path.join(root, "NOTICE.txt"))
 want_settings = read(os.path.join(root, "settings", "mods.txt"))
 want_tool = read(os.path.join(root, "tools", "d3rpc.py"))
+want_data = read(os.path.join(root, "tools", "d3_data.py"))
 win_only = ["check.cmd", "doctor.cmd", "d3rpc.cmd", "find-data.cmd", "settings.cmd", "install.ps1"]
 want_install_sh = read(os.path.join(root, "tools", "install.sh"))
 want_install_ps1 = read(os.path.join(root, "tools", "install.ps1"))
@@ -125,13 +125,15 @@ for name, system, discord_source in (
         zip_names.append(names)
         held = {n: z.read(n) for n in names}
     for need in ("MANIFEST.txt", "README.txt", "LICENSE", "NOTICE.txt", "VERSION",
-                 "settings/mods.txt", "PATCHES.json", "tools/d3rpc.py", "tools/check.sh",
-                 "tools/find-data.sh", "tools/settings.sh", "tools/doctor.sh",
+                 "settings/mods.txt", "PATCHES.json", "tools/d3rpc.py", "tools/d3_data.py",
+                 "tools/check.sh", "tools/find-data.sh", "tools/settings.sh", "tools/doctor.sh",
                  "tools/install.sh", "tools/overlay.py"):
         if PREFIX + need not in held:
             problems.append("%s lacks %s" % (name, need))
     if held.get(PREFIX + "tools/d3rpc.py") != want_tool:
         problems.append("%s has the wrong tools/d3rpc.py" % name)
+    if held.get(PREFIX + "tools/d3_data.py") != want_data:
+        problems.append("%s has the wrong tools/d3_data.py" % name)
     if held.get(PREFIX + "tools/install.sh") != want_install_sh:
         problems.append("%s has the wrong tools/install.sh" % name)
     if held.get(PREFIX + "tools/overlay.py") != want_overlay:

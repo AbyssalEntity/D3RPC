@@ -1,4 +1,3 @@
-# Test tools/install.ps1 and the Windows .cmd wrappers on a Windows runner.
 $ErrorActionPreference = "Stop"
 
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
@@ -192,7 +191,7 @@ function New-ReleaseFixture {
     Copy-File (Join-Path $root "src\windows\host\discord.cpp") (Join-Path $filesDir "src\host\d3rpc_discord.inc")
     $blocksDir = Join-Path $drop "blocks"
     Copy-Tree (Join-Path $root "blocks") $blocksDir
-    foreach ($name in @("d3rpc.py", "check.sh", "find-data.sh", "settings.sh", "doctor.sh", "install.sh", "install.ps1", "overlay.py")) {
+    foreach ($name in @("d3rpc.py", "d3_data.py", "check.sh", "find-data.sh", "settings.sh", "doctor.sh", "install.sh", "install.ps1", "overlay.py")) {
         Copy-File (Join-Path $root ("tools\" + $name)) (Join-Path $drop ("tools\" + $name))
     }
     foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $root "tools\windows") -Filter "*.cmd" -File)) {
@@ -247,6 +246,9 @@ function Assert-InstalledDrop {
     $presence = Read-Text (Join-Path $Recomp "src\recomp\src\mods\presence.cpp")
     Assert-True ($presence.Contains("D3RPC-BEGIN:presence-d3rpc")) "presence.cpp has no D3RPC block"
     Assert-True ($presence.Contains('#include "d3rpc_presence.inc"')) "presence.cpp does not include d3rpc_presence.inc"
+    $cmake = Read-Text (Join-Path $Recomp "src\recomp\cmake\DecompSources.cmake")
+    Assert-True ($cmake.Contains("D3RPC-BEGIN:host-session-cmake")) "DecompSources.cmake has no host session block"
+    Assert-True ($cmake.Contains('src/mods/host_session.cpp')) "DecompSources.cmake does not compile host_session.cpp"
 }
 
 try {
@@ -408,6 +410,38 @@ try {
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $data "d3rpc-installer"))) "installer state folder was not removed"
     Assert-True ((Get-Sha256 $save) -eq $saveHash) "uninstall changed a save file"
     Ok "uninstall removes added files and blocks, and keeps user edits"
+
+    $swRecomp = Join-Path $work "switch\NSD3Recomp"
+    $swData = Join-Path $swRecomp "recompdata"
+    New-Recomp $swRecomp $relBase
+    Write-Text (Join-Path $swData "build\CMakeCache.txt") "CMAKE_BUILD_TYPE:STRING=Release`n"
+    Write-Text (Join-Path $swData "build\d3.exe") ""
+    $res = Invoke-Installer @("install", "-Recomp", $swRecomp, "-ReleaseDir", $dist, "-DryRun", "-NoBuild")
+    Assert-True ($res.Code -eq 0) ("dry-run without saves failed: " + $res.Output.Trim())
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $swData "saves"))) "dry-run created the saves folder"
+    $res = Invoke-Installer @("install", "-Recomp", $swRecomp, "-ReleaseDir", $dist, "-NoBuild")
+    Assert-True ($res.Code -eq 0) ("install without saves failed: " + $res.Output.Trim())
+    Assert-True (Test-Path -LiteralPath (Join-Path $swData "saves") -PathType Container) "installer did not create the saves folder"
+    Assert-True (Has-Line (Join-Path $swData "saves\mods.txt") "discord_app = 962491557716566056") "new saves/mods.txt has no D3RPC settings"
+    Assert-True ($res.Output.Contains("Created the saves folder:")) "saves folder message is missing"
+    Ok "a finished setup without saves gets a saves folder"
+
+    $swbRecomp = Join-Path $work "switchbin\NSD3Recomp"
+    $swbData = Join-Path $work "switchbin\other\recompdata"
+    New-Recomp $swbRecomp $relBase
+    Write-Text (Join-Path $swbData "build\d3.exe") ""
+    $res = Invoke-Installer @("install", "-Recomp", $swbRecomp, "-ReleaseDir", $dist)
+    Assert-True ($res.Code -eq 0) ("build-only install failed: " + $res.Output.Trim())
+    Assert-True ($res.Output.Contains("no CMakeCache.txt")) "build-only install did not explain the missing build tree"
+    Assert-True (-not $res.Output.Contains("No build folder found")) "build-only install gave the wrong build message"
+    Assert-True (Test-Path -LiteralPath (Join-Path $swbData "saves") -PathType Container) "installer did not find the build-only setup or make saves"
+    Assert-True (Has-Line (Join-Path $swbData "saves\mods.txt") "discord_app = 962491557716566056") "new saves/mods.txt has no D3RPC settings"
+    Remove-Item -LiteralPath (Join-Path $swbData "saves") -Recurse -Force
+    $res = Invoke-Installer @("uninstall", "-Data", $swbData)
+    Assert-True ($res.Code -eq 0) ("uninstall without saves failed: " + $res.Output.Trim())
+    Assert-True ($res.Output.Contains("no CMakeCache.txt")) "build-only uninstall did not explain the missing build tree"
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $swbData "saves"))) "uninstall created the saves folder"
+    Ok "a build-only setup is found, gets saves, and uninstall does not make saves"
 } catch {
     Write-Host ("FAIL: " + $_.Exception.Message)
     $exitCode = 1

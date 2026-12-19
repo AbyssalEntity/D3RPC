@@ -15,6 +15,12 @@ import shutil
 import sys
 import tempfile
 
+sys.dont_write_bytecode = True
+HERE = pathlib.Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+import d3_data
+
 STATE_FORMAT = 1
 STATE_DIR = "d3rpc-installer"
 STATE_NAME = "state.json"
@@ -139,6 +145,63 @@ def line_list(value, what):
     if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
         raise OverlayError("%s must be a list of strings" % what)
     return [x.replace("\r\n", "\n").replace("\r", "\n") for x in value]
+
+
+def find_anchor(lines, anchor):
+    """Return the one line index where anchor matches, or raise Conflict."""
+    target = anchor["target"]
+    before = anchor["context_before"]
+    after = anchor["context_after"]
+    hits = []
+    n = len(target)
+    for i in range(0, len(lines) - n + 1):
+        if lines[i:i + n] != target:
+            continue
+        if before:
+            if i < len(before) or lines[i - len(before):i] != before:
+                continue
+        if after:
+            if lines[i + n:i + n + len(after)] != after:
+                continue
+        hits.append(i)
+    if len(hits) != 1:
+        raise Conflict("anchor %s in %s matched %d places (need exactly 1)" %
+                       (anchor["id"], anchor["path"], len(hits)))
+    return hits[0]
+
+
+def insert_anchor_block(lines, block, anchor):
+    """Insert block lines at anchor and return the insertion index."""
+    if anchor["path"] != block["path"]:
+        raise Conflict("block %s and anchor %s are in different files" %
+                       (block["id"], anchor["id"]))
+    pos = find_anchor(lines, anchor)
+    index = pos + len(anchor["target"]) if anchor["placement"] == "after" else pos
+    lines[index:index] = block["lines"]
+    return index
+
+
+def block_at_eof(lines, index, block):
+    """True when the inserted block reaches the last line."""
+    return index + len(block["lines"]) >= len(lines)
+
+
+def apply_anchor_block_text(manifest, block_id, text):
+    """Return text with one manifest block inserted at its anchor."""
+    block = manifest["block"].get(block_id)
+    if block is None:
+        raise Conflict("block %s is not in the manifest" % block_id)
+    anchor_id = block["anchor"]
+    if anchor_id is None:
+        raise Conflict("block %s has no anchor" % block_id)
+    anchor = manifest["anchor"].get(anchor_id)
+    if anchor is None:
+        raise Conflict("block %s names an unknown anchor: %s" % (block_id, anchor_id))
+    lines, newline, final = split_lines(text)
+    at = insert_anchor_block(lines, block, anchor)
+    if block_at_eof(lines, at, block) and not final:
+        final = True
+    return join_lines(lines, newline, final)
 
 
 def load_json(path):
@@ -289,6 +352,24 @@ def load_manifest(manifest_path, drop):
         if aid not in used:
             raise OverlayError("anchor %s is not used by any block" % aid)
 
+    if "parts" in data:
+        parts = data["parts"]
+        if not isinstance(parts, dict):
+            raise OverlayError("PATCHES.json parts must be an object")
+        extra = sorted(set(parts) - {"add-only", "glue"})
+        if extra:
+            raise OverlayError("PATCHES.json parts has an unknown key: %s" % extra[0])
+        add_only = parts.get("add-only")
+        glue = parts.get("glue")
+        if not isinstance(add_only, list) or not all(isinstance(x, str) for x in add_only):
+            raise OverlayError("PATCHES.json parts.add-only must be a list of paths")
+        if not isinstance(glue, list) or not all(isinstance(x, str) for x in glue):
+            raise OverlayError("PATCHES.json parts.glue must be a list of block ids")
+        if sorted(add_only) != sorted(adds):
+            raise OverlayError("PATCHES.json parts.add-only does not match its add list")
+        if sorted(glue) != sorted(blocks):
+            raise OverlayError("PATCHES.json parts.glue does not match its block list")
+
     settings = []
     seen_settings = set()
     for item in data.get("setting", []):
@@ -308,6 +389,10 @@ def load_manifest(manifest_path, drop):
 
     return {
         "release": release,
+        "parts": {
+            "add-only": sorted(adds),
+            "glue": sorted(blocks),
+        },
         "add": adds,
         "block": blocks,
         "anchor": anchors,
@@ -376,10 +461,6 @@ def setting_key_value(line):
     return parts[0], (parts[1].strip() if len(parts) > 1 else "")
 
 
-def file_lines(text):
-    return split_lines(text)
-
-
 class Applier:
     def __init__(self, recomp, data, manifest_path, drop, dry_run=False):
         self.recomp = pathlib.Path(recomp).resolve()
@@ -394,15 +475,14 @@ class Applier:
         self.old_state = load_state(self.state_path)
         self.actions = []
         self.conflicts = []
-        self.writes = {}          # path -> bytes
+        self.writes = {}
         self.deletes = set()
-        self.backups = {}         # backup path -> bytes
-        self._files = {}          # target path -> dict
+        self.backups = {}
+        self._files = {}
         self.new_added = {}
         self.new_blocks = {}
         self.new_settings = []
 
-    # --- small file helpers -------------------------------------------------
     def target(self, root, rel):
         safe_rel(rel)
         path = root / rel
@@ -433,10 +513,6 @@ class Applier:
         self._files[key] = info
         return info
 
-    def mark_changed(self, info):
-        info["changed"] = True
-        info["lines"], info["newline"], info["final"] = info["lines"], info["newline"], info["final"]
-
     def save_work(self, info):
         text = join_lines(info["lines"], info["newline"], info["final"])
         return encode_text(text, info["newline"])
@@ -450,29 +526,6 @@ class Applier:
         key = str(backup)
         if key not in self.backups and path.is_file():
             self.backups[key] = path.read_bytes()
-
-    # --- anchors and blocks -------------------------------------------------
-    def find_anchor(self, info, anchor, current_lines=None):
-        lines = info["lines"] if current_lines is None else current_lines
-        target = anchor["target"]
-        before = anchor["context_before"]
-        after = anchor["context_after"]
-        hits = []
-        n = len(target)
-        for i in range(0, len(lines) - n + 1):
-            if lines[i:i + n] != target:
-                continue
-            if before:
-                if i < len(before) or lines[i - len(before):i] != before:
-                    continue
-            if after:
-                if lines[i + n:i + n + len(after)] != after:
-                    continue
-            hits.append(i)
-        if len(hits) != 1:
-            raise Conflict("anchor %s in %s matched %d places (need exactly 1)" %
-                           (anchor["id"], anchor["path"], len(hits)))
-        return hits[0]
 
     def find_markers(self, info, block):
         lines = info["lines"]
@@ -505,7 +558,7 @@ class Applier:
                 # The block itself now sits between the anchor target and its context_after.
                 without_block = info["lines"][:bi] + info["lines"][ei + 1:]
                 try:
-                    self.find_anchor(info, anchor, current_lines=without_block)
+                    find_anchor(without_block, anchor)
                 except Conflict as e:
                     raise Conflict("block %s: %s" % (block["id"], e))
             current = sha256(self.block_text_from_lines(info["lines"], bi, ei))
@@ -521,9 +574,6 @@ class Applier:
                 return
             raise Conflict("block %s in %s was changed by someone else; leaving it alone" %
                            (block["id"], block["path"]))
-        if not old and self.old_state is None:
-            # No state and no markers: only an anchored insert is allowed.
-            pass
         if block["anchor"] is None:
             raise Conflict("block %s in %s has no markers and no anchor; rejecting" %
                            (block["id"], block["path"]))
@@ -532,20 +582,17 @@ class Applier:
                            (block["id"], block["path"]))
         anchor = self.manifest["anchor"][block["anchor"]]
         try:
-            pos = self.find_anchor(info, anchor)
+            index = insert_anchor_block(info["lines"], block, anchor)
         except Conflict as e:
             raise Conflict("block %s: %s" % (block["id"], e))
-        index = pos + len(anchor["target"]) if anchor["placement"] == "after" else pos
         self.actions.append("block %s: insert %s anchor %s in %s" %
                             (block["id"], anchor["placement"], anchor["id"], block["path"]))
         self.add_backup(path, self.recomp)
-        info["lines"][index:index] = block["lines"]
-        if index + len(block["lines"]) >= len(info["lines"]) and not info["final"]:
+        if block_at_eof(info["lines"], index, block) and not info["final"]:
             info["final"] = True
         info["changed"] = True
         self.new_blocks[block["id"]] = {"path": block["path"], "sha256": block["sha256"]}
 
-    # --- main planning ------------------------------------------------------
     def plan_adds(self):
         for path_rel, item in self.manifest["add"].items():
             path = self.target(self.recomp, path_rel)
@@ -678,7 +725,6 @@ class Applier:
             self.conflicts.append(str(e))
         except OverlayError as e:
             raise
-        # Collect file writes from modified work files.
         for info in self._files.values():
             if info["changed"]:
                 self.writes[info["path"]] = self.save_work(info)
@@ -871,26 +917,24 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="command", required=True)
     a = sub.add_parser("apply", help="apply the release manifest")
     a.add_argument("--recomp", required=True, help="NSD3Recomp folder that holds src/recomp")
-    a.add_argument("--data", required=True, help="game data folder that holds saves/")
+    a.add_argument("--data", required=True, help="game data folder (saves/ is made for settings if missing)")
     a.add_argument("--manifest", required=True, help="PATCHES.json")
     a.add_argument("--drop", required=True, help="release drop folder that holds PATCHES.json files")
     a.add_argument("--dry-run", action="store_true", help="print changes and conflicts, write nothing")
     u = sub.add_parser("uninstall", help="remove added files, blocks and settings safely")
     u.add_argument("--recomp", required=True, help="NSD3Recomp folder that holds src/recomp")
-    u.add_argument("--data", required=True, help="game data folder that holds saves/")
+    u.add_argument("--data", required=True, help="game data folder")
     u.add_argument("--dry-run", action="store_true", help="print changes, write nothing")
     args = ap.parse_args(argv)
     try:
-        if args.command == "apply":
-            if not pathlib.Path(args.recomp).is_dir():
-                raise OverlayError("NSD3Recomp folder not found: %s" % args.recomp)
-            if not pathlib.Path(args.data).is_dir():
-                raise OverlayError("data folder not found: %s" % args.data)
-            return Applier(args.recomp, args.data, args.manifest, args.drop, args.dry_run).run()
         if not pathlib.Path(args.recomp).is_dir():
             raise OverlayError("NSD3Recomp folder not found: %s" % args.recomp)
         if not pathlib.Path(args.data).is_dir():
             raise OverlayError("data folder not found: %s" % args.data)
+        if not d3_data.is_data_folder(args.data):
+            raise OverlayError("not a game data folder (no saves/ or setup build in it): %s" % args.data)
+        if args.command == "apply":
+            return Applier(args.recomp, args.data, args.manifest, args.drop, args.dry_run).run()
         return uninstall(args.recomp, args.data, args.dry_run)
     except Conflict as e:
         print("CONFLICT: %s" % e)

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Read or change D3RPC settings. Usage: settings.sh [data folder] list|get|set|unset|menu
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

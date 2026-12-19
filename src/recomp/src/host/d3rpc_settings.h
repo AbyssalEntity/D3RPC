@@ -1,4 +1,8 @@
-// D3RPC-BEGIN:settings-helper
+// D3RPC's shared on/off rule for settings text.
+// This is an add-only file: upstream d3_mod_settings.h stays unchanged.
+#ifndef D3RPC_SETTINGS_H
+#define D3RPC_SETTINGS_H
+
 #include <stddef.h>
 #include <string.h>
 
@@ -51,4 +55,4 @@ static inline int d3_mod_text_on(const char * value)
     return 1;
 }
 
-// D3RPC-END:settings-helper
+#endif

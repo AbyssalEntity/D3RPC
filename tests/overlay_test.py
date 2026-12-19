@@ -150,12 +150,10 @@ class ApplyTests(unittest.TestCase):
             self.assertEqual((f.data / "d3rpc-installer/backup/src/recomp/shared.txt").read_bytes(),
                              original_shared)
 
-            # Apply again is a no-op.
             code, out = run_apply(f.drop, f.recomp, f.data)
             self.assertEqual(code, 0, out)
             self.assertIn("Already up to date", out)
 
-            # Repair a missing added file.
             (f.recomp / "src/recomp/added.txt").unlink()
             code, out = run_apply(f.drop, f.recomp, f.data)
             self.assertEqual(code, 0, out)
@@ -169,6 +167,35 @@ class ApplyTests(unittest.TestCase):
             self.assertEqual((f.data / "saves/character.dat").read_bytes(), original_save)
             self.assertFalse((f.data / "d3rpc-installer/state.json").exists())
             self.assertFalse((f.data / "d3rpc-installer").exists())
+
+    def test_apply_creates_saves_folder_when_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Fixture(tmp)
+            shutil.rmtree(f.data / "saves")
+            write(f.data / "build/d3", "")
+            f.make_drop()
+            code, out = run_apply(f.drop, f.recomp, f.data, dry_run=True)
+            self.assertEqual(code, 0, out)
+            self.assertFalse((f.data / "saves").exists())
+            code, out = run_apply(f.drop, f.recomp, f.data)
+            self.assertEqual(code, 0, out)
+            self.assertTrue((f.data / "saves/mods.txt").is_file())
+            mods = (f.data / "saves/mods.txt").read_text()
+            self.assertIn("new_setting = 1", mods)
+            shutil.rmtree(f.data / "saves")
+            code, out = run_uninstall(f.recomp, f.data)
+            self.assertEqual(code, 0, out)
+            self.assertFalse((f.data / "saves").exists())
+
+    def test_invalid_data_folder_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Fixture(tmp)
+            shutil.rmtree(f.data / "saves")
+            f.make_drop()
+            code, out = run_apply(f.drop, f.recomp, f.data)
+            self.assertEqual(code, 1)
+            self.assertIn("not a game data folder", out)
+            self.assertFalse((f.recomp / "src/recomp/added.txt").exists())
 
     def test_existing_setting_is_kept_and_not_duplicated(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -192,7 +219,6 @@ class ApplyTests(unittest.TestCase):
             self.assertEqual(code, 0, out)
             original = "header\n// local\nANCHOR_LINE\nafter\ntail\n"
 
-            # New release updates the block and the added file.
             shutil.rmtree(f.drop / "files")
             shutil.rmtree(f.drop / "blocks")
             f.make_drop(release="1.0.0-2", add_text="v2\n", block_text="    two\n")
@@ -223,7 +249,6 @@ class ApplyTests(unittest.TestCase):
 
             added = f.recomp / "src/recomp/added.txt"
             added.write_text("my added edit\n")
-            # Restore block so only the added file conflicts.
             shared.write_text((f.data / "d3rpc-installer/backup/src/recomp/shared.txt").read_text())
             code, out = run_apply(f.drop, f.recomp, f.data)
             self.assertEqual(code, 1)
@@ -231,7 +256,6 @@ class ApplyTests(unittest.TestCase):
             self.assertIn("added.txt", out)
             self.assertEqual(added.read_text(), "my added edit\n")
 
-            # Put markers back with user edit for uninstall test.
             shared.write_text(edited)
             code, out = run_uninstall(f.recomp, f.data)
             self.assertEqual(code, 0, out)
@@ -304,13 +328,17 @@ class ApplyTests(unittest.TestCase):
         bad(lambda f, m: m["block"][0].__setitem__("source", "blocks/nope.txt"), "missing")
         bad(lambda f, m: m["block"][0].__setitem__("anchor", "nope"), "unknown anchor")
         bad(lambda f, m: m["block"][0].__setitem__("sha256", "0" * 64), "sha256")
+        bad(lambda f, m: m.__setitem__("parts", {"add-only": [], "glue": []}), "parts.add-only")
+        bad(lambda f, m: m.__setitem__("parts", None), "parts must be an object")
+        bad(lambda f, m: m.__setitem__("parts", {
+            "add-only": [m["add"][0]["path"]], "glue": ["demo"], "other": []
+        }), "unknown key")
 
     def test_markers_broken_or_missing(self):
         with tempfile.TemporaryDirectory() as tmp:
             f = Fixture(tmp)
             f.make_drop()
             shared = f.recomp / "src/recomp/shared.txt"
-            # Only one marker.
             original = shared.read_text()
             shared.write_text(original + "// D3RPC-BEGIN:demo\n")
             code, out = run_apply(f.drop, f.recomp, f.data)
@@ -379,12 +407,66 @@ class ApplyTests(unittest.TestCase):
         self.assertIn("add-only", r.stdout)
 
 
+class SharedAnchorHelperTests(unittest.TestCase):
+    def manifest(self, placement="after"):
+        block = {
+            "id": "demo",
+            "path": "src/recomp/shared.txt",
+            "lines": ["// D3RPC-BEGIN:demo", "    inserted line", "// D3RPC-END:demo"],
+            "anchor": "here",
+        }
+        anchor = {
+            "id": "here",
+            "path": "src/recomp/shared.txt",
+            "target": ["ANCHOR_LINE"],
+            "placement": placement,
+            "context_before": ["// local"],
+            "context_after": ["after"],
+        }
+        return {"block": {"demo": block}, "anchor": {"here": anchor}}
+
+    def test_text_helper_inserts_after_and_before(self):
+        text = "header\n// local\nANCHOR_LINE\nafter\ntail\n"
+        after = overlay.apply_anchor_block_text(self.manifest("after"), "demo", text)
+        self.assertIn("ANCHOR_LINE\n// D3RPC-BEGIN:demo\n    inserted line\n// D3RPC-END:demo\nafter\n", after)
+        before = overlay.apply_anchor_block_text(self.manifest("before"), "demo", text)
+        self.assertIn("// local\n// D3RPC-BEGIN:demo\n    inserted line\n// D3RPC-END:demo\nANCHOR_LINE\nafter\n", before)
+
+    def test_text_helper_keeps_newlines_and_final_newline(self):
+        manifest = self.manifest()
+        crlf = "header\r\n// local\r\nANCHOR_LINE\r\nafter\r\ntail\r\n"
+        patched = overlay.apply_anchor_block_text(manifest, "demo", crlf)
+        self.assertIn("ANCHOR_LINE\r\n// D3RPC-BEGIN:demo\r\n", patched)
+        self.assertTrue(patched.endswith("tail\r\n"))
+        no_final = "header\n// local\nANCHOR_LINE\nafter\ntail"
+        patched = overlay.apply_anchor_block_text(manifest, "demo", no_final)
+        self.assertIn("ANCHOR_LINE\n// D3RPC-BEGIN:demo\n", patched)
+        self.assertFalse(patched.endswith("\n"))
+        at_eof = self.manifest()
+        at_eof["anchor"]["here"]["context_after"] = []
+        patched = overlay.apply_anchor_block_text(at_eof, "demo", "header\n// local\nANCHOR_LINE")
+        self.assertTrue(patched.endswith("// D3RPC-END:demo\n"))
+
+    def test_text_helper_rejects_bad_anchor(self):
+        manifest = self.manifest()
+        with self.assertRaises(overlay.Conflict):
+            overlay.apply_anchor_block_text(manifest, "demo", "header\nANCHOR_LINE\nafter\n")
+        manifest["anchor"]["here"]["path"] = "src/recomp/other.txt"
+        with self.assertRaises(overlay.Conflict):
+            overlay.apply_anchor_block_text(manifest, "demo",
+                                            "header\n// local\nANCHOR_LINE\nafter\ntail\n")
+
+
 class ReleaseManifestTests(unittest.TestCase):
     def test_repo_manifest_loads_and_applies_directly(self):
         m = overlay.load_manifest(ROOT / "PATCHES.json", ROOT)
         self.assertEqual(m["release"], (ROOT / "VERSION").read_text().strip())
         self.assertGreaterEqual(len(m["add"]), 4)
         self.assertGreaterEqual(len(m["block"]), 8)
+        self.assertEqual(m["parts"]["add-only"], sorted(m["add"]))
+        self.assertEqual(m["parts"]["glue"], sorted(m["block"]))
+        self.assertIn("src/recomp/src/host/d3rpc_settings.h", m["parts"]["add-only"])
+        self.assertNotIn("settings-helper", m["parts"]["glue"])
         for item in m["add"].values():
             self.assertTrue(item["source"].startswith("src/recomp/"), item["source"])
         for item in m["block"].values():

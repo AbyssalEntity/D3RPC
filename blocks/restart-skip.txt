@@ -1,3 +1,3 @@
 // D3RPC-BEGIN:restart-skip
-    if (nPage == PAGE_D3RPC) return;  // D3RPC: its rows need no restart
+    if (nPage == PAGE_D3RPC) return;
 // D3RPC-END:restart-skip

@@ -1,5 +1,6 @@
 #include "../host/presence_activity.h"
 #include "../host/sheet_json.h"
+#include "host_session.h"
 #include "X/Client/CGame.h"
 #include "X/Client/CPlayer.h"
 #include "X/Client/Console/Online.h"
@@ -394,6 +395,7 @@ void sUpdateSheet(ActorCommonData & tACD, const Player * ptPlayer, PlayerClass e
 
 void D3ModPresenceUpdate()
 {
+    d3_host_session_poll();
     static double s_flNext;
     static double s_flMenusSince;
     const double flNow = sNow();

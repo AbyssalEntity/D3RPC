@@ -21,23 +21,37 @@ mod's edit conflict with an anchor or a recorded hash, it stops and changes no f
 | --- | --- |
 | `src/host/d3rpc_discord.inc` | the connection to Discord: a named pipe on Windows, a socket on Linux; it also starts the sheet's send |
 | `src/host/d3rpc_mod_settings.inc` | the settings reader: one rule for on and off |
+| `src/host/d3rpc_settings.h` | the shared on/off rule for settings text (add-only; upstream `d3_mod_settings.h` stays unchanged) |
 | `src/host/presence_activity.h` | the text rules, the difficulty names and their keys, the mission-name guard |
 | `src/host/sheet_json.h` | the sheet the bot's endpoint takes: v1 fields plus optional v2 fields (stats, skills, progress, item quality), with its own test |
 | `src/host/sheet_post.h` | the sheet's send: Discord's user id, the newest sheet, the HTTPS POST with the key |
 | `src/mods/d3rpc_options.h` | the four rows on the in-game Mods > D3RPC page |
 | `src/mods/d3rpc_presence.inc` | reads the area, act, class, level, Paragon, experience, party and difficulty from the game; builds the sheet |
+| `src/mods/host_session.h` | the host-session client API: start, stop, heartbeat, join, active and poll |
+| `src/mods/host_session.cpp` | the host-session client: signs host routes with `host_key` and posts them through `sheet_post.h`; no game menu calls it yet |
 
 | Shared file | Marked blocks |
 | --- | --- |
 | `src/host/discord.cpp` | disables the upstream code with `#if 0` and includes `d3rpc_discord.inc` |
 | `src/host/mod_settings.cpp` | disables the upstream code with `#if 0` and includes `d3rpc_mod_settings.inc` |
-| `src/compat/d3_mod_settings.h` | adds the shared on/off helper |
 | `src/mods/mod_rows.h` | includes `d3rpc_options.h` before the end of the namespace |
 | `src/mods/options_page.inc` | adds the Mods: D3RPC page entry, page id, tooltip and Restart now skip |
 | `src/mods/presence.cpp` | disables the upstream code with `#if 0` and includes `d3rpc_presence.inc`; `dev.cpp` calls `D3ModPresenceUpdate` and the build already compiles `presence.cpp` |
+| `cmake/DecompSources.cmake` | adds `src/mods/host_session.cpp` to `D3_DECOMP_SOURCES` after `presence.cpp` |
 
 The D3RPC page is appended after every NSD3Recomp page. Other pages, their rows and
 their option ids stay as NSD3Recomp made them.
+
+`PATCHES.json` names the two parts: `parts.add-only` lists every file copied whole,
+and `parts.glue` lists every marked block added to a shared file. `tools/overlay.py`
+checks that both lists match the payload. `tools/sync.py` discovers add-only files from
+`src/recomp/` automatically; blocks and their anchors come from `blocks/` and
+`tools/make_manifest.py`. When you add a drop file or block, also update the built-in
+`DROP_FILES` and `SHARED_BLOCKS` lists in `tools/d3rpc.py` for use when the tool is
+copied alone (`tests/sync_test.py` requires them to match `PATCHES.json`). A new C++
+file also needs a block in `cmake/DecompSources.cmake` so the build compiles it.
+`tools/d3rpc.py` reads the manifest for its file checks when it sits next to it, and
+uses its built-in lists when the tool is copied alone.
 
 The Windows zip holds a second copy of the Discord code as
 `files/src/host/d3rpc_discord.inc`: it is `src/windows/host/discord.cpp` in this
@@ -172,6 +186,43 @@ system without it logs one line and sends nothing. On Windows it loads the syste
 library. The address must be `https://`; `http://` is accepted only for `localhost`
 or `127.0.0.1`, for a local bot.
 
+## Host join codes
+
+The optional host-join path does not change NSD3Recomp's online protocol. It registers
+an existing host server with the board bot and returns its address, port and passcode
+to a guest. Deploy the bot before the mod that uses host join codes, and rebuild
+`d3rpc-board.zip` with `bot/build.sh`.
+
+The bot routes and the mod's host-session client (`src/mods/host_session.cpp`) are
+ready and have tests (`bot/bot_wire_test.sh` and `tests/host_session_test.sh`).
+`D3ModPresenceUpdate` calls `d3_host_session_poll()`. This release has no game menu
+that calls `d3_host_session_start` or `d3_host_session_join`, so host join codes are
+not available in gameplay yet. See
+[INSTALL.md](../INSTALL.md#host-join-codes) for the player status. The rest of this
+section is the protocol for that future menu.
+
+The optional host join path is designed to let the game register its online server
+with the board bot and let guests get a one-time game code with `/join`. It is off unless `host_url` and
+`host_key` are set in `mods.txt`. `host_key` is a separate secret from `sheet_key`; the
+bot reads it from `BOARD_HOST_KEY` (or `host_key` in `bot.txt`). The bot keeps host
+sessions and codes in memory only, never in `board_state.json`. A session ends after
+`host_session` seconds without a heartbeat (default 120). A host join code lasts 300
+seconds. A guest game code lasts 120 seconds and works once.
+
+The game signs each host request with `X-Host-Key`, `X-Host-Time` and
+`X-Host-Signature`. `X-Host-Time` is Unix seconds and `X-Host-Signature` is lowercase
+hex HMAC-SHA256 with `host_key` over `<X-Host-Time>\n<raw-body>`. The bot rejects a
+clock skew over 300 seconds. It never accepts `X-Sheet-Key` or `sheet_key` on a host
+route, and never accepts `host_key` on `/sheet`. The routes are `POST /host/start`,
+`POST /host/heartbeat`, `POST /host/stop` and `POST /host/join`. The first three need
+the host key and signature. `/host/join` is the guest redeem route and needs no host
+key; it is rate-limited by IP and user id. A guest code is bound to the Discord user
+who ran `/join` and is marked used on the first redeem. Errors are 403 for a wrong key
+or owner, 404 for an unknown session or code, 410 for an expired or used code, and 429
+for a rate limit. The bot logs session start, stop and expiry by id, name and user id
+only; it never logs passcodes, `host_key`, `sheet_key` or tokens. With
+`host_invites = 0`, the server sends no passcode and guest join is refused.
+
 ## The mission-name guard
 
 The mission hover is text from the game, and the game sometimes has none, a broken
@@ -240,9 +291,11 @@ your name in a voice channel is that application's icon; the game cannot change 
 `tools/sync.py` builds the add-only drop from an NSD3Recomp source tree:
 
 * it regenerates `src/host/d3rpc_mod_settings.inc` under `src/recomp/` from the
-  upstream file and reads the other added files from `src/recomp/`; it regenerates
-  `PATCHES.json` from `src/recomp/`, `blocks/` and the fixed anchor list in
-  `tools/make_manifest.py`, and removes stale files from `src/recomp/`;
+  upstream file, keeping or adding the secret redaction and safe settings writes
+  (including upstream's `d3_replace_file` writer); it reads the other added files
+  from `src/recomp/`, regenerates `PATCHES.json` from `src/recomp/`, `blocks/` and
+  the fixed anchor list in `tools/make_manifest.py`, and removes stale files from
+  `src/recomp/`;
 * it checks every anchor against the upstream file before it writes, and fails if an
   anchor matches zero or several places;
 * it checks for upstream conflicts: a file with the same name as an added file, an
@@ -309,13 +362,14 @@ PYTHONDONTWRITEBYTECODE=1 python3 tests/updater_e2e_test.py
 export D3RPC_UPSTREAM=$PWD/upstream   # upstream NSD3Recomp source, for its compat header
 ./tests/run.sh ./src/recomp               # the text, settings and sheet tests
 ./tests/sheet_send_test.sh ./src/recomp   # the sheet's HTTPS send, with no bot needed
+./tests/host_session_test.sh ./src/recomp # the host-session client, with a stand-in bot
 ./tests/doctor_test.sh
 ./tests/socket_fail_test.sh
 ./tests/tools_test.sh                     # the shared helper tool and its wrappers
 ./tests/bot_test.sh                       # the board bot tests and sheet contract (needs aiohttp, websockets)
 ./tests/wire_test.sh                      # sends a presence to a stand-in Discord
 ./tools/compile-check.sh                  # Linux, Windows if compiler
-tests/package_test.sh                     # builds both zips twice and checks them
+./tests/package_test.sh                   # builds both zips twice and checks them
 ./tests/install_test.sh                   # install, repair, uninstall on copies
 ./tools/package.sh                        # dist/D3RPC-linux.zip, -windows.zip, -assets.zip
 ```
@@ -341,6 +395,9 @@ and the 16 KB fit). `tests/sheet_send_test.sh` sends that JSON through the real 
 code to a local HTTPS server with a certificate for `localhost`: one request with the
 key and the 13-item v2 body, and no request when only the address or only the key is
 set. It also checks the address parser, the status reader and the READY user id.
+`tests/host_session_test.sh` runs the host-session client against a local HTTPS
+stand-in for the board bot. It checks the signed host routes, the unsigned guest join
+route, the one-second heartbeat, error messages and stop/restart behavior.
 
 `tests/wire_test.sh` sends one presence through the real host to a stand-in Discord
 and reads the JSON back. It checks the user id from the stand-in's READY frame, both
@@ -393,7 +450,10 @@ find-data, check, settings list/get/set/unset/menu, CRLF and duplicate keys, hid
 `tools/install.sh` (Linux) and `tools/install.ps1` (Windows) install the drop from a
 release zip: they check `SHA256SUMS.txt` and `MANIFEST.txt` (no unlisted files or
 malformed lines), compare the drop `VERSION` base with `<recomp>/release.txt`, then
-run `tools/overlay.py apply`. The overlay checks every anchor, block hash and file
+run `tools/overlay.py apply`. They prefer `<recomp>/toolchain` Python and CMake,
+verify the zip with the system hash tool when `d3_data.py` is not beside the
+installer, and take `tools/d3_data.py` from the verified release zip. Thus a piped
+install does not need a repository checkout or a separate raw-file download. The overlay checks every anchor, block hash and file
 conflict before it writes, writes with a temporary file and rename, records what it
 added in `<data>/d3rpc-installer/state.json`, keeps the release files under
 `<data>/d3rpc-installer/drop/`, and adds only missing settings lines to
@@ -403,15 +463,36 @@ files and marked blocks whose text still matches the recorded hash, removes only
 settings whose value still matches, and leaves changed files and settings alone.
 `--dry-run` prints the plan and writes nothing; `--no-build` skips the rebuild. After
 an install, repair or uninstall, the installer runs `cmake --build <data>/build
---target d3` when a build folder exists, so only changed files compile. Rebuild by
-hand with `./NSD3Recomp.sh --rebuild --data=<data folder>` or
-`NSD3Recomp.exe --rebuild --data=<data folder>`.
+--target d3` with the bundled NSD3Recomp toolchain when `<data>/build/CMakeCache.txt`
+exists, so Ninja compiles only the changed translation units and links `d3` again.
+No game launch is needed. The release launchers have no `--rebuild` option.
+
+Rebuild by hand with the toolchain's CMake and the same `PATH` the installer sets.
+On Linux, put `<recomp>/toolchain/cmake/bin`, `<recomp>/toolchain/ninja`,
+`<recomp>/toolchain/llvm/bin` and the helper tool folders under
+`<recomp>/toolchain` first on `PATH`, then run
+`<recomp>/toolchain/cmake/bin/cmake --build <data>/build --target d3`. On Windows,
+use the matching `cmake\bin`, `ninja`, `llvm-mingw\bin` and helper folders under
+`<recomp>\toolchain`, then run
+`<recomp>\toolchain\cmake\bin\cmake.exe --build <data>\build --target d3`.
+
+D3RPC needs the setup's build tree and cannot compile before setup makes it. Setup
+builds the game into `<data>/build` before any play start. A fresh PS4 setup also
+makes `<data>/saves` in its hidden data pass. A Switch setup may not make `<data>/saves`.
+When the setup build exists (`<data>/build/CMakeCache.txt`, `<data>/build/d3` or
+`<data>/build/d3.exe`) but `<data>/saves` does not, the installer accepts the folder
+and makes `<data>/saves` during a successful install (a dry run writes nothing). The
+game accepts a save folder that holds only settings files before its first start, so
+the overlay and the incremental build can run before the first start on both copies.
+
 Both release zips carry `tools/install.sh`; the Windows zip also carries
 `tools/install.ps1`. `tests/install_test.sh` runs install, idempotent re-run, upgrade,
 repair, uninstall, wrong version, bad checksum, missing paths, `--zip`, piped
 uninstall, `--system windows`, broken manifests, a missing NSD3Recomp folder on
 uninstall, local mod lines kept, a missing anchor stopping before any file change,
-and data auto-find on temporary copies. `tests/overlay_test.py` covers manifest
+data auto-find on temporary copies, a finished setup without saves getting a
+saves folder (a dry run does not write it), a build-only setup found from its `d3`
+file, and uninstall not making a missing saves folder. `tests/overlay_test.py` covers manifest
 validation, dry-run, conflict-before-write, updates, hash-checked uninstall and the
 real release manifest. The docs give a one-line command for each system that
 downloads the installer from the repository raw URL and the release from the

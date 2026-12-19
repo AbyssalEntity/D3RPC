@@ -9,12 +9,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+extern "C" size_t d3_discord_user_id(char * szOut, size_t cbOut);
+
 #if defined(D3_NO_DISCORD) || defined(__ANDROID__) || defined(D3_IOS) || \
     defined(D3_HEADLESS_HOST) || defined(D3_DEDICATED_PROBE) || \
     (!defined(_WIN32) && !defined(__linux__))
 #define D3_SHEET_NO_SEND 1
 #endif
 
+#ifndef D3_SHEET_POST_NO_API
 bool d3_sheet_enabled()
 {
     const char * szUrl = d3_mod_str("sheet_url");
@@ -32,6 +35,7 @@ bool d3_sheet_enabled()
     s_toldOff = false;
     return true;
 }
+#endif
 
 #ifdef D3_SHEET_NO_SEND
 
@@ -40,6 +44,7 @@ namespace d3_sheet_host
 inline void RememberUser(const char *) {}
 }
 
+#ifndef D3_SHEET_POST_NO_API
 extern "C" size_t d3_discord_user_id(char * szOut, size_t cbOut)
 {
     if (szOut && cbOut)
@@ -53,6 +58,7 @@ extern "C" void d3_sheet(const char * szJson)
 {
     (void)szJson;
 }
+#endif
 
 #else
 
@@ -99,11 +105,11 @@ inline bool BadByte(char ch)
     return static_cast<unsigned char>(ch) <= 0x20 || static_cast<unsigned char>(ch) == 0x7F;
 }
 
-inline bool ParseUrl(const char * szUrl, ParsedUrl & tUrl, char * szWhy, size_t cbWhy)
+inline bool ParseUrlNamed(const char * szUrl, ParsedUrl & tUrl, const char * szName, char * szWhy, size_t cbWhy)
 {
     if (!szUrl || !*szUrl)
     {
-        snprintf(szWhy, cbWhy, "sheet_url is not set");
+        snprintf(szWhy, cbWhy, "%s is not set", szName);
         return false;
     }
     const char * p = szUrl;
@@ -121,14 +127,14 @@ inline bool ParseUrl(const char * szUrl, ParsedUrl & tUrl, char * szWhy, size_t 
     }
     else
     {
-        snprintf(szWhy, cbWhy, "sheet_url must start with https:// or http://");
+        snprintf(szWhy, cbWhy, "%s must start with https:// or http://", szName);
         return false;
     }
     for (const char * q = szUrl; *q; q++)
     {
         if (BadByte(*q))
         {
-            snprintf(szWhy, cbWhy, "sheet_url has a space or control character");
+            snprintf(szWhy, cbWhy, "%s has a space or control character", szName);
             return false;
         }
     }
@@ -136,14 +142,14 @@ inline bool ParseUrl(const char * szUrl, ParsedUrl & tUrl, char * szWhy, size_t 
     const char * szEnd = szSlash ? szSlash : p + strlen(p);
     if (szEnd == p)
     {
-        snprintf(szWhy, cbWhy, "sheet_url has no host");
+        snprintf(szWhy, cbWhy, "%s has no host", szName);
         return false;
     }
     const size_t cbAuth = static_cast<size_t>(szEnd - p);
     if (memchr(p, '@', cbAuth) || memchr(p, '[', cbAuth) || memchr(p, ']', cbAuth) ||
         memchr(p, '?', cbAuth) || memchr(p, '#', cbAuth))
     {
-        snprintf(szWhy, cbWhy, "sheet_url has a user name or a host this code does not take");
+        snprintf(szWhy, cbWhy, "%s has a user name or a host this code does not take", szName);
         return false;
     }
     const char * szColon = static_cast<const char *>(memchr(p, ':', cbAuth));
@@ -151,7 +157,7 @@ inline bool ParseUrl(const char * szUrl, ParsedUrl & tUrl, char * szWhy, size_t 
     const size_t cbHost = static_cast<size_t>(szHostEnd - p);
     if (cbHost == 0 || cbHost >= sizeof tUrl.szHost)
     {
-        snprintf(szWhy, cbWhy, "sheet_url has a bad host");
+        snprintf(szWhy, cbWhy, "%s has a bad host", szName);
         return false;
     }
     memcpy(tUrl.szHost, p, cbHost);
@@ -160,7 +166,7 @@ inline bool ParseUrl(const char * szUrl, ParsedUrl & tUrl, char * szWhy, size_t 
     {
         if (memchr(szColon + 1, ':', static_cast<size_t>(szEnd - szColon - 1)))
         {
-            snprintf(szWhy, cbWhy, "sheet_url has a bad port");
+            snprintf(szWhy, cbWhy, "%s has a bad port", szName);
             return false;
         }
         int nPort = 0;
@@ -168,26 +174,26 @@ inline bool ParseUrl(const char * szUrl, ParsedUrl & tUrl, char * szWhy, size_t 
         {
             if (*q < '0' || *q > '9')
             {
-                snprintf(szWhy, cbWhy, "sheet_url has a bad port");
+                snprintf(szWhy, cbWhy, "%s has a bad port", szName);
                 return false;
             }
             nPort = nPort * 10 + (*q - '0');
             if (nPort > 65535)
             {
-                snprintf(szWhy, cbWhy, "sheet_url has a bad port");
+                snprintf(szWhy, cbWhy, "%s has a bad port", szName);
                 return false;
             }
         }
         if (nPort < 1)
         {
-            snprintf(szWhy, cbWhy, "sheet_url has a bad port");
+            snprintf(szWhy, cbWhy, "%s has a bad port", szName);
             return false;
         }
         tUrl.nPort = nPort;
     }
     if (!tUrl.bHttps && strcmp(tUrl.szHost, "localhost") != 0 && strcmp(tUrl.szHost, "127.0.0.1") != 0)
     {
-        snprintf(szWhy, cbWhy, "sheet_url must use https:// (http:// only for localhost)");
+        snprintf(szWhy, cbWhy, "%s must use https:// (http:// only for localhost)", szName);
         return false;
     }
     if (!szSlash)
@@ -197,23 +203,28 @@ inline bool ParseUrl(const char * szUrl, ParsedUrl & tUrl, char * szWhy, size_t 
     }
     if (strchr(szSlash, '?') || strchr(szSlash, '#'))
     {
-        snprintf(szWhy, cbWhy, "sheet_url must not have a query or a fragment");
+        snprintf(szWhy, cbWhy, "%s must not have a query or a fragment", szName);
         return false;
     }
     if (strlen(szSlash) >= sizeof tUrl.szPath)
     {
-        snprintf(szWhy, cbWhy, "sheet_url has a long path");
+        snprintf(szWhy, cbWhy, "%s has a long path", szName);
         return false;
     }
     snprintf(tUrl.szPath, sizeof tUrl.szPath, "%s", szSlash);
     return true;
 }
 
-inline bool KeyOk(const char * szKey, char * szWhy, size_t cbWhy)
+inline bool ParseUrl(const char * szUrl, ParsedUrl & tUrl, char * szWhy, size_t cbWhy)
+{
+    return ParseUrlNamed(szUrl, tUrl, "sheet_url", szWhy, cbWhy);
+}
+
+inline bool KeyOkNamed(const char * szKey, const char * szName, char * szWhy, size_t cbWhy)
 {
     if (!szKey || !*szKey)
     {
-        snprintf(szWhy, cbWhy, "sheet_key is not set");
+        snprintf(szWhy, cbWhy, "%s is not set", szName);
         return false;
     }
     size_t cbKey = 0;
@@ -221,16 +232,21 @@ inline bool KeyOk(const char * szKey, char * szWhy, size_t cbWhy)
     {
         if (static_cast<unsigned char>(*p) < 0x20 || static_cast<unsigned char>(*p) == 0x7F)
         {
-            snprintf(szWhy, cbWhy, "sheet_key has a control character");
+            snprintf(szWhy, cbWhy, "%s has a control character", szName);
             return false;
         }
     }
     if (cbKey > 512)
     {
-        snprintf(szWhy, cbWhy, "sheet_key is longer than 512 bytes");
+        snprintf(szWhy, cbWhy, "%s is longer than 512 bytes", szName);
         return false;
     }
     return true;
+}
+
+inline bool KeyOk(const char * szKey, char * szWhy, size_t cbWhy)
+{
+    return KeyOkNamed(szKey, "sheet_key", szWhy, cbWhy);
 }
 
 inline uint32_t ShaRor(uint32_t x, unsigned n)
@@ -407,7 +423,25 @@ inline std::string SheetSignature(const char * szKey, long long nTime, const cha
     return Hex32(digest);
 }
 
-inline std::string BuildRequest(const ParsedUrl & tUrl, const char * szKey, const char * szBody, size_t cbBody)
+inline std::string BuildHeaders(const ParsedUrl & tUrl, const char * szKey, const char * szBody, size_t cbBody)
+{
+    (void)tUrl;
+    const long long nTime = SheetTimeNow();
+    const std::string sSignature = SheetSignature(szKey, nTime, szBody, cbBody);
+    char szTime[32];
+    snprintf(szTime, sizeof szTime, "%lld", nTime);
+    std::string sHeaders;
+    sHeaders += "Content-Type: application/json\r\nX-Sheet-Key: ";
+    sHeaders += szKey;
+    sHeaders += "\r\nX-Sheet-Time: ";
+    sHeaders += szTime;
+    sHeaders += "\r\nX-Sheet-Signature: ";
+    sHeaders += sSignature;
+    sHeaders += "\r\n";
+    return sHeaders;
+}
+
+inline std::string BuildRawRequest(const ParsedUrl & tUrl, const std::string & sHeaders, const char * szBody, size_t cbBody)
 {
     char szHost[300];
     if ((tUrl.bHttps && tUrl.nPort == 443) || (!tUrl.bHttps && tUrl.nPort == 80))
@@ -420,26 +454,30 @@ inline std::string BuildRequest(const ParsedUrl & tUrl, const char * szKey, cons
     }
     char szNumber[32];
     snprintf(szNumber, sizeof szNumber, "%llu", static_cast<unsigned long long>(cbBody));
-    const long long nTime = SheetTimeNow();
-    const std::string sSignature = SheetSignature(szKey, nTime, szBody, cbBody);
-    char szTime[32];
-    snprintf(szTime, sizeof szTime, "%lld", nTime);
     std::string sRequest;
     sRequest += "POST ";
     sRequest += tUrl.szPath;
     sRequest += " HTTP/1.1\r\nHost: ";
     sRequest += szHost;
-    sRequest += "\r\nUser-Agent: D3RPC\r\nAccept: application/json\r\nContent-Type: application/json\r\nX-Sheet-Key: ";
-    sRequest += szKey;
-    sRequest += "\r\nX-Sheet-Time: ";
-    sRequest += szTime;
-    sRequest += "\r\nX-Sheet-Signature: ";
-    sRequest += sSignature;
-    sRequest += "\r\nContent-Length: ";
+    sRequest += "\r\nUser-Agent: D3RPC\r\nAccept: application/json\r\n";
+    sRequest += sHeaders;
+    if (sHeaders.empty() || sHeaders[sHeaders.size() - 1] != '\n')
+    {
+        sRequest += "\r\n";
+    }
+    sRequest += "Content-Length: ";
     sRequest += szNumber;
     sRequest += "\r\nConnection: close\r\n\r\n";
-    sRequest.append(szBody, cbBody);
+    if (cbBody)
+    {
+        sRequest.append(szBody, cbBody);
+    }
     return sRequest;
+}
+
+inline std::string BuildRequest(const ParsedUrl & tUrl, const char * szKey, const char * szBody, size_t cbBody)
+{
+    return BuildRawRequest(tUrl, BuildHeaders(tUrl, szKey, szBody, cbBody), szBody, cbBody);
 }
 
 inline bool HasFirstLine(const char * p, size_t n)
@@ -477,6 +515,154 @@ inline int StatusOf(const char * p, size_t n)
     return (q[0] - '0') * 100 + (q[1] - '0') * 10 + (q[2] - '0');
 }
 
+inline bool HeaderNumber(const std::string & sHeaders, const char * szName, size_t * pOut)
+{
+    const std::string sNeedle = std::string("\r\n") + szName + ":";
+    const size_t at = sHeaders.find(sNeedle);
+    if (at == std::string::npos)
+    {
+        return false;
+    }
+    const char * p = sHeaders.c_str() + at + sNeedle.size();
+    while (*p == ' ' || *p == '\t')
+    {
+        p++;
+    }
+    if (*p < '0' || *p > '9')
+    {
+        return false;
+    }
+    size_t n = 0;
+    while (*p >= '0' && *p <= '9')
+    {
+        n = n * 10 + static_cast<size_t>(*p - '0');
+        p++;
+    }
+    *pOut = n;
+    return true;
+}
+
+inline std::string LowerText(std::string s)
+{
+    for (char & c : s)
+    {
+        if (c >= 'A' && c <= 'Z')
+        {
+            c = static_cast<char>(c - 'A' + 'a');
+        }
+    }
+    return s;
+}
+
+inline int ParseHttpResponse(const std::string & sReply, std::string * pBody, char * szWhy, size_t cbWhy)
+{
+    if (pBody)
+    {
+        pBody->clear();
+    }
+    const int nStatus = StatusOf(sReply.data(), sReply.size());
+    if (!nStatus)
+    {
+        if (szWhy && cbWhy)
+        {
+            snprintf(szWhy, cbWhy, "no HTTP answer");
+        }
+        return 0;
+    }
+    const size_t nHeadersEnd = sReply.find("\r\n\r\n");
+    if (nHeadersEnd == std::string::npos)
+    {
+        return nStatus;
+    }
+    const std::string sHeaders = LowerText(sReply.substr(0, nHeadersEnd));
+    const std::string sRest = sReply.substr(nHeadersEnd + 4);
+    if (!pBody)
+    {
+        return nStatus;
+    }
+    if (sHeaders.find("transfer-encoding: chunked") != std::string::npos)
+    {
+        size_t nAt = 0;
+        while (nAt < sRest.size())
+        {
+            const size_t nLine = sRest.find("\r\n", nAt);
+            if (nLine == std::string::npos)
+            {
+                break;
+            }
+            const unsigned long nSize = strtoul(sRest.c_str() + nAt, nullptr, 16);
+            nAt = nLine + 2;
+            if (nSize == 0)
+            {
+                break;
+            }
+            if (nSize > sRest.size() - nAt)
+            {
+                break;
+            }
+            pBody->append(sRest, nAt, nSize);
+            nAt += nSize;
+            if (sRest.compare(nAt, 2, "\r\n") == 0)
+            {
+                nAt += 2;
+            }
+        }
+        return nStatus;
+    }
+    size_t cbLength = 0;
+    if (HeaderNumber(sHeaders, "content-length", &cbLength))
+    {
+        *pBody = sRest.substr(0, cbLength < sRest.size() ? cbLength : sRest.size());
+    }
+    else
+    {
+        *pBody = sRest;
+    }
+    return nStatus;
+}
+
+inline bool ResponseComplete(const std::string & sReply)
+{
+    const size_t nHeadersEnd = sReply.find("\r\n\r\n");
+    if (nHeadersEnd == std::string::npos)
+    {
+        return false;
+    }
+    const std::string sHeaders = LowerText(sReply.substr(0, nHeadersEnd));
+    const size_t cbRest = sReply.size() - (nHeadersEnd + 4);
+    if (sHeaders.find("transfer-encoding: chunked") != std::string::npos)
+    {
+        return sReply.size() >= 5 && sReply.compare(sReply.size() - 5, 5, "0\r\n\r\n") == 0;
+    }
+    size_t cbLength = 0;
+    if (HeaderNumber(sHeaders, "content-length", &cbLength))
+    {
+        return cbRest >= cbLength;
+    }
+    return false;
+}
+
+template <class ReadFn>
+inline int ReadHttpResponse(ReadFn fnRead, std::string * pBody, char * szWhy, size_t cbWhy)
+{
+    std::string sReply;
+    char szBuffer[4096];
+    for (;;)
+    {
+        const int nGot = fnRead(szBuffer, sizeof szBuffer);
+        if (nGot <= 0)
+        {
+            break;
+        }
+        sReply.append(szBuffer, static_cast<size_t>(nGot));
+        if (sReply.size() > 65536 || ResponseComplete(sReply))
+        {
+            break;
+        }
+    }
+    return ParseHttpResponse(sReply, pBody, szWhy, cbWhy);
+}
+
 #ifdef _WIN32
 
 struct WinHttpApi
@@ -489,6 +675,8 @@ struct WinHttpApi
     BOOL (WINAPI *SendRequest)(HINTERNET, LPCWSTR, DWORD, LPVOID, DWORD, DWORD, DWORD_PTR);
     BOOL (WINAPI *ReceiveResponse)(HINTERNET, LPVOID);
     BOOL (WINAPI *QueryHeaders)(HINTERNET, DWORD, LPCWSTR, LPVOID, LPDWORD, LPDWORD);
+    BOOL (WINAPI *QueryDataAvailable)(HINTERNET, LPDWORD);
+    BOOL (WINAPI *ReadData)(HINTERNET, LPVOID, DWORD, LPDWORD);
     BOOL (WINAPI *Close)(HINTERNET);
 };
 
@@ -526,6 +714,8 @@ inline WinHttpApi * WinHttp()
             !WinProc(hDll, "WinHttpSendRequest", p->SendRequest) ||
             !WinProc(hDll, "WinHttpReceiveResponse", p->ReceiveResponse) ||
             !WinProc(hDll, "WinHttpQueryHeaders", p->QueryHeaders) ||
+            !WinProc(hDll, "WinHttpQueryDataAvailable", p->QueryDataAvailable) ||
+            !WinProc(hDll, "WinHttpReadData", p->ReadData) ||
             !WinProc(hDll, "WinHttpCloseHandle", p->Close))
         {
             return static_cast<WinHttpApi *>(NULL);
@@ -557,9 +747,13 @@ inline void WinFail(const char * szStep, DWORD nError, char * szWhy, size_t cbWh
     snprintf(szWhy, cbWhy, "%s failed (error %u)", szStep, static_cast<unsigned>(nError));
 }
 
-inline int HttpPost(const ParsedUrl & tUrl, const char * szKey, const char * szBody, size_t cbBody,
-                    char * szWhy, size_t cbWhy)
+inline int HttpPostRaw(const ParsedUrl & tUrl, const std::string & sHeaders, const char * szBody, size_t cbBody,
+                       std::string * pBody, char * szWhy, size_t cbWhy)
 {
+    if (pBody)
+    {
+        pBody->clear();
+    }
     WinHttpApi * ptApi = WinHttp();
     if (!ptApi)
     {
@@ -568,10 +762,10 @@ inline int HttpPost(const ParsedUrl & tUrl, const char * szKey, const char * szB
     }
     const std::wstring sHost = Wide(tUrl.szHost);
     const std::wstring sPath = Wide(tUrl.szPath);
-    const std::wstring sKey = Wide(szKey);
-    if (sHost.empty() || sPath.empty() || sKey.empty())
+    const std::wstring sHeadersW = Wide(sHeaders.c_str());
+    if (sHost.empty() || sPath.empty() || sHeadersW.empty())
     {
-        snprintf(szWhy, cbWhy, "the address or the key is not text Windows can read");
+        snprintf(szWhy, cbWhy, "the address or the headers are not text Windows can read");
         return 0;
     }
     HINTERNET hSession = ptApi->Open(L"D3RPC/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
@@ -611,12 +805,7 @@ inline int HttpPost(const ParsedUrl & tUrl, const char * szKey, const char * szB
     }
     if (bOk)
     {
-        const long long nTime = SheetTimeNow();
-        const std::wstring sTime = Wide(std::to_string(nTime).c_str());
-        const std::wstring sSignature = Wide(SheetSignature(szKey, nTime, szBody, cbBody).c_str());
-        const std::wstring sHeaders = L"Content-Type: application/json\r\nX-Sheet-Key: " + sKey +
-            L"\r\nX-Sheet-Time: " + sTime + L"\r\nX-Sheet-Signature: " + sSignature + L"\r\n";
-        bOk = ptApi->SendRequest(hRequest, sHeaders.c_str(), static_cast<DWORD>(-1),
+        bOk = ptApi->SendRequest(hRequest, sHeadersW.c_str(), static_cast<DWORD>(-1),
                                  const_cast<char *>(szBody), static_cast<DWORD>(cbBody),
                                  static_cast<DWORD>(cbBody), 0) != FALSE;
         if (!bOk)
@@ -641,6 +830,25 @@ inline int HttpPost(const ParsedUrl & tUrl, const char * szKey, const char * szB
         if (!bOk)
         {
             WinFail("WinHttpQueryHeaders", GetLastError(), szWhy, cbWhy);
+        }
+    }
+    if (bOk && pBody)
+    {
+        DWORD cbSize = 0;
+        while (ptApi->QueryDataAvailable(hRequest, &cbSize) && cbSize > 0)
+        {
+            char szBuffer[4096];
+            DWORD cbGot = 0;
+            const DWORD cbWant = cbSize < sizeof szBuffer ? cbSize : static_cast<DWORD>(sizeof szBuffer);
+            if (!ptApi->ReadData(hRequest, szBuffer, cbWant, &cbGot) || cbGot == 0)
+            {
+                break;
+            }
+            pBody->append(szBuffer, cbGot);
+            if (pBody->size() > 65536)
+            {
+                break;
+            }
         }
     }
     if (hRequest)
@@ -894,8 +1102,12 @@ inline ssize_t ReadPlain(int fd, void * p, size_t cb)
     return recv(fd, p, cb, 0);
 }
 
-inline int HttpsPost(const ParsedUrl & tUrl, const std::string & sRequest, char * szWhy, size_t cbWhy)
+inline int HttpsPostRaw(const ParsedUrl & tUrl, const std::string & sRequest, std::string * pBody, char * szWhy, size_t cbWhy)
 {
+    if (pBody)
+    {
+        pBody->clear();
+    }
     const int fd = ConnectTcp(tUrl, szWhy, cbWhy);
     if (fd < 0)
     {
@@ -905,7 +1117,7 @@ inline int HttpsPost(const ParsedUrl & tUrl, const std::string & sRequest, char 
     if (!ptApi)
     {
         close(fd);
-        snprintf(szWhy, cbWhy, "libssl is not installed (libssl.so.3); the sheet is not sent");
+        snprintf(szWhy, cbWhy, "libssl is not installed (libssl.so.3); the request is not sent");
         return 0;
     }
     ssl_ctx_st * ptCtx = ptApi->CtxNew(ptApi->ClientMethod());
@@ -979,23 +1191,11 @@ inline int HttpsPost(const ParsedUrl & tUrl, const std::string & sRequest, char 
         }
         else
         {
-            char szAnswer[4096];
-            size_t nHave = 0;
-            while (nHave < sizeof szAnswer)
+            auto readTls = [ptApi, ptSsl](char * szBuffer, size_t cbBuffer) -> int
             {
-                const int nGot = ptApi->Read(ptSsl, szAnswer + nHave,
-                                             static_cast<int>(sizeof szAnswer - nHave));
-                if (nGot <= 0)
-                {
-                    break;
-                }
-                nHave += static_cast<size_t>(nGot);
-                if (HasFirstLine(szAnswer, nHave))
-                {
-                    break;
-                }
-            }
-            nStatus = StatusOf(szAnswer, nHave);
+                return ptApi->Read(ptSsl, szBuffer, static_cast<int>(cbBuffer));
+            };
+            nStatus = ReadHttpResponse(readTls, pBody, szWhy, cbWhy);
             if (!nStatus)
             {
                 snprintf(szWhy, cbWhy, "%s did not answer with HTTP", tUrl.szHost);
@@ -1008,13 +1208,17 @@ inline int HttpsPost(const ParsedUrl & tUrl, const std::string & sRequest, char 
     return nStatus;
 }
 
-inline int HttpPost(const ParsedUrl & tUrl, const char * szKey, const char * szBody, size_t cbBody,
-                    char * szWhy, size_t cbWhy)
+inline int HttpPostRaw(const ParsedUrl & tUrl, const std::string & sHeaders, const char * szBody, size_t cbBody,
+                       std::string * pBody, char * szWhy, size_t cbWhy)
 {
-    const std::string sRequest = BuildRequest(tUrl, szKey, szBody, cbBody);
+    if (pBody)
+    {
+        pBody->clear();
+    }
+    const std::string sRequest = BuildRawRequest(tUrl, sHeaders, szBody, cbBody);
     if (tUrl.bHttps)
     {
-        return HttpsPost(tUrl, sRequest, szWhy, cbWhy);
+        return HttpsPostRaw(tUrl, sRequest, pBody, szWhy, cbWhy);
     }
     const int fd = ConnectTcp(tUrl, szWhy, cbWhy);
     if (fd < 0)
@@ -1028,8 +1232,19 @@ inline int HttpPost(const ParsedUrl & tUrl, const char * szKey, const char * szB
     }
     else
     {
-        char szAnswer[4096];
-        nStatus = ReadAnswer(fd, szAnswer, sizeof szAnswer, ReadPlain);
+        auto readPlain = [fd](char * szBuffer, size_t cbBuffer) -> int
+        {
+            for (;;)
+            {
+                const ssize_t nGot = recv(fd, szBuffer, cbBuffer, 0);
+                if (nGot < 0 && errno == EINTR)
+                {
+                    continue;
+                }
+                return static_cast<int>(nGot);
+            }
+        };
+        nStatus = ReadHttpResponse(readPlain, pBody, szWhy, cbWhy);
         if (!nStatus)
         {
             snprintf(szWhy, cbWhy, "%s did not answer with HTTP", tUrl.szHost);
@@ -1040,6 +1255,13 @@ inline int HttpPost(const ParsedUrl & tUrl, const char * szKey, const char * szB
 }
 
 #endif
+
+inline int HttpPost(const ParsedUrl & tUrl, const char * szKey, const char * szBody, size_t cbBody,
+                    char * szWhy, size_t cbWhy)
+{
+    std::string sBody;
+    return HttpPostRaw(tUrl, BuildHeaders(tUrl, szKey, szBody, cbBody), szBody, cbBody, &sBody, szWhy, cbWhy);
+}
 
 inline std::mutex & SheetMutex()
 {
@@ -1278,6 +1500,7 @@ inline void SheetRun()
 
 }
 
+#ifndef D3_SHEET_POST_NO_API
 extern "C" size_t d3_discord_user_id(char * szOut, size_t cbOut)
 {
     if (!szOut || cbOut < 1)
@@ -1318,6 +1541,7 @@ extern "C" void d3_sheet(const char * szJson)
     }
     d3_sheet_host::SheetWake().notify_all();
 }
+#endif
 
 #endif
 

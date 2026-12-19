@@ -1,7 +1,4 @@
 @echo off
-rem D3RPC helper entry point for Windows. It finds Python 3 (the NSD3Recomp
-rem toolchain's toolchain\python\python.exe, or python on PATH) and runs
-rem tools\d3rpc.py with the same arguments.
 setlocal
 set "HERE=%~dp0"
 if not defined D3RPC_TOOL_NAME set "D3RPC_TOOL_NAME=%~nx0"

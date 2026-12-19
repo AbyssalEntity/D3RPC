@@ -1,0 +1,3 @@
+# D3RPC-BEGIN:host-session-cmake
+list(APPEND D3_DECOMP_SOURCES "${PROJECT_SOURCE_DIR}/src/mods/host_session.cpp")
+# D3RPC-END:host-session-cmake

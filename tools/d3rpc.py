@@ -3,6 +3,7 @@ import contextlib
 import glob
 import hashlib
 import io
+import json
 import os
 import platform
 import re
@@ -12,21 +13,36 @@ import stat
 import sys
 import tempfile
 
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import d3_data
+
 DROP_FILES = [
     "src/host/d3rpc_discord.inc",
     "src/host/d3rpc_mod_settings.inc",
+    "src/host/d3rpc_settings.h",
     "src/host/presence_activity.h",
     "src/host/sheet_json.h",
     "src/host/sheet_post.h",
-    "src/mods/d3rpc_presence.inc",
     "src/mods/d3rpc_options.h",
+    "src/mods/d3rpc_presence.inc",
+    "src/mods/host_session.cpp",
+    "src/mods/host_session.h",
 ]
 SHARED_BLOCKS = [
+    ("cmake/DecompSources.cmake", "D3RPC-BEGIN:host-session-cmake"),
+    ("src/host/discord.cpp", "D3RPC-BEGIN:discord-disable"),
     ("src/host/discord.cpp", "D3RPC-BEGIN:discord-d3rpc"),
+    ("src/host/mod_settings.cpp", "D3RPC-BEGIN:mod-settings-disable"),
     ("src/host/mod_settings.cpp", "D3RPC-BEGIN:mod-settings-d3rpc"),
-    ("src/compat/d3_mod_settings.h", "D3RPC-BEGIN:settings-helper"),
     ("src/mods/mod_rows.h", "D3RPC-BEGIN:menu-rows-include"),
+    ("src/mods/options_page.inc", "D3RPC-BEGIN:page-entry"),
+    ("src/mods/options_page.inc", "D3RPC-BEGIN:page-id"),
+    ("src/mods/options_page.inc", "D3RPC-BEGIN:restart-skip"),
     ("src/mods/options_page.inc", "D3RPC-BEGIN:tooltip"),
+    ("src/mods/presence.cpp", "D3RPC-BEGIN:presence-disable"),
     ("src/mods/presence.cpp", "D3RPC-BEGIN:presence-d3rpc"),
 ]
 
@@ -40,110 +56,22 @@ def read_lines(path):
     with open(path, "r", encoding="utf-8", errors="replace", newline=None) as f:
         return f.read().splitlines()
 
-def looks_like_data(folder):
-    saves = os.path.join(folder, "saves")
-    if not os.path.isdir(saves):
-        return False
-    for rel in (("saves", "mods.txt"), ("logs", "d3.log"),
-                ("build", "d3"), ("build", "d3.exe")):
-        if os.path.isfile(os.path.join(folder, *rel)):
-            return True
-    return False
-
-def has_our_settings(folder):
-    path = os.path.join(folder, "saves", "mods.txt")
-    try:
-        with open(path, "rb") as f:
-            return b"discord_app" in f.read().lower()
-    except OSError:
-        return False
-
-def steam_library_roots(home):
-    vdfs = [os.path.join(home, ".steam", "steam", "steamapps", "libraryfolders.vdf")]
-    for pf in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles")):
-        if pf:
-            vdfs.append(os.path.join(pf, "Steam", "steamapps", "libraryfolders.vdf"))
-    roots = []
-    for vdf in vdfs:
-        try:
-            with open(vdf, "r", encoding="utf-8", errors="replace") as f:
-                text = f.read()
-        except OSError:
-            continue
-        for lib in re.findall(r'"path"[^"]*"([^"]*)"', text):
-            if lib:
-                roots.append(os.path.join(lib, "steamapps", "common"))
-    return roots
-
 def find_data_roots(args):
     if args:
         return list(args)
-    home = os.path.expanduser("~")
-    here = here_dir()
-    roots = [
-        os.getcwd(),
-        os.path.dirname(here),
-        os.path.join(home, "Games"),
-        os.path.join(home, "games"),
-        os.path.join(home, ".local", "share", "NSD3Recomp"),
-        os.path.join(home, ".steam", "steam", "steamapps", "common"),
-    ]
-    local = os.environ.get("LOCALAPPDATA")
-    if local:
-        roots.append(os.path.join(local, "NSD3Recomp"))
-    for pf in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles")):
-        if pf:
-            roots.append(os.path.join(pf, "NSD3Recomp"))
-            roots.append(os.path.join(pf, "Steam", "steamapps", "common"))
-    if os.name != "nt":
-        for d in sorted(glob.glob("/mnt/*")):
-            if os.path.isdir(d):
-                roots.append(d)
-    roots.extend(steam_library_roots(home))
-    return roots
-
-def scan_saves_dirs(root, limit=50):
-    found = []
-    root = os.path.abspath(root)
-    if not os.path.isdir(root):
-        return found
-    base_depth = root.rstrip(os.sep).count(os.sep)
-    for current, dirs, _files in os.walk(root, followlinks=False):
-        dirs.sort()
-        depth = current.rstrip(os.sep).count(os.sep) - base_depth
-        if depth >= 5:
-            dirs[:] = []
-        if os.path.basename(current) == "saves":
-            found.append(current)
-            if len(found) >= limit:
-                break
-    return found
+    return d3_data.default_roots()
 
 def find_data(args, show_also=True, emit=True):
     env = os.environ.get("D3_DATA", "")
     if env:
-        if looks_like_data(env):
+        if d3_data.is_data_folder(env):
             if emit:
                 sys.stdout.write(env + "\n")
             return env, 0
-        sys.stderr.write("find-data: D3_DATA=%s is not a data folder (no saves/ in it)\n" % env)
+        sys.stderr.write("find-data: D3_DATA=%s is not a data folder (no saves/ or setup build in it)\n" % env)
         return "", 1
 
-    roots = find_data_roots(args)
-    found = []
-    seen = set()
-    for root in roots:
-        if not root or not os.path.isdir(root):
-            continue
-        for saves in scan_saves_dirs(root):
-            candidate = os.path.dirname(saves)
-            if not looks_like_data(candidate):
-                continue
-            if candidate in seen:
-                continue
-            seen.add(candidate)
-            found.append(candidate)
-
+    found = d3_data.find_folders(roots=find_data_roots(args))
     if not found:
         sys.stderr.write("find-data: no data folder found. Give its path: %s /path/to/data\n"
                          % tool_name())
@@ -151,7 +79,7 @@ def find_data(args, show_also=True, emit=True):
 
     pick = found[0]
     for candidate in found:
-        if has_our_settings(candidate):
+        if d3_data.has_our_settings(candidate):
             pick = candidate
             break
     if show_also:
@@ -190,11 +118,44 @@ def short_hash(path):
     with open(path, "rb") as f:
         return hashlib.sha256(f.read()).hexdigest()[:16]
 
+def manifest_parts():
+    """Read add-only paths and glue markers from the release manifest."""
+    path = os.path.normpath(os.path.join(os.path.dirname(os.path.realpath(__file__)),
+                                         "..", "PATCHES.json"))
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            return None
+        adds = data.get("add", [])
+        blocks = data.get("block", [])
+        if not isinstance(adds, list) or not isinstance(blocks, list):
+            return None
+        prefix = "src/recomp/"
+        add_only = []
+        for item in adds:
+            rel = item.get("path", "")
+            if isinstance(rel, str) and rel.startswith(prefix):
+                add_only.append(rel[len(prefix):])
+        glue = []
+        for item in blocks:
+            rel = item.get("path", "")
+            bid = item.get("id", "")
+            if isinstance(rel, str) and rel.startswith(prefix) and isinstance(bid, str) and bid:
+                glue.append((rel[len(prefix):], "D3RPC-BEGIN:" + bid))
+        if add_only:
+            return add_only, glue
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return None
+
 def drop_file_sizes(recomp):
     lines = []
     missing = 0
+    parts = manifest_parts()
+    add_only, glue = parts if parts else (DROP_FILES, SHARED_BLOCKS)
     base = os.path.join(recomp, "src", "recomp")
-    for rel in DROP_FILES:
+    for rel in add_only:
         path = os.path.join(base, *rel.split("/"))
         if os.path.isfile(path):
             lines.append("  %-42s %8s bytes  %s"
@@ -202,13 +163,17 @@ def drop_file_sizes(recomp):
         else:
             lines.append("  %-42s MISSING" % rel)
             missing = 1
-    for rel, marker in SHARED_BLOCKS:
+    glue_by_path = {}
+    for rel, marker in glue:
+        glue_by_path.setdefault(rel, []).append(marker)
+    for rel in sorted(glue_by_path):
         path = os.path.join(base, *rel.split("/"))
         marked = False
         if os.path.isfile(path):
             try:
                 with open(path, "r", encoding="utf-8", errors="replace") as f:
-                    marked = marker in f.read()
+                    text = f.read()
+                marked = all(marker in text for marker in glue_by_path[rel])
             except OSError:
                 marked = False
         if marked:
@@ -244,13 +209,14 @@ def find_discord_socket():
                 return pipe
     return ""
 
-def scrub_line(line, sheet_key):
+def scrub_line(line, sheet_key, host_key=""):
     line = (line or "").replace("\r", "")
-    if sheet_key:
-        line = line.replace(sheet_key, "(hidden)")
-    line = re.sub(r"((token|DISCORD_TOKEN|sheet_key)\s*[:=]\s*)\S+",
+    for secret in (sheet_key, host_key):
+        if secret:
+            line = line.replace(secret, "(hidden)")
+    line = re.sub(r"((token|DISCORD_TOKEN|sheet_key|host_key)\s*[:=]\s*)\S+",
                   r"\1(hidden)", line, flags=re.I)
-    line = re.sub(r"(mods:\s+sheet_key\s+).*", r"\1(hidden)", line, flags=re.I)
+    line = re.sub(r"(mods:\s+(?:sheet_key|host_key)\s+).*", r"\1(hidden)", line, flags=re.I)
     return line
 
 def cmd_check(args):
@@ -266,7 +232,7 @@ def cmd_check(args):
             out.append("Data folder: %s" % data)
     if not data:
         sys.stdout.write("\n".join(out + [
-            "usage: %s <path to the game's data folder (it holds saves/ and logs/)>" % tool
+            "usage: %s <path to the game's data folder (it holds saves/ or a finished setup build)>" % tool
         ]) + "\n")
         return 2
 
@@ -282,7 +248,7 @@ def cmd_check(args):
 
     if not os.path.isfile(mods):
         sys.stdout.write("\n".join(out + [
-            "No %s yet. Start the game once: it makes the file." % mods
+            "No %s yet. Start the game once with D3RPC, or run the D3RPC installer first: it makes the file." % mods
         ]) + "\n")
         return 1
 
@@ -294,6 +260,9 @@ def cmd_check(args):
     on = read_mods_value(mods, "discord")
     sheet_url = read_mods_value(mods, "sheet_url")
     sheet_key = read_mods_value(mods, "sheet_key")
+    host_url = read_mods_value(mods, "host_url")
+    host_key = read_mods_value(mods, "host_key")
+    host_invites = read_mods_value(mods, "host_invites")
 
     out.append("discord            %s" % (on if on else "(not set: the presence is off)"))
     out.append("discord_app        %s" % (app if app else "(not set: nothing is sent)"))
@@ -310,6 +279,15 @@ def cmd_check(args):
         out.append("sheet_key          (set, %d bytes)" % len(sheet_key))
     else:
         out.append("sheet_key          (not set: the sheet is off)")
+    out.append("host_url           %s" % (host_url if host_url else "(not set)"))
+    if host_key:
+        out.append("host_key           (set, %d bytes)" % len(host_key))
+    else:
+        out.append("host_key           (not set)")
+    out.append("host_invites       %s   (0: guest join is refused)"
+               % (host_invites if host_invites else "1"))
+    if host_url or host_key:
+        out.append("host join note     this release has no game menu for host join codes")
     out.append("")
     out.append("Keys the game asks for, and the file to upload under each:")
     if image:
@@ -331,8 +309,8 @@ def cmd_check(args):
         out.append("Last discord and sheet lines in %s:" % log)
         shown = []
         for line in read_lines(log):
-            if re.search(r"discord|sheet", line, re.I):
-                shown.append(scrub_line(line, sheet_key))
+            if re.search(r"discord|sheet|host", line, re.I):
+                shown.append(scrub_line(line, sheet_key, host_key))
         shown = shown[-6:]
         if shown:
             out.extend(shown)
@@ -415,13 +393,13 @@ def cmd_doctor(args):
         if not os.path.isdir(data):
             sys.stdout.write("\n".join([
                 "Not a data folder: %s" % data,
-                "RESULT: wrong data folder path. Give the folder that holds saves/ and logs/.",
+                "RESULT: wrong data folder path. Give the folder that holds saves/ or a finished setup build.",
             ]) + "\n")
             return 2
-        if not os.path.isdir(os.path.join(data, "saves")):
+        if not d3_data.is_data_folder(data):
             sys.stdout.write("\n".join([
-                "Not a data folder: %s (no saves/ folder in it)" % data,
-                "RESULT: wrong data folder path. Give the folder that holds saves/ and logs/.",
+                "Not a data folder: %s (no saves/ folder or setup build in it)" % data,
+                "RESULT: wrong data folder path. Give the folder that holds saves/ or a finished setup build.",
             ]) + "\n")
             return 2
         data = os.path.abspath(data)
@@ -448,6 +426,7 @@ def cmd_doctor(args):
     on = ""
     sheet_url = ""
     sheet_key = ""
+    host_key = ""
 
     out.append("D3RPC doctor report")
     out.append("System: %s" % system_name())
@@ -480,6 +459,9 @@ def cmd_doctor(args):
         language = read_mods_value(mods, "discord_language")
         sheet_url = read_mods_value(mods, "sheet_url")
         sheet_key = read_mods_value(mods, "sheet_key")
+        host_url = read_mods_value(mods, "host_url")
+        host_key = read_mods_value(mods, "host_key")
+        host_invites = read_mods_value(mods, "host_invites")
         out.append("Settings in %s:" % mods)
         out.append("  discord            %s" % (on if on else "(not set)"))
         out.append("  discord_app        %s" % (app if app else "(not set)"))
@@ -493,11 +475,19 @@ def cmd_doctor(args):
             out.append("  sheet_key          (set, hidden)")
         else:
             out.append("  sheet_key          (not set)")
+        out.append("  host_url           %s" % (host_url if host_url else "(not set)"))
+        if host_key:
+            out.append("  host_key           (set, hidden)")
+        else:
+            out.append("  host_key           (not set)")
+        out.append("  host_invites       %s" % (host_invites if host_invites else "(not set)"))
+        if host_url or host_key:
+            out.append("  host join note: no game menu for host join codes in this release")
         for name in ("discord_button1", "discord_button2"):
             value = read_mods_value(mods, name)
             out.append("  %s          %s" % (name, "(set)" if value else "(not set)"))
     else:
-        out.append("Settings: no %s yet. Start the game once: it makes the file." % mods)
+        out.append("Settings: no %s yet. Start the game once with D3RPC, or run the D3RPC installer first: it makes the file." % mods)
     out.append("")
 
     log_lines = read_lines(log) if os.path.isfile(log) else []
@@ -506,7 +496,7 @@ def cmd_doctor(args):
         out.append("Last log lines from %s:" % log)
         for label, pattern in (("discord", "discord:"), ("sheet", "sheet:")):
             matches = [line for line in log_lines if pattern in line.lower()]
-            shown = [scrub_line(line, sheet_key) for line in matches[-5:]]
+            shown = [scrub_line(line, sheet_key, host_key) for line in matches[-5:]]
             if shown:
                 out.append("  %s:" % label)
                 for line in shown:
@@ -722,7 +712,7 @@ def settings_unset(mods, name):
         return True
     return False
 
-SECRET_SETTINGS = ("sheet_key",)
+SECRET_SETTINGS = ("sheet_key", "host_key")
 
 def settings_list(mods):
     try:
@@ -834,7 +824,7 @@ def cmd_settings(args):
         data = path
     mods = os.path.join(data, "saves", "mods.txt")
     if not os.path.isfile(mods):
-        sys.stdout.write("No %s. Start the game with D3RPC once; it makes the file.\n" % mods)
+        sys.stdout.write("No %s. Start the game with D3RPC once; it makes the file. Run the D3RPC installer first if it is not set up.\n" % mods)
         return 1
 
     command = args[0] if args else "menu"

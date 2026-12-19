@@ -13,7 +13,7 @@ bad=0
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-if [ ! -f "$src/host/d3rpc_discord.inc" ] || [ ! -f "$src/host/presence_activity.h" ]; then
+if [ ! -f "$src/host/d3rpc_discord.inc" ] || [ ! -f "$src/host/presence_activity.h" ] || [ ! -f "$src/host/d3rpc_settings.h" ]; then
     echo "compile-check: no drop in $src"
     exit 2
 fi
@@ -71,7 +71,7 @@ if [ -z "$cxx" ]; then
     echo "FAIL  no C++ compiler found on PATH (tried ${CXX:-g++} and clang++)"
     bad=1
 else
-        for header in presence_activity.h sheet_json.h; do
+        for header in d3rpc_settings.h presence_activity.h sheet_json.h; do
             check_header "$header" "$cxx" "$cxx"
         done
         if [ -n "$upstream" ]; then
@@ -92,7 +92,7 @@ else
             echo "FAIL  d3rpc_options.h: no drop file"
             bad=1
         fi
-        if grep -qF 'D3_MOD_PAGE("Mods: D3RPC", kD3RpcRows, -1, -1),  // PAGE_D3RPC' "$root/blocks/page-entry.txt" && \
+        if grep -qF 'D3_MOD_PAGE("Mods: D3RPC", kD3RpcRows, -1, -1),' "$root/blocks/page-entry.txt" && \
            grep -qF 'const int32 PAGE_D3RPC = cnModPages - 1;' "$root/blocks/page-id.txt" && \
            grep -qF 'if (nPage == PAGE_D3RPC) return;' "$root/blocks/restart-skip.txt" && \
            grep -qF 'MOD_TAB + PAGE_D3RPC' "$root/blocks/tooltip.txt" && \
@@ -148,7 +148,7 @@ if [ -n "$upstream" ]; then
     else
         mkdir -p "$work/upstream-check"
         printf '{"discord", "1"},\n' > "$work/upstream-check/mod_defaults.inc"
-        if "$cxx" -std=c++17 -fsyntax-only -I"$work/upstream-check" -I"$src/compat" \
+        if "$cxx" -std=c++17 -fsyntax-only -I"$work/upstream-check" -I"$src/compat" -I"$src/host" \
                 -I"$upstream/src/compat" -I"$upstream/src/host" \
                 "$root/src/recomp/src/host/d3rpc_mod_settings.inc" 2>"$work/cc.log"; then
             say_ok "d3rpc_mod_settings.inc against upstream headers ($cxx)"

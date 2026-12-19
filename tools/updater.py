@@ -52,6 +52,7 @@ RELEASE_PATHS = [
     "tools/settings.sh",
     "tools/doctor.sh",
     "tools/d3rpc.py",
+    "tools/d3_data.py",
     "tools/windows",
     "tools/install.sh",
     "tools/install.ps1",
@@ -867,6 +868,7 @@ def run_tests(repo, upstream_dir, env, full=True):
     steps += [
         ["./tests/run.sh", "./src/recomp"],
         ["./tests/sheet_send_test.sh", "./src/recomp"],
+        ["./tests/host_session_test.sh", "./src/recomp"],
         ["./tests/doctor_test.sh"],
         ["./tests/socket_fail_test.sh"],
         ["./tests/tools_test.sh"],

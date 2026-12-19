@@ -29,20 +29,8 @@ sheet: posted the sheet (HTTP 200)
 mods: sheet_key SENTINEL_KEY_7f3a9
 token=SENTINEL_TOKEN_abc
 EOF
-for f in src/host/d3rpc_discord.inc src/host/d3rpc_mod_settings.inc \
-         src/host/presence_activity.h src/host/sheet_json.h \
-         src/host/sheet_post.h src/mods/d3rpc_presence.inc \
-         src/mods/d3rpc_options.h; do
-    mkdir -p "$(dirname "$recomp/src/recomp/$f")"
-    printf 'test %s\n' "$f" > "$recomp/src/recomp/$f"
-done
-for pair in "src/host/discord.cpp:discord-d3rpc" "src/host/mod_settings.cpp:mod-settings-d3rpc" \
-            "src/compat/d3_mod_settings.h:settings-helper" "src/mods/mod_rows.h:menu-rows-include" \
-            "src/mods/options_page.inc:tooltip" "src/mods/presence.cpp:presence-d3rpc"; do
-    f=${pair%%:*}; tag=${pair##*:}
-    mkdir -p "$(dirname "$recomp/src/recomp/$f")"
-    printf '// D3RPC-BEGIN:%s\n' "$tag" > "$recomp/src/recomp/$f"
-done
+source "$here/fixture.sh"
+make_drop_fixture "$recomp"
 mods_before=$(sha256sum "$data/saves/mods.txt")
 repo_settings_before=$(sha256sum "$root/settings/mods.txt")
 
@@ -79,6 +67,15 @@ case "$out" in *SENTINEL_TOKEN_abc*) fail "check printed a token value" ;; esac
 [ "$(sha256sum "$data/saves/mods.txt")" = "$mods_before" ] || fail "check changed mods.txt"
 ok "check: settings, drop files, hidden key and token"
 
+mkdir -p "$work/standalone"
+cp "$root/tools/d3rpc.py" "$root/tools/d3_data.py" "$work/standalone/"
+out=$(python3 "$work/standalone/d3rpc.py" check "$data" "$recomp")
+printf '%s\n' "$out" | grep -Fq "src/mods/host_session.cpp" || \
+    fail "standalone tool fallback missed host_session.cpp"
+printf '%s\n' "$out" | grep -Eq 'src/mods/presence\.cpp[[:space:]]+marked block present' || \
+    fail "standalone tool fallback did not check presence blocks"
+ok "check: standalone tool manifest fallback"
+
 empty="$work/Empty Data"
 mkdir -p "$empty/saves"
 status=0
@@ -93,6 +90,23 @@ out=$(D3_DATA="$work/No Such Data" "$root/tools/check.sh" 2>&1) || status=$?
 case "$out" in *"usage: "*"<path to the game's data folder"*) ;; *) fail "check usage missing: $out" ;; esac
 case "$out" in *"find-data:"*) fail "check showed find-data's own error" ;; esac
 ok "check: no data folder usage"
+
+buildonly="$work/Build Only Data"
+mkdir -p "$buildonly/build"
+: > "$buildonly/build/d3"
+out=$("$root/tools/find-data.sh" "$buildonly")
+[ "$out" = "$buildonly" ] || fail "find-data did not find a build-only setup: $out"
+status=0
+out=$("$root/tools/check.sh" "$buildonly" 2>&1) || status=$?
+[ "$status" -eq 1 ] || fail "check build-only exit was $status, wanted 1"
+printf '%s\n' "$out" | grep -Fqi "D3RPC installer first" || \
+    fail "check build-only message does not name the installer: $out"
+status=0
+out=$("$root/tools/settings.sh" "$buildonly" list 2>&1) || status=$?
+[ "$status" -eq 1 ] || fail "settings build-only exit was $status, wanted 1"
+printf '%s\n' "$out" | grep -Fqi "D3RPC installer first" || \
+    fail "settings build-only message does not name the installer: $out"
+ok "find-data, check and settings accept a build-only setup"
 
 copy="$work/Settings Copy"
 mkdir -p "$copy/saves"

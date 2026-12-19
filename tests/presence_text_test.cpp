@@ -1,4 +1,4 @@
-#include "d3_mod_settings.h"
+#include "d3rpc_settings.h"
 #include "presence_activity.h"
 
 #include <stdio.h>

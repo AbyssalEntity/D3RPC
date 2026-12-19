@@ -7,14 +7,6 @@ import json
 
 ANCHORS = [
     {
-        "id": "settings-helper-after-pragma",
-        "path": "src/recomp/src/compat/d3_mod_settings.h",
-        "target": "#pragma once",
-        "placement": "after",
-        "context_before": [],
-        "context_after": ["", "#ifdef __cplusplus"],
-    },
-    {
         "id": "menu-rows-end",
         "path": "src/recomp/src/mods/mod_rows.h",
         "target": "}  // namespace D3ModRows",
@@ -58,6 +50,14 @@ ANCHORS = [
         "target": "    if ((int32)tSelection.m_eOptionID >= MOD_TAB && (int32)tSelection.m_eOptionID < MOD_TAB + cnModPages)",
         "placement": "before",
         "context_before": ["        return sText;", "    }"],
+        "context_after": [],
+    },
+    {
+        "id": "presence-cmake-end",
+        "path": "src/recomp/cmake/DecompSources.cmake",
+        "target": 'list(APPEND D3_DECOMP_SOURCES "${PROJECT_SOURCE_DIR}/src/mods/presence.cpp")',
+        "placement": "after",
+        "context_before": [],
         "context_after": [],
     },
     {
@@ -123,7 +123,7 @@ ANCHORS = [
 ]
 
 BLOCKS = [
-    ("settings-helper", "src/recomp/src/compat/d3_mod_settings.h", "settings-helper-after-pragma"),
+    ("host-session-cmake", "src/recomp/cmake/DecompSources.cmake", "presence-cmake-end"),
     ("menu-rows-include", "src/recomp/src/mods/mod_rows.h", "menu-rows-end"),
     ("page-entry", "src/recomp/src/mods/options_page.inc", "options-page-entry"),
     ("page-id", "src/recomp/src/mods/options_page.inc", "options-page-id"),
@@ -211,6 +211,10 @@ def manifest(files_root, blocks_root, release, source_prefix="files", blocks_pre
     return {
         "format": 1,
         "release": release,
+        "parts": {
+            "add-only": [item["path"] for item in adds],
+            "glue": [item["id"] for item in blocks],
+        },
         "add": adds,
         "block": blocks,
         "anchor": ANCHORS,

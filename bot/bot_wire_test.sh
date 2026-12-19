@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export PYTHONDONTWRITEBYTECODE=1
 
 here=$(cd "$(dirname "$0")" && pwd)
 rev=$(cd "$here" && python3 -c 'import board; print(board.CLASS_ART_REV)')
@@ -26,28 +27,124 @@ gateway = ws://127.0.0.1:8765
 reconnect = 1
 keepalive = 1
 sheet_port = 8767
-sheet_key = test
+sheet_key = sheetsecret
+host_key = hostsecret
+host_session = 2
+host_invites = 1
 state_file = $work/board_state.json
 EOF
 
 SHEET='{"v":1,"user":"2","hero":"Kadala","damage":4270000,"toughness":31000000,"healing":120000,"mainstat":21400,"items":[{"slot":"Head","name":"Mask of the Searing Sky"},{"slot":"Right Hand","name":"The Furnace"}]}'
 SHEET2='{"v":2,"user":"2","hero":"Kadala","damage":4270000,"toughness":31000000,"healing":120000,"mainstat":21400,"class":"Barbarian","level":70,"paragon":812,"hardcore":true,"season":34,"played_seconds":3661,"deaths":42,"currency":{"gold":123456789,"blood_shards":1200},"session":{"monsters":100,"elites":5,"gold":50000},"stats":{"attack_speed":1.8,"crit_chance":55.0,"crit_damage":480.0,"cooldown_reduction":35.0,"area_damage":80.0,"life":650000,"armor":9000,"all_resist":1200},"skills":{"active":[{"name":"Bone Spear","rune":"Blood Spear"},{"name":"Skeletal Mage","rune":"Gift of Death"}],"passive":["Stand Alone","Final Service"]},"items":[{"slot":"Head","name":"Mask of the Searing Sky","quality":70,"ancient":true},{"slot":"Right Hand","name":"The Furnace","primal":true}]}'
 BIG=$(python3 -c 'print("{\"v\":2,\"user\":\"2\",\"hero\":\"" + "x" * 17000 + "\"}")')
-( sleep 4
+( for i in $(seq 1 80); do
+    if curl -s -o /dev/null http://127.0.0.1:8767/sheet; then break; fi
+    sleep 0.25
+  done
   curl -s -o /dev/null -X POST http://127.0.0.1:8767/sheet \
-    -H 'X-Sheet-Key: test' -H 'Content-Type: application/json' -d "$SHEET"
+    -H 'X-Sheet-Key: sheetsecret' -H 'Content-Type: application/json' -d "$SHEET"
 
   curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8767/sheet \
     -d "$SHEET" > "$work/code_nokey"
   curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8767/sheet \
-    -H 'X-Sheet-Key: test' -d '{"v":1,"user":"nobody"}' > "$work/code_bad"
+    -H 'X-Sheet-Key: sheetsecret' -d '{"v":1,"user":"nobody"}' > "$work/code_bad"
   curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8767/sheet \
-    -H 'X-Sheet-Key: test' -H 'Content-Type: application/json' -d "$BIG" > "$work/code_big"
+    -H 'X-Sheet-Key: sheetsecret' -H 'Content-Type: application/json' -d "$BIG" > "$work/code_big"
   curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8767/sheet > "$work/code_get"
 
-  sleep 10.5
+  python3 - "$work" > "$work/host.log" 2>&1 <<'PY'
+import hashlib
+import hmac
+import json
+import sys
+import time
+import urllib.error
+import urllib.request
+
+work = sys.argv[1]
+BASE = "http://127.0.0.1:8767"
+HOST_KEY = "hostsecret"
+SHEET_KEY = "sheetsecret"
+
+def post(path, body, headers=None, raw=None):
+    data = raw if raw is not None else json.dumps(body).encode("utf-8")
+    req = urllib.request.Request(BASE + path, data=data, method="POST",
+                                 headers=headers or {"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as reply:
+            return reply.status, reply.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as error:
+        return error.code, error.read().decode("utf-8", "replace")
+
+def signed(path, body, key=HOST_KEY, extra=None):
+    raw = json.dumps(body).encode("utf-8")
+    when = int(time.time())
+    sig = hmac.new(key.encode("utf-8"), str(when).encode("ascii") + b"\n" + raw,
+                   hashlib.sha256).hexdigest()
+    headers = {"Content-Type": "application/json", "X-Host-Key": key,
+               "X-Host-Time": str(when), "X-Host-Signature": sig}
+    if extra:
+        headers.update(extra)
+    return post(path, body, headers, raw)
+
+def want(name, got, expected):
+    if got != expected:
+        raise SystemExit("FAIL %s: got %r want %r" % (name, got, expected))
+    print("ok   " + name)
+
+start = {"user": "123456789012345678", "name": "My Server", "address": "203.0.113.7",
+         "port": 41750, "key": "A" * 64, "fingerprint": "AAAA-BBBB-CCCC-DDDD",
+         "upnp": "opened TCP 41750 and UDP 41758", "invites": True,
+         "passcode": "PASS-SECRET-123"}
+status, _ = signed("/host/start", start, key="wrong")
+want("host start wrong key", status, 403)
+status, _ = signed("/host/start", start, key=SHEET_KEY)
+want("host start sheet_key as host key", status, 403)
+status, _ = signed("/host/start", start, extra={"X-Sheet-Key": SHEET_KEY})
+want("host start X-Sheet-Key header", status, 403)
+status, _ = post("/sheet", json.loads('{"v":1,"user":"2"}'), {"X-Sheet-Key": HOST_KEY})
+want("sheet host_key refused", status, 403)
+status, text = signed("/host/start", start)
+want("host start", status, 200)
+first = json.loads(text)
+want("host start code length", len(first.get("code", "")), 6)
+want("host start code_expires", first.get("code_expires", 0) > time.time(), True)
+status, _ = signed("/host/heartbeat", {"session": first["session"], "user": "123456789012345678"})
+want("host heartbeat", status, 200)
+status, _ = signed("/host/heartbeat", {"session": first["session"], "user": "999"})
+want("host heartbeat wrong owner", status, 404)
+status, _ = signed("/host/heartbeat", {"session": "nope", "user": "123456789012345678"})
+want("host heartbeat unknown", status, 404)
+status, text = signed("/host/start", start)
+want("host start again", status, 200)
+second = json.loads(text)
+want("host start replaces old", second.get("session") != first.get("session"), True)
+status, _ = signed("/host/heartbeat", {"session": first["session"], "user": "123456789012345678"})
+want("host heartbeat replaced", status, 404)
+status, _ = signed("/host/stop", {"session": second["session"], "user": "123456789012345678"})
+want("host stop", status, 200)
+status, _ = signed("/host/stop", {"session": second["session"], "user": "123456789012345678"})
+want("host stop repeat", status, 200)
+status, _ = signed("/host/heartbeat", {"session": second["session"], "user": "123456789012345678"})
+want("host heartbeat stopped", status, 404)
+status, text = signed("/host/start", start)
+want("host start for timeout", status, 200)
+third = json.loads(text)
+time.sleep(2.5)
+status, _ = signed("/host/heartbeat", {"session": third["session"], "user": "123456789012345678"})
+want("host heartbeat expired", status, 404)
+status, _ = post("/host/join", {"code": "NOPE99", "user": "2"})
+want("host join unknown", status, 404)
+print("HOST OK")
+PY
+
+  for i in $(seq 1 200); do
+    if grep -q 'CALLBACK 575 ' "$work/fake.log" 2>/dev/null; then break; fi
+    sleep 0.1
+  done
+  sleep 0.2
   curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8767/sheet \
-    -H 'X-Sheet-Key: test' -H 'Content-Type: application/json' -d "$SHEET2" > "$work/code_v2" ) &
+    -H 'X-Sheet-Key: sheetsecret' -H 'Content-Type: application/json' -d "$SHEET2" > "$work/code_v2" ) &
 writer=$!
 
 env -u PORT timeout 40 python3 "$here/board.py" --config "$work/bot.txt" > "$work/bot.log" 2>&1 || true
@@ -63,10 +160,15 @@ stamp=$(sha256sum "$here/board.py" | cut -c1-12)
 grep -q "^board: build $stamp$" "$work/bot.log" || fail "the startup log did not show the build stamp $stamp"
 grep -q 'IDENTIFY intents=259' "$work/fake.log" || fail "the bot did not ask for the three intents"
 grep -q 'are ready in server 10' "$work/bot.log" || fail "the bot did not register the commands"
-grep -q 'COMMANDS board,online,presence,who,player,gear,skills,compare,privacy,forget-me,me,top,ranks,ping,invite,help' "$work/fake.log" || fail "the command list is wrong"
-grep -q 'board: 16 commands are ready in server 10' "$work/bot.log" || fail "the bot did not register 16 commands"
+grep -q 'COMMANDS board,online,presence,who,player,gear,skills,compare,privacy,forget-me,me,top,ranks,ping,invite,host,join,help' "$work/fake.log" || fail "the command list is wrong"
+grep -q 'board: 18 commands are ready in server 10' "$work/bot.log" || fail "the bot did not register 18 commands"
 grep -q 'first presence for' "$work/bot.log" || fail "the log did not print the first presence of a member"
 grep -q 'sheet endpoint on' "$work/bot.log" || fail "the sheet endpoint did not start"
+grep -q 'board: host routes are on' "$work/bot.log" || fail "the host routes did not start"
+grep -q 'HOST OK' "$work/host.log" || fail "the host route checks failed: $(cat "$work/host.log")"
+grep -q 'host session .* started' "$work/bot.log" || fail "the host start was not logged"
+grep -q 'host session .* stopped' "$work/bot.log" || fail "the host stop was not logged"
+grep -q 'host session .* expired' "$work/bot.log" || fail "the host expiry was not logged"
 grep -q 'SESSION 2' "$work/fake.log" || fail "the bot never reconnected"
 grep -q 'the connection closed (code 1006)' "$work/bot.log" || fail "the aborted connection did not look like a lost network"
 grep -q 'HEARTBEAT session 1' "$work/fake.log" || fail "the bot sent no heartbeat in session 1"
@@ -198,4 +300,10 @@ if grep -qE 'UNEXPECTED (POST|PATCH|PUT|DELETE) /channels' "$work/fake.log"; the
 fi
 if grep -q 'UNEXPECTED' "$work/fake.log"; then fail "the bot made a call it must not make"; fi
 
-echo "bot wire test: ok, two sessions, thirty-two answers, sixteen commands, saved cross-server hardcore and softcore ranks, gear, skills, compare, compact board, privacy hide/show, forget-me, sheet status, build stamp, keepalive, heartbeat quiet across a reconnect, silent, private answers private, one bad option survived, leave and removal handled, status set, sheet endpoint keyed and 16 KB capped, player embeds v1 and v2 with class colour, stats, skills, gear marks and progress, no edits"
+for secret in hostsecret sheetsecret PASS-SECRET-123; do
+  if grep -qF "$secret" "$work/bot.log" "$work/fake.log"; then
+    fail "a secret value was written to the logs"
+  fi
+done
+
+echo "bot wire test: ok, two sessions, thirty-two answers, eighteen commands, saved cross-server hardcore and softcore ranks, gear, skills, compare, compact board, privacy hide/show, forget-me, sheet status, build stamp, keepalive, heartbeat quiet across a reconnect, silent, private answers private, one bad option survived, leave and removal handled, status set, sheet endpoint keyed and 16 KB capped, host routes signed and keyed, session replace/stop/expiry, host_key and sheet_key kept apart, no secret in logs, player embeds v1 and v2 with class colour, stats, skills, gear marks and progress, no edits"

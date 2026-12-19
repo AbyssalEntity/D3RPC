@@ -27,12 +27,16 @@ INSTALL IN SHORT
   https://github.com/AbyssalEntity/D3RPC/releases. Use the installer:
   tools/install.sh on Linux or tools/install.ps1 on Windows. It adds the new
   files and the marked blocks to your NSD3Recomp folder, adds missing settings
-  lines to <data folder>/saves/mods.txt, and rebuilds only the changed files.
-  Keep the lines already in mods.txt. In the game, the main settings are also
-  on the Mods > D3RPC page. Start the game, load a hero and enter a world. The
-  Discord application 962491557716566056 already holds every picture. The
-  optional board bot's source is in bot/ in the repository; build its deploy
-  file locally with bot/build.sh. It is not part of the release files.
+  lines to <data folder>/saves/mods.txt, and rebuilds only the changed files
+  automatically with the bundled Python and CMake when available.
+  Finish the NSD3Recomp setup first. You do not need to start the game or load a
+  hero before you install D3RPC; the installer makes the saves folder if a
+  finished setup does not have one. Keep the lines already in mods.txt. In the
+  game, the main settings are also on the Mods > D3RPC page. Start the game, load
+  a hero and enter a world. The Discord application 962491557716566056 already holds
+  every picture. The optional board bot's source is in bot/ in the repository;
+  build its deploy file locally with bot/build.sh. It is not part of the release
+  files.
 
 FULL STEPS, SETTINGS AND HELP
   Installation, every setting, the optional bot sheet, buttons,

@@ -9,6 +9,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import make_manifest
+import overlay
 
 SYMBOLS = [
     "ExperienceGetCurrentLevelXP", "GameGetCurrentAct", "GameIsOpenWorld",
@@ -137,15 +138,15 @@ def redact_log_values(t):
         (r'( *)fprintf\(stderr, "mods: %s %s\\n", kv\.first\.c_str\(\), kv\.second\.c_str\(\)\);',
          lambda ind: (
              ind + 'fprintf(stderr, "mods: %s %s\\n", kv.first.c_str(),\n' +
-             ind + '        kv.first == "sheet_key" ? "(hidden)" : kv.second.c_str());')),
+             ind + '        (kv.first == "sheet_key" || kv.first == "host_key") ? "(hidden)" : kv.second.c_str());')),
         (r'( *)fprintf\(stderr, "mods: %s set to \\"%s\\"\\n", name, value\);',
          lambda ind: (
              ind + 'fprintf(stderr, "mods: %s set to \\"%s\\"\\n", name,\n' +
-             ind + '        strcmp(name, "sheet_key") == 0 ? "(hidden)" : value);')),
+             ind + '        (strcmp(name, "sheet_key") == 0 || strcmp(name, "host_key") == 0) ? "(hidden)" : value);')),
         (r'( *)fprintf\(stderr, "mods: %s %s \(from the command line, for this run only\)\\n", name, value\);',
          lambda ind: (
              ind + 'fprintf(stderr, "mods: %s %s (from the command line, for this run only)\\n", name,\n' +
-             ind + '        strcmp(name, "sheet_key") == 0 ? "(hidden)" : value);')),
+             ind + '        (strcmp(name, "sheet_key") == 0 || strcmp(name, "host_key") == 0) ? "(hidden)" : value);')),
     ]
     for pattern, make in patterns:
         m = re.search(pattern, t)
@@ -154,9 +155,9 @@ def redact_log_values(t):
             changed = True
     if changed:
         return t, "edited"
-    if 'kv.first == "sheet_key"' in t and t.count('(hidden)') >= 3:
+    if 'kv.first == "sheet_key"' in t and 'kv.first == "host_key"' in t and t.count('(hidden)') >= 3:
         return t, "already"
-    return t, "skipped: the settings log lines changed; sheet_key must stay out of the log"
+    return t, "skipped: the settings log lines changed; sheet_key and host_key must stay out of the log"
 
 def edit_mod_settings(t):
     status = "already"
@@ -175,6 +176,12 @@ def edit_mod_settings(t):
         status = "edited"
     elif log_state.startswith("skipped"):
         return t, log_state
+    if '#include "d3rpc_settings.h"' not in t:
+        marker = '#include "../compat/d3_mod_settings.h"\n'
+        if marker not in t:
+            return t, "skipped: the compat settings include changed"
+        t = t.replace(marker, marker + '#include "d3rpc_settings.h"\n', 1)
+        status = "edited"
     t, write_state = safe_settings_writes(t)
     if write_state == "edited":
         status = "edited"
@@ -403,7 +410,7 @@ NEW_READ_ALL = r'''    while ((n = fread(buffer, 1, sizeof buffer, f)) > 0)
 
 def safe_settings_writes(t):
     changed = False
-    if "ReplaceSettingsFile" not in t:
+    if "ReplaceSettingsFile" not in t and "d3_replace_file(" not in t:
         if OLD_WRITE_FILE not in t or OLD_WRITE_ALL not in t:
             return t, "skipped: the settings writer changed"
         t = t.replace(OLD_WRITE_FILE, NEW_WRITE_FILE, 1)
@@ -465,20 +472,36 @@ def check_symbols(tree, decomp=None):
         return []
     return missing
 
-SHARED_ANCHORS = {"src/host/discord.cpp", "src/mods/presence.cpp", "src/host/mod_settings.cpp",
-                  "src/compat/d3_mod_settings.h", "src/mods/mod_rows.h", "src/mods/options_page.inc"}
-ADDED_HEADERS = {"src/host/presence_activity.h", "src/host/sheet_json.h", "src/host/sheet_post.h",
-                 "src/mods/d3rpc_options.h", "src/host/d3rpc_discord.inc",
-                 "src/host/d3rpc_mod_settings.inc", "src/mods/d3rpc_presence.inc"}
+GENERATED_SOURCE = "src/host/d3rpc_mod_settings.inc"
+
+def added_sources():
+    """Add-only files are every file under src/recomp; glue lives in blocks/."""
+    root = HERE.parent / "src" / "recomp"
+    if not root.is_dir():
+        return []
+    rels = []
+    for path in sorted(root.rglob("*")):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(root).as_posix()
+        if rel != GENERATED_SOURCE:
+            rels.append(rel)
+    return rels
+
+ADDED_SOURCES = added_sources()
+ADD_ONLY_PATHS = set(ADDED_SOURCES) | {GENERATED_SOURCE}
+SHARED_ANCHORS = {a["path"][len("src/recomp/"):] for a in make_manifest.ANCHORS
+                  if a["path"].startswith("src/recomp/")}
 CONFLICT_TOKENS = [
     "d3_presence", "d3_sheet", "d3_sheet_enabled", "d3_discord_user_id", "d3_sheet_host",
     "D3PresenceActivity", "D3Sheet", "D3ModPresenceUpdate", "kD3RpcRows", "PAGE_D3RPC",
 ]
-CONFLICT_HEADERS = ["presence_activity.h", "sheet_json.h", "sheet_post.h", "d3rpc_options.h"]
+CONFLICT_HEADERS = sorted({pathlib.PurePosixPath(rel).name for rel in ADD_ONLY_PATHS
+                           if rel.endswith((".h", ".hpp"))})
 
 def check_conflicts(tree):
     problems = []
-    for rel in sorted(ADDED_HEADERS):
+    for rel in sorted(ADD_ONLY_PATHS):
         if (tree / rel).is_file():
             problems.append(rel + ": upstream now has this file; our drop would overwrite it")
     for rel in sorted(SHARED_ANCHORS):
@@ -491,7 +514,7 @@ def check_conflicts(tree):
         if not p.is_file() or p.suffix not in CODE_SUFFIXES:
             continue
         rel = str(p.relative_to(tree))
-        if rel in ADDED_HEADERS or rel in {"src/host/discord.cpp", "src/mods/presence.cpp"}:
+        if rel in ADD_ONLY_PATHS or rel in {"src/host/discord.cpp", "src/mods/presence.cpp"}:
             continue
         try:
             raw = load(p)
@@ -515,15 +538,6 @@ def check_conflicts(tree):
                 problems.append(rel + ": references " + tok + " (incompatible with D3RPC's Discord/sheet code)")
     return problems
 
-ADDED_SOURCES = [
-    "src/host/d3rpc_discord.inc",
-    "src/host/presence_activity.h",
-    "src/host/sheet_json.h",
-    "src/host/sheet_post.h",
-    "src/mods/d3rpc_options.h",
-    "src/mods/d3rpc_presence.inc",
-]
-GENERATED_SOURCE = "src/host/d3rpc_mod_settings.inc"
 
 
 def check_anchors(tree):
@@ -537,21 +551,18 @@ def check_anchors(tree):
             problems.append(f"{anchor['id']}: {rel} is missing upstream")
             continue
         lines = load(path).replace("\r\n", "\n").splitlines()
-        target = anchor["target"] if isinstance(anchor["target"], list) else [anchor["target"]]
-        before = anchor.get("context_before", [])
-        after = anchor.get("context_after", [])
-        hits = []
-        n = len(target)
-        for i in range(0, len(lines) - n + 1):
-            if lines[i:i + n] != target:
-                continue
-            if before and (i < len(before) or lines[i - len(before):i] != before):
-                continue
-            if after and lines[i + n:i + n + len(after)] != after:
-                continue
-            hits.append(i)
-        if len(hits) != 1:
-            problems.append(f"{anchor['id']}: anchor in {rel} matched {len(hits)} places (need exactly 1)")
+        rule = {
+            "id": anchor["id"],
+            "path": rel,
+            "target": overlay.line_list(anchor.get("target"), "anchor target"),
+            "placement": anchor.get("placement", "after"),
+            "context_before": overlay.line_list(anchor.get("context_before"), "anchor context_before"),
+            "context_after": overlay.line_list(anchor.get("context_after"), "anchor context_after"),
+        }
+        try:
+            overlay.find_anchor(lines, rule)
+        except overlay.Conflict as e:
+            problems.append(str(e))
     return problems
 
 

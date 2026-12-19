@@ -7,6 +7,7 @@ import json
 import math
 import os
 import re
+import secrets
 import sys
 import tempfile
 import time
@@ -40,6 +41,16 @@ SHEET_WINDOW = 60
 SHEET_CLOCK_SKEW = 300
 SHEET_SIGNATURE_HEADER = "X-Sheet-Signature"
 SHEET_TIME_HEADER = "X-Sheet-Time"
+HOST_KEY_HEADER = "X-Host-Key"
+HOST_TIME_HEADER = "X-Host-Time"
+HOST_SIGNATURE_HEADER = "X-Host-Signature"
+HOST_SESSION = 120
+HOST_CODE_LIFE = 300
+GUEST_CODE_LIFE = 120
+HOST_JOIN_RATE = 30
+HOST_JOIN_USER_RATE = 10
+HOST_CLEANUP_EVERY = 30
+HOST_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 PRIVACY_MAX = 2000
 
 KNOWN_LARGE = {"game", "act1", "act2", "act3", "act4", "act5"}
@@ -97,6 +108,9 @@ SORT_O = {"type": 3, "name": "sort", "description": "How to sort", "required": F
                       ("paragon", "level", "name", "damage", "toughness", "playtime", "rift")]}
 HELP_O = {"type": 3, "name": "command", "description": "One command for a full page",
           "required": False, "choices": []}
+HOST_O = {"type": 3, "name": "action", "description": "Show your server session",
+          "required": False, "choices": [{"name": "status", "value": "status"}]}
+CODE_O = {"type": 3, "name": "code", "description": "The host's join code", "required": True}
 
 ENV = {
     "DISCORD_TOKEN": "token",
@@ -110,6 +124,9 @@ ENV = {
     "BOARD_SHEET_USER_RATE": "sheet_user_rate",
     "BOARD_PUBLIC_URL": "public_url",
     "BOARD_STATE_FILE": "state_file",
+    "BOARD_HOST_KEY": "host_key",
+    "BOARD_HOST_SESSION": "host_session",
+    "BOARD_HOST_INVITES": "host_invites",
 }
 
 def number(cfg, name, default, low):
@@ -358,13 +375,21 @@ HELP = {
     "invite": ("the link that adds the bot to another server", [],
                "**/invite** — the link that adds the bot to another server, with the right "
                "permissions. Only to you."),
+    "host": ("show your online server session", [HOST_O],
+             "**/host** — show whether your online server session is live, with its name, "
+             "address, fingerprint and join code. Always only to you."),
+    "join": ("join a host's online server with a join code", [CODE_O],
+             "**/join code: K7M2Q9** — use the host's join code to get a one-time game code. "
+             "The reply is only to you and has no passcode. Type the game code in the game's "
+             "Network Settings > Join with bot code."),
     "help": ("this list, or one page for one command", [HELP_O, PRIVATE_O],
              "**/help** — this list. Pick a command in `command:` for its full page."),
 }
 
 MARK = {"board": "🎲", "online": "🌐", "presence": "🔍", "who": "👤", "player": "📋",
         "gear": "🛡️", "skills": "✨", "compare": "⚖️", "privacy": "🔒", "forget-me": "🧹",
-        "me": "🪪", "top": "🏆", "ranks": "🏅", "ping": "📡", "invite": "🔗", "help": "🧾"}
+        "me": "🪪", "top": "🏆", "ranks": "🏅", "ping": "📡", "invite": "🔗",
+        "host": "🖥️", "join": "🎟️", "help": "🧾"}
 PAGE = "📖"
 
 NAMES = list(HELP)
@@ -1417,6 +1442,81 @@ def signature_ok(keys, headers, raw, now=None):
             return True
     return False
 
+def sign_host(key, timestamp, body):
+    return sign_sheet(key, timestamp, body)
+
+def host_signature_ok(key, headers, raw, now=None):
+    signature = headers.get(HOST_SIGNATURE_HEADER) if headers else None
+    stamp = headers.get(HOST_TIME_HEADER) if headers else None
+    if not signature or not stamp or not key:
+        return False
+    try:
+        when = int(stamp)
+    except (TypeError, ValueError):
+        return False
+    current = time.time() if now is None else float(now)
+    if abs(current - when) > SHEET_CLOCK_SKEW:
+        return False
+    if isinstance(raw, str):
+        raw = raw.encode("utf-8")
+    if not raw:
+        return False
+    try:
+        expected = sign_host(key, when, raw)
+    except UnicodeEncodeError:
+        return False
+    return hmac.compare_digest(str(signature).strip().lower(), expected)
+
+def host_auth_ok(key, headers, raw, now=None):
+    if not headers or headers.get("X-Sheet-Key"):
+        return False
+    if not key_ok(key, headers.get(HOST_KEY_HEADER)):
+        return False
+    return host_signature_ok(key, headers, raw, now)
+
+def new_host_state(session_timeout=HOST_SESSION, invites=True, host_key=""):
+    return {"sessions": {}, "host_codes": {}, "guest_codes": {}, "expired_codes": {},
+            "session_timeout": int(session_timeout), "invites": bool(invites),
+            "host_key": host_key or ""}
+
+def host_code(length=6):
+    return "".join(secrets.choice(HOST_ALPHABET) for _ in range(length))
+
+def delete_host_session(state, session_id, why):
+    session = state["sessions"].pop(session_id, None)
+    if session is None:
+        return None
+    for code in [c for c, e in state["host_codes"].items() if e.get("session") == session_id]:
+        state["host_codes"].pop(code, None)
+        if why == "expired":
+            state.setdefault("expired_codes", {})[code] = time.time() + HOST_CODE_LIFE
+    for code in [c for c, e in state["guest_codes"].items() if e.get("session") == session_id]:
+        state["guest_codes"].pop(code, None)
+        if why == "expired":
+            state.setdefault("expired_codes", {})[code] = time.time() + HOST_CODE_LIFE
+    print("board: host session %s %s for %s (user %s)"
+          % (session_id, why, session.get("name", "?"), session.get("user", "?")), flush=True)
+    return session
+
+def host_cleanup(state, now=None):
+    now = time.time() if now is None else float(now)
+    timeout = state.get("session_timeout", HOST_SESSION)
+    expired = state.setdefault("expired_codes", {})
+    for session_id, session in list(state["sessions"].items()):
+        if now - float(session.get("last", 0)) > timeout:
+            delete_host_session(state, session_id, "expired")
+    for code, entry in list(state["host_codes"].items()):
+        if float(entry.get("expires", 0)) <= now:
+            state["host_codes"].pop(code, None)
+            expired[code] = now + HOST_CODE_LIFE
+    for code, entry in list(state["guest_codes"].items()):
+        if float(entry.get("expires", 0)) <= now:
+            state["guest_codes"].pop(code, None)
+            expired[code] = now + HOST_CODE_LIFE
+    for code, until in list(expired.items()):
+        if float(until) <= now:
+            expired.pop(code, None)
+
 def allow_rate(hits, name, limit, window=SHEET_WINDOW, now=None):
     now = time.time() if now is None else float(now)
     limit = max(1, int(limit))
@@ -1443,16 +1543,24 @@ def site_base(proto, host):
     return "%s://%s" % (proto, host.rstrip("/"))
 
 def sheet_app(sheets, key="", site=None, keys=None, rate=SHEET_RATE, user_rate=SHEET_USER_RATE,
-              hidden=None):
+              hidden=None, host_state=None, host_join_rate=HOST_JOIN_RATE,
+              host_join_user_rate=HOST_JOIN_USER_RATE):
     if keys is None:
         keys = [key] if isinstance(key, str) and key else []
     keys = [one for one in keys if isinstance(one, str) and one]
     hidden = hidden if isinstance(hidden, set) else set(hidden or ())
+    host_state = host_state if isinstance(host_state, dict) else new_host_state()
+    if "sessions" not in host_state:
+        host_state.update(new_host_state())
+    host_key = host_state.get("host_key") or ""
+    host_invites = bool(host_state.get("invites", True))
     seen = set()
     here = CLASSES_DIR
     class_files = {key: os.path.join(here, key + ".png") for key in CLASS_KEYS.values()}
     ip_hits = {}
     user_hits = {}
+    host_ip_hits = {}
+    host_user_hits = {}
     rejected = {}
 
     def refuse(reason, status, headers=None):
@@ -1519,6 +1627,133 @@ def sheet_app(sheets, key="", site=None, keys=None, rate=SHEET_RATE, user_rate=S
                   flush=True)
         return web.json_response({"ok": True})
 
+    def host_refuse(reason, status, headers=None):
+        return web.json_response({"ok": False, "why": reason}, status=status, headers=headers)
+
+    async def host_start(request):
+        raw = await request.read()
+        if not host_auth_ok(host_key, request.headers, raw):
+            return host_refuse("key", 403)
+        try:
+            body = json.loads(raw.decode("utf-8"))
+        except (UnicodeError, ValueError):
+            return host_refuse("json", 400)
+        if not isinstance(body, dict):
+            return host_refuse("json", 400)
+        user = str(body.get("user") or "")
+        name = clean_text(body.get("name"), 80)
+        address = clean_text(body.get("address"), 255)
+        port = body.get("port")
+        key = clean_text(body.get("key"), 128)
+        fingerprint = clean_text(body.get("fingerprint"), 64)
+        upnp = clean_text(body.get("upnp"), 200)
+        if not user.isdigit() or len(user) > 20 or not name or not address or not key or not fingerprint:
+            return host_refuse("body", 400)
+        if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+            return host_refuse("body", 400)
+        invites = bool(body.get("invites")) and host_invites
+        passcode = str(body.get("passcode") or "").replace("\r", "").replace("\n", "").strip()[:128] if invites else ""
+        host_cleanup(host_state)
+        now = time.time()
+        for old_id, old in list(host_state["sessions"].items()):
+            if old.get("user") == user:
+                delete_host_session(host_state, old_id, "replaced")
+        session_id = secrets.token_hex(8)
+        code = host_code() if invites else ""
+        expires = now + HOST_CODE_LIFE if invites else 0
+        host_state["sessions"][session_id] = {
+            "user": user, "name": name, "address": address, "port": port, "key": key,
+            "fingerprint": fingerprint, "upnp": upnp, "invites": invites,
+            "passcode": passcode, "started": now, "last": now,
+        }
+        if invites:
+            host_state["host_codes"][code] = {"session": session_id, "expires": expires}
+        print("board: host session %s started for %s (user %s)" % (session_id, name, user), flush=True)
+        return web.json_response({"ok": True, "session": session_id, "code": code,
+                                  "code_expires": int(expires)})
+
+    async def host_heartbeat(request):
+        raw = await request.read()
+        if not host_auth_ok(host_key, request.headers, raw):
+            return host_refuse("key", 403)
+        try:
+            body = json.loads(raw.decode("utf-8"))
+        except (UnicodeError, ValueError):
+            return host_refuse("json", 400)
+        if not isinstance(body, dict):
+            return host_refuse("json", 400)
+        session_id = str(body.get("session") or "")
+        user = str(body.get("user") or "")
+        host_cleanup(host_state)
+        session = host_state["sessions"].get(session_id)
+        if session is None or session.get("user") != user:
+            return host_refuse("session", 404)
+        session["last"] = time.time()
+        if isinstance(body.get("upnp"), str):
+            session["upnp"] = clean_text(body.get("upnp"), 200)
+        return web.json_response({"ok": True})
+
+    async def host_stop(request):
+        raw = await request.read()
+        if not host_auth_ok(host_key, request.headers, raw):
+            return host_refuse("key", 403)
+        try:
+            body = json.loads(raw.decode("utf-8"))
+        except (UnicodeError, ValueError):
+            return host_refuse("json", 400)
+        if not isinstance(body, dict):
+            return host_refuse("json", 400)
+        session_id = str(body.get("session") or "")
+        user = str(body.get("user") or "")
+        host_cleanup(host_state)
+        session = host_state["sessions"].get(session_id)
+        if session is None:
+            return web.json_response({"ok": True})
+        if session.get("user") != user:
+            return host_refuse("session", 404)
+        delete_host_session(host_state, session_id, "stopped")
+        return web.json_response({"ok": True})
+
+    async def host_join(request):
+        remote = request.remote or "local"
+        if not allow_rate(host_ip_hits, "ip:" + remote, host_join_rate):
+            return host_refuse("rate", 429, {"Retry-After": str(SHEET_WINDOW)})
+        raw = await request.read()
+        try:
+            body = json.loads(raw.decode("utf-8"))
+        except (UnicodeError, ValueError):
+            return host_refuse("json", 400)
+        if not isinstance(body, dict):
+            return host_refuse("json", 400)
+        user = str(body.get("user") or "")
+        if not user.isdigit() or len(user) > 20:
+            return host_refuse("body", 400)
+        if not allow_rate(host_user_hits, "user:" + user, host_join_user_rate):
+            return host_refuse("rate", 429, {"Retry-After": str(SHEET_WINDOW)})
+        if not host_invites:
+            return host_refuse("invites", 403)
+        host_cleanup(host_state)
+        code = str(body.get("code") or "").strip().upper()
+        if code in host_state.get("expired_codes", {}):
+            return host_refuse("expired", 410)
+        entry = host_state["guest_codes"].get(code)
+        if entry is None:
+            return host_refuse("code", 404)
+        if entry.get("used") or float(entry.get("expires", 0)) <= time.time():
+            return host_refuse("expired", 410)
+        if entry.get("user") != user:
+            return host_refuse("owner", 403)
+        session = host_state["sessions"].get(entry.get("session"))
+        if session is None:
+            return host_refuse("expired", 410)
+        if not session.get("invites", True):
+            return host_refuse("invites", 403)
+        entry["used"] = True
+        return web.json_response({"ok": True, "name": session["name"], "address": session["address"],
+                                  "port": session["port"], "key": session["key"],
+                                  "fingerprint": session["fingerprint"],
+                                  "passcode": session.get("passcode", "")})
+
     async def class_png(request):
         name = request.match_info.get("name", "")
         path = class_files.get(name)
@@ -1528,10 +1763,19 @@ def sheet_app(sheets, key="", site=None, keys=None, rate=SHEET_RATE, user_rate=S
 
     app = web.Application(client_max_size=SHEET_MAX)
     app.router.add_post("/sheet", post)
+    app.router.add_post("/host/start", host_start)
+    app.router.add_post("/host/heartbeat", host_heartbeat)
+    app.router.add_post("/host/stop", host_stop)
+    app.router.add_post("/host/join", host_join)
     app.router.add_get("/class/{name}.png", class_png)
     return app
 
-async def serve_sheets(cfg, sheets, site=None, hidden=None):
+async def host_cleanup_loop(state):
+    while True:
+        await asyncio.sleep(HOST_CLEANUP_EVERY)
+        host_cleanup(state)
+
+async def serve_sheets(cfg, sheets, site=None, hidden=None, host_state=None):
     raw = setting(cfg, "sheet_port", "")
     if not raw:
         return
@@ -1558,7 +1802,7 @@ async def serve_sheets(cfg, sheets, site=None, hidden=None):
     rate = int(number(cfg, "sheet_rate", SHEET_RATE, 1))
     user_rate = int(number(cfg, "sheet_user_rate", SHEET_USER_RATE, 1))
     runner = web.AppRunner(sheet_app(sheets, "", site, keys=keys, rate=rate,
-                                    user_rate=user_rate, hidden=hidden))
+                                    user_rate=user_rate, hidden=hidden, host_state=host_state))
     try:
         await runner.setup()
         await web.TCPSite(runner, host, port).start()
@@ -1585,6 +1829,18 @@ async def run(cfg):
     if hidden:
         print("board: %d private member(s) loaded" % len(hidden), flush=True)
     site = {"base": ""}
+    host_key = setting(cfg, "host_key", "")
+    if host_key and host_key in config_keys(cfg):
+        print("board: host_key is the same as sheet_key; host routes are off", flush=True)
+        host_key = ""
+    invites_raw = setting(cfg, "host_invites", "1").strip().lower()
+    host_state = new_host_state(session_timeout=int(number(cfg, "host_session", HOST_SESSION, 1)),
+                                invites=invites_raw not in ("0", "off", "false", "no", "-"),
+                                host_key=host_key)
+    if host_key:
+        print("board: host routes are on", flush=True)
+    else:
+        print("board: host routes are off (no host_key)", flush=True)
     registered = set()
     status = {"count": -1, "at": 0.0}
     wait = number(cfg, "reconnect", 15, 1)
@@ -1598,7 +1854,8 @@ async def run(cfg):
               % every, flush=True)
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as session:
         asyncio.create_task(keepalive(session, api, cfg["token"], every, app, players, hidden))
-        asyncio.create_task(serve_sheets(cfg, sheets, site, hidden))
+        asyncio.create_task(serve_sheets(cfg, sheets, site, hidden, host_state))
+        asyncio.create_task(host_cleanup_loop(host_state))
         while True:
             beat_task = None
             try:
@@ -1715,7 +1972,7 @@ async def run(cfg):
                         elif kind == "INTERACTION_CREATE":
                             await handle(session, api, data, players, members, app, self_id,
                                          application_id, ws, sheets, site, ranks, state_path,
-                                         hidden, status)
+                                         hidden, status, host_state)
                 print("board: the connection closed (code %s); trying again in %g seconds"
                       % (getattr(ws, "close_code", None), wait), flush=True)
             except (aiohttp.ClientError, asyncio.TimeoutError, OSError, RuntimeError) as error:
@@ -1737,12 +1994,13 @@ async def run(cfg):
 
 async def handle(session, api, interaction, players, members, app, self_id="",
                  application_id="", ws=None, sheets=None, site=None, ranks=None,
-                 state_path="", hidden=None, status=None):
+                 state_path="", hidden=None, status=None, host_state=None):
     if not isinstance(interaction, dict):
         return
     try:
         await dispatch(session, api, interaction, players, members, app, self_id,
-                       application_id, ws, sheets, site, ranks, state_path, hidden, status)
+                       application_id, ws, sheets, site, ranks, state_path, hidden, status,
+                       host_state)
     except Exception as error:
         name = as_dict(interaction.get("data")).get("name")
         print("board: the command /%s failed: %s" % (name, error), flush=True)
@@ -1751,11 +2009,12 @@ async def handle(session, api, interaction, players, members, app, self_id="",
 
 async def dispatch(session, api, interaction, players, members, app, self_id="",
                    application_id="", ws=None, sheets=None, site=None, ranks=None,
-                   state_path="", hidden=None, status=None):
+                   state_path="", hidden=None, status=None, host_state=None):
     if not isinstance(interaction, dict):
         return
     hidden = hidden if isinstance(hidden, set) else set(hidden or ())
     sheets = sheets if isinstance(sheets, dict) else {}
+    host_state = host_state if isinstance(host_state, dict) else new_host_state()
     rank_data = ranks if isinstance(ranks, dict) else None
     p_path = privacy_path(state_path)
     data = as_dict(interaction.get("data"))
@@ -1878,6 +2137,71 @@ async def dispatch(session, api, interaction, players, members, app, self_id="",
         text, private = await ping_text(ws), quiet
     elif name == "invite":
         text, private = invite_text(application_id), True
+    elif name == "host":
+        host_cleanup(host_state)
+        live = None
+        for sid, host_session in host_state.get("sessions", {}).items():
+            if host_session.get("user") == who_id:
+                live = (sid, host_session)
+                break
+        if live is None:
+            text = "%s **Your server**\n\nNo live server session." % MARK["host"]
+        else:
+            sid, host_session = live
+            now = time.time()
+            code = ""
+            code_expires = 0
+            for one, entry in host_state.get("host_codes", {}).items():
+                if entry.get("session") == sid and float(entry.get("expires", 0)) > now:
+                    code = one
+                    code_expires = entry.get("expires", 0)
+                    break
+            lines = ["%s **Your server**" % MARK["host"], "",
+                     "Name: **%s**" % host_session.get("name", "?"),
+                     "Address: `%s:%s`" % (host_session.get("address", "?"), host_session.get("port", "?")),
+                     "Fingerprint: `%s`" % host_session.get("fingerprint", "?"),
+                     "Invites: %s" % ("on" if host_session.get("invites") else "off")]
+            if code:
+                lines.append("Join code: `%s` (expires in %s)"
+                             % (code, duration(max(0, code_expires - now))))
+            elif not host_session.get("invites", True):
+                lines.append("Join code: invites are off.")
+            else:
+                lines.append("Join code: expired. Start the server again for a new code.")
+            text = "\n".join(lines)
+        private = True
+    elif name == "join":
+        host_cleanup(host_state)
+        code = str(option(options, "code", "") or "").strip().upper()
+        if not who_id:
+            text = "%s **Join server**\n\nI cannot see your member id in this interaction." % MARK["join"]
+        elif not host_state.get("invites", True):
+            text = "%s **Join server**\n\nThe host has invites off." % MARK["join"]
+        elif code in host_state.get("expired_codes", {}):
+            text = "%s **Join server**\n\nThat join code has expired." % MARK["join"]
+        else:
+            entry = host_state.get("host_codes", {}).get(code)
+            if entry is None:
+                text = "%s **Join server**\n\nThat join code is not valid." % MARK["join"]
+            elif float(entry.get("expires", 0)) <= time.time():
+                text = "%s **Join server**\n\nThat join code has expired." % MARK["join"]
+            else:
+                host_session = host_state.get("sessions", {}).get(entry.get("session"))
+                if host_session is None:
+                    text = "%s **Join server**\n\nThat join code has expired." % MARK["join"]
+                elif not host_session.get("invites", True):
+                    text = "%s **Join server**\n\nThe host has invites off." % MARK["join"]
+                else:
+                    guest = host_code(8)
+                    host_state.setdefault("guest_codes", {})[guest] = {
+                        "session": entry.get("session"), "user": who_id,
+                        "expires": time.time() + GUEST_CODE_LIFE, "used": False}
+                    text = ("%s **Join server**\n\nServer: **%s**\nFingerprint: `%s`\nGame code: `%s`\n\n"
+                            "Type this code in the game's Network Settings > Join with bot code. "
+                            "It works once and expires in 2 minutes."
+                            % (MARK["join"], host_session.get("name", "?"),
+                               host_session.get("fingerprint", "?"), guest))
+        private = True
     elif name == "help":
         text, private = help_page(option(options, "command", "") or ""), \
             bool(option(options, "private", False))

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import importlib.util
 import io
+import json
 import pathlib
 import shutil
 import subprocess
@@ -18,11 +19,28 @@ OVERLAY_PY = ROOT / "tools" / "overlay.py"
 overlay_spec = importlib.util.spec_from_file_location("d3rpc_sync_overlay", OVERLAY_PY)
 overlay = importlib.util.module_from_spec(overlay_spec)
 overlay_spec.loader.exec_module(overlay)
+D3RPC_PY = ROOT / "tools" / "d3rpc.py"
+d3rpc_spec = importlib.util.spec_from_file_location("d3rpc_tool", D3RPC_PY)
+d3rpc = importlib.util.module_from_spec(d3rpc_spec)
+d3rpc_spec.loader.exec_module(d3rpc)
 
 def write(root, rel, text):
     path = root / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
+
+class ToolFallbackTests(unittest.TestCase):
+    def test_builtin_lists_match_release_manifest(self):
+        manifest = json.loads((ROOT / "PATCHES.json").read_text(encoding="utf-8"))
+        prefix = "src/recomp/"
+        add_only = sorted(item["path"][len(prefix):] for item in manifest["add"]
+                          if item["path"].startswith(prefix))
+        glue = sorted((item["path"][len(prefix):], "D3RPC-BEGIN:" + item["id"])
+                      for item in manifest["block"]
+                      if item["path"].startswith(prefix))
+        self.assertEqual(sorted(d3rpc.DROP_FILES), add_only)
+        self.assertEqual(sorted(d3rpc.SHARED_BLOCKS), glue)
+
 
 class StripTests(unittest.TestCase):
     def test_cpp_comments_and_strings_do_not_count(self):
@@ -141,6 +159,26 @@ class SymbolTests(unittest.TestCase):
             self.assertIsNone(missing)
             self.assertIn("no src/X", buf.getvalue())
 
+class EditModSettingsTests(unittest.TestCase):
+    def test_accepts_the_replace_file_writer(self):
+        text = (
+            '#include "../compat/d3_mod_settings.h"\n'
+            '#include "../compat/d3_host_malloc.h"\n'
+            '#include "../compat/d3_replace_file.h"\n'
+            '// d3_mod_text_on(s);\n'
+            '// kv.first == "sheet_key" || kv.first == "host_key" (hidden) (hidden) (hidden)\n'
+            'void WriteFile()\n{\n'
+            '    if (!d3_replace_file(temp.c_str(), path.c_str())) { remove(temp.c_str()); }\n'
+            '}\n'
+            'void WriteAll(const Str & path, const Str & text)\n{\n'
+            '    if (!d3_replace_file(temp.c_str(), path.c_str())) { remove(temp.c_str()); }\n'
+            '}\n')
+        edited, state = sync.edit_mod_settings(text)
+        self.assertEqual(state, "edited")
+        self.assertIn('#include "d3rpc_settings.h"', edited)
+        self.assertIn("d3_replace_file(", edited)
+
+
 class SyncCommandTests(unittest.TestCase):
     def make_fixture(self, tree):
         import sys as _sys
@@ -163,8 +201,9 @@ class SyncCommandTests(unittest.TestCase):
         write(tree, "src/host/mod_settings.cpp",
               "// The mods' settings (src/compat/d3_mod_settings.h): <save>/mods.txt over the build's values.\n"
               "//\n"
+              "#include \"../compat/d3_mod_settings.h\"\n"
               "// d3_mod_text_on(s); ReplaceSettingsFile\n"
-              "// kv.first == \"sheet_key\" (hidden) (hidden) (hidden)\n"
+              "// kv.first == \"sheet_key\" || kv.first == \"host_key\" (hidden) (hidden) (hidden)\n"
               "}\n"
               "\n"
               "extern \"C\" int d3_mods_reverted(void)\n"
@@ -196,6 +235,9 @@ class SyncCommandTests(unittest.TestCase):
             self.assertTrue((out / "src/mods/d3rpc_options.h").is_file())
             self.assertTrue((out / "src/mods/d3rpc_presence.inc").is_file())
             self.assertTrue((out / "src/host/d3rpc_mod_settings.inc").is_file())
+            self.assertTrue((out / "src/host/d3rpc_settings.h").is_file())
+            self.assertIn('#include "d3rpc_settings.h"',
+                          (out / "src/host/d3rpc_mod_settings.inc").read_text(encoding="utf-8"))
             self.assertFalse((out / "src/host/discord.cpp").exists())
             self.assertFalse((out / "src/mods/options_page.inc").exists())
             self.assertTrue((root / "PATCHES.json").is_file())

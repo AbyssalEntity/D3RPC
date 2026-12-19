@@ -37,11 +37,13 @@ All 20 difficulties have their own medallion.
 ## Requirements at a glance
 
 1. A copy of **NSD3Recomp** and your own copy of the game.
-2. A finished NSD3Recomp setup, so `<data folder>/saves` exists.
+2. A finished NSD3Recomp setup, so `<data folder>/build` holds the built game. The
+   installer makes `<data folder>/saves` if it is missing.
 3. About 40 GB free for the setup, plus the build.
 4. The Discord program open and signed in on the same computer.
 
-Start NSD3Recomp and load a hero once before you add D3RPC.
+Finish the NSD3Recomp setup before you add D3RPC. You do not need to start the game
+or load a hero first. The installer rebuilds only the changed files.
 
 ## Download and install
 
@@ -75,7 +77,7 @@ use `tools/install.ps1`. See [INSTALL.md](INSTALL.md#one-line-installer).
 ## The board bot
 
 The optional D3RPC board bot answers `/board`, `/player`, `/gear`, `/skills`,
-`/compare`, `/privacy`, `/forget-me` and the other commands.
+`/compare`, `/privacy`, `/forget-me`, `/host`, `/join` and the other commands.
 Its source is in [bot/](bot/) and its guide is [bot/README.txt](bot/README.txt).
 Build its deploy file locally with `bot/build.sh`; it is not part of the release
 files. The bot reads sheet

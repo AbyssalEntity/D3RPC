@@ -26,20 +26,8 @@ discord: connected
 sheet: posted the sheet (HTTP 200)
 debug: SENTINEL_KEY_7f3a9
 EOF
-for f in src/host/d3rpc_discord.inc src/host/d3rpc_mod_settings.inc \
-         src/host/presence_activity.h src/host/sheet_json.h \
-         src/host/sheet_post.h src/mods/d3rpc_presence.inc \
-         src/mods/d3rpc_options.h; do
-    mkdir -p "$(dirname "$recomp/src/recomp/$f")"
-    printf 'test %s\n' "$f" > "$recomp/src/recomp/$f"
-done
-for pair in "src/host/discord.cpp:discord-d3rpc" "src/host/mod_settings.cpp:mod-settings-d3rpc" \
-            "src/compat/d3_mod_settings.h:settings-helper" "src/mods/mod_rows.h:menu-rows-include" \
-            "src/mods/options_page.inc:tooltip" "src/mods/presence.cpp:presence-d3rpc"; do
-    f=${pair%%:*}; tag=${pair##*:}
-    mkdir -p "$(dirname "$recomp/src/recomp/$f")"
-    printf '// D3RPC-BEGIN:%s\n' "$tag" > "$recomp/src/recomp/$f"
-done
+source "$here/fixture.sh"
+make_drop_fixture "$recomp"
 before=$(sha256sum "$data/saves/mods.txt")
 
 out=$("$doctor" "$data" "$recomp")
@@ -168,6 +156,17 @@ out=$("$doctor" "$data3" 2>&1) || status=$?
 printf '%s\n' "$out" | grep -Fq "no " || fail "missing mods.txt message missing"
 printf '%s\n' "$out" | grep -Fq "RESULT: discord not set in mods.txt" || fail "missing mods.txt result missing"
 ok "missing mods.txt report and exit 1"
+
+buildonly="$work/Build Only Data"
+mkdir -p "$buildonly/build"
+: > "$buildonly/build/d3"
+status=0
+out=$(D3_DATA="$buildonly" "$doctor" 2>&1) || status=$?
+[ "$status" -eq 1 ] || fail "doctor build-only exit was $status, wanted 1"
+case "$out" in *"Not a data folder"*) fail "doctor rejected a build-only setup" ;; esac
+printf '%s\n' "$out" | grep -Fq "Data folder: $buildonly" || fail "build-only data folder path missing"
+printf '%s\n' "$out" | grep -Fq "D3RPC installer first" || fail "build-only doctor message does not name the installer"
+ok "build-only setup is accepted as a data folder"
 
 wrong="$work/Wrong Folder"
 mkdir -p "$wrong"

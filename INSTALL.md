@@ -15,14 +15,20 @@ For the project overview, see [README.md](README.md). For how it works, see
 2. **Your own copy of the game**, which NSD3Recomp needs for setup and play: the PS4
    folder `CUSA00242` (or `CUSA00243`, `CUSA00433`, `CUSA00434`), or the Switch `.nup`.
    NSD3Recomp has no game files of its own.
-3. **A finished NSD3Recomp setup**, so the folder `<data folder>/saves` exists. The data
-   folder is `recompdata` beside the launcher (`NSD3Recomp.exe` or `NSD3Recomp.sh`),
-   unless the setup was started with `--data=<folder>`.
+3. **A finished NSD3Recomp setup.** Setup makes the build tree
+   `<data folder>/build`. On a PS4 copy it also makes `<data folder>/saves`; on a
+   Switch copy the installer makes that folder if it is missing. The data folder is
+   `recompdata` beside the launcher (`NSD3Recomp.exe` or `NSD3Recomp.sh`), unless the
+   setup was started with `--data=<folder>`.
 4. **About 40 GB free** for the setup, plus the build.
 5. **Discord** open and signed in on the same computer.
 
-Start NSD3Recomp and load a hero before you add D3RPC. If that does not work, fix it
-first: D3RPC cannot make a broken install work.
+Finish the NSD3Recomp setup before you add D3RPC. You do not need to start the game
+or load a hero first. D3RPC cannot compile before setup has built NSD3Recomp. If
+setup does not work, fix it first: D3RPC cannot make a broken install work.
+
+The installer makes `<data folder>/saves` when a finished setup has the build tree
+but no saves folder, so you do not need to create it by hand.
 
 ## Download
 
@@ -59,10 +65,15 @@ files. It does not replace whole existing files, so changes from another mod sta
    The overlay checks every file before it writes. It adds the new files from
    `files` and the marked blocks from `blocks` to the shared files. If a hook point
    is missing or changed, it stops before changing any file.
-3. **Rebuild only the changed files.** In the NSD3Recomp folder, run
-   `./NSD3Recomp.sh --rebuild --data=<data folder>` on Linux, or
-   `NSD3Recomp.exe --rebuild --data=<data folder>` on Windows. If you built it
-   yourself, run the normal build step again.
+3. **Rebuild only the changed files.** The installer runs
+   `cmake --build <data folder>/build --target d3` with the compiler and Ninja from
+   the NSD3Recomp toolchain. It compiles only the changed files and links `d3`
+   again. If you run the overlay by hand or use `--no-build`, run that `cmake --build`
+   command yourself with the NSD3Recomp toolchain on `PATH` as the installer sets it
+   (CMake, Ninja, compiler and helper folders). If you built NSD3Recomp yourself,
+   rebuild your own build folder instead. The release launchers have no `--rebuild`
+   option. If `<data folder>/build/CMakeCache.txt` is missing, finish the setup first:
+   D3RPC needs the setup's build tree and cannot compile before it exists.
 4. **Check the settings.** The installer and the overlay add the four main lines
    from `settings/mods.txt` to `<data folder>/saves/mods.txt` when they are missing.
    They keep your existing lines. The two sheet lines are optional; use them only
@@ -78,11 +89,13 @@ use your own application.
 ### One-line installer
 
 The one-line commands download the installer and the latest D3RPC release from
-GitHub. They check the release checksums, put the new files in place, add the
-marked blocks to your shared files and add the missing settings lines to
-`saves/mods.txt`. Run them from the NSD3Recomp folder or from the folder that
-holds it. If the installer finds several NSD3Recomp or data folders, it stops and
-says which folders it found.
+GitHub. They check the release checksums, use the release's own tools, put the new
+files in place, add the marked blocks to your shared files and add the missing
+settings lines to `saves/mods.txt`. They use the Python and CMake from the
+NSD3Recomp folder when those are present, then rebuild the changed files
+automatically, so you do not need to run setup again. Run them from the NSD3Recomp
+folder or from the folder that holds it. If the installer finds several NSD3Recomp
+or data folders, it stops and says which folders it found.
 
 On Linux:
 
@@ -118,11 +131,13 @@ hook point is missing, it stops with an error before changing any file. Use
 `uninstall` to remove the added files and marked blocks. Uninstall removes a file
 or block only when its text still matches what D3RPC added; changed files and
 settings stay. The installer keeps its state and the release files in
-`<data>/d3rpc-installer/`. It never changes save files. Rebuild NSD3Recomp after
-installing or uninstalling. Both release zips include `tools/install.sh`; the
-Windows zip also includes `tools/install.ps1` with the same actions, so repair and
-uninstall work offline. If a one-line download fails, use the release files from
-Download above with `--release-dir`.
+`<data>/d3rpc-installer/`. It never changes save files. The installer runs the
+`cmake --build` rebuild after it changes files when
+`<data folder>/build/CMakeCache.txt` exists. If you use `--no-build`, rebuild target
+`d3` yourself before you start the game. Both release zips include
+`tools/install.sh`; the Windows zip also includes `tools/install.ps1` with the same
+actions, so repair and uninstall work offline. If a one-line download fails, use the
+release files from Download above with `--release-dir`.
 
 ## Settings
 
@@ -145,6 +160,9 @@ file as they are.
 | `diff_name_torment6 = ...` | One difficulty's name set by hand. It wins over the language. |
 | `sheet_url = https://.../sheet` | The D3RPC board bot's sheet endpoint. Must start with `https://` (`http://` only for localhost). Leave it out to send nothing. |
 | `sheet_key = ...` | The key the bot checks (`BOARD_SHEET_KEY`), used to sign each post. Both sheet lines are needed. |
+| `host_url = https://...` | The board bot's web address for host join codes. The game menu for host join is not in this release yet, so leave it out for now. |
+| `host_key = ...` | The host secret the bot checks (`BOARD_HOST_KEY`). It must be different from `sheet_key`. Leave it out until the game menu is added. |
+| `host_invites = 1` | For the future host join menu: `0` keeps the passcode off the bot and refuses guest joins. |
 | `discord_button2 = Join \| https://...` | Optional card button: the server invite. This is the useful one. |
 | `discord_button1 = ... \| https://...` | Optional second card button. |
 
@@ -194,6 +212,23 @@ computer for it. It needs `discord = 1` and the Discord program running, because
 sheet is keyed by the user id Discord gives the game. It reads no save file and
 sends no item stats or tooltips. Linux needs the system TLS library at run time;
 Windows uses the system HTTP library.
+
+### Host join codes
+
+The bot has the host join routes, and the mod has the host-session client
+(`src/mods/host_session.cpp`). This release has no game menu to start a host session
+or to enter a join code, so host join codes do not work in the game yet. Leave
+`host_url` and `host_key` out until a later release adds the menu.
+
+With `host_url` and `host_key` both set, a future menu will register your online
+server with the board bot. The bot's `/join code:<code>` command will give a guest a
+one-time game code for that menu.
+The bot keeps host sessions and codes in memory only. A session ends after 120 seconds
+without a heartbeat; a host join code lasts 300 seconds; a guest game code lasts 120
+seconds and works once. `host_key` is a separate secret from `sheet_key`; set
+`BOARD_HOST_KEY` on the bot to the same word. With `host_invites = 0`, the server sends
+no passcode and guest join is refused. The bot never shows the passcode in Discord and
+never logs it, `host_key`, `sheet_key` or the token.
 
 ### Buttons on the card
 

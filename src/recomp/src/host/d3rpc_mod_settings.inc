@@ -9,6 +9,7 @@
 // mod settings while it sets itself up (D3ModGraphicsBudget), so a first read that allocated
 // from it, under g_mutex, would wait on g_mutex forever. Everything is on the host's heap.
 #include "../compat/d3_mod_settings.h"
+#include "d3rpc_settings.h"
 #include "../compat/d3_host_malloc.h"
 #include "season_rotation.h"
 
@@ -719,7 +720,7 @@ const Table & Current()
                 if (!kv.second.empty())
                 {
                     fprintf(stderr, "mods: %s %s\n", kv.first.c_str(),
-                            kv.first == "sheet_key" ? "(hidden)" : kv.second.c_str());
+                            (kv.first == "sheet_key" || kv.first == "host_key") ? "(hidden)" : kv.second.c_str());
                 }
             }
         }
@@ -886,7 +887,7 @@ extern "C" void d3_mod_set(const char * name, const char * value)
     WriteFile();
     Publish();
     fprintf(stderr, "mods: %s set to \"%s\"\n", name,
-            strcmp(name, "sheet_key") == 0 ? "(hidden)" : value);
+            (strcmp(name, "sheet_key") == 0 || strcmp(name, "host_key") == 0) ? "(hidden)" : value);
 #endif
 }
 
@@ -907,7 +908,7 @@ extern "C" void d3_mod_override(const char * name, const char * value)
         Overrides().emplace_back(name, value);
     }
     fprintf(stderr, "mods: %s %s (from the command line, for this run only)\n", name,
-            strcmp(name, "sheet_key") == 0 ? "(hidden)" : value);
+            (strcmp(name, "sheet_key") == 0 || strcmp(name, "host_key") == 0) ? "(hidden)" : value);
     // Usually before anything has read a setting. If something has, the start's values are
     // made again too: the game itself has not started yet, so settings read at the start
     // (render size, frame cap) still follow the command line.

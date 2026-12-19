@@ -18,7 +18,9 @@ from board import (BUILD, COMMANDS, DEFAULT_APP, HELP, MARK, NAMES, PAGE, RANKS_
                    CLASS_ART_REV, CLASS_COLORS, PLAYER_COLOR, _class_art_rev,
                    allow_rate, compare_text, config_keys, dispatch, forget_ranks, gear_text,
                    load_privacy, privacy_path, save_privacy, sheet_age_text, signature_ok,
-                   sign_sheet, skills_text, _private_member)
+                   sign_sheet, skills_text, _private_member,
+                   HOST_SESSION, HOST_CODE_LIFE, GUEST_CODE_LIFE, host_auth_ok,
+                   host_signature_ok, sign_host, new_host_state, host_cleanup, host_code)
 
 APP = DEFAULT_APP
 
@@ -806,7 +808,7 @@ check("invite: no id yet", invite_text("").startswith("🔗 **Add the bot**"), T
 check("help: one page", help_page("top").startswith("%s **D3RPC — /top**" % PAGE), True)
 check("commands: the full set", NAMES,
       ["board", "online", "presence", "who", "player", "gear", "skills", "compare",
-       "privacy", "forget-me", "me", "top", "ranks", "ping", "invite", "help"])
+       "privacy", "forget-me", "me", "top", "ranks", "ping", "invite", "host", "join", "help"])
 check("help: a page for every command, and no other",
       sorted(HELP) == sorted(NAMES) == sorted(c["name"] for c in COMMANDS), True)
 check("help: one table holds the short text, the options and the page",
@@ -949,6 +951,224 @@ async def endpoint_checks():
               [reply.status, hidden_sheets], [200, {}])
 
 asyncio.run(endpoint_checks())
+
+async def host_checks():
+    from aiohttp.test_utils import TestClient, TestServer
+
+    def signed(body, key="hostsecret", ts=None, sig=None, extra=None):
+        raw = body if isinstance(body, bytes) else json.dumps(body).encode("utf-8")
+        when = int(time.time()) if ts is None else ts
+        headers = {"X-Host-Key": key, "X-Host-Time": str(when),
+                   "X-Host-Signature": sign_host(key, when, raw) if sig is None else sig,
+                   "Content-Type": "application/json"}
+        if extra:
+            headers.update(extra)
+        return raw, headers
+
+    body = '{"user":"1"}'
+    ts = 1700000000
+    sig = sign_host("hostsecret", ts, body)
+    check("host signature: valid",
+          host_signature_ok("hostsecret", {"X-Host-Signature": sig, "X-Host-Time": str(ts)},
+                            body.encode(), now=ts + 10), True)
+    check("host signature: wrong key",
+          host_signature_ok("other", {"X-Host-Signature": sig, "X-Host-Time": str(ts)},
+                            body.encode(), now=ts), False)
+    check("host signature: stale time",
+          host_signature_ok("hostsecret", {"X-Host-Signature": sig, "X-Host-Time": str(ts)},
+                            body.encode(), now=ts + 301), False)
+    check("host signature: missing time",
+          host_signature_ok("hostsecret", {"X-Host-Signature": sig}, body.encode(), now=ts), False)
+    check("host auth: valid",
+          host_auth_ok("hostsecret", {"X-Host-Key": "hostsecret", "X-Host-Time": str(ts),
+                                      "X-Host-Signature": sig}, body.encode(), now=ts), True)
+    check("host auth: sheet key header refused",
+          host_auth_ok("hostsecret", {"X-Host-Key": "hostsecret", "X-Host-Time": str(ts),
+                                      "X-Host-Signature": sig, "X-Sheet-Key": "sheetsecret"},
+                       body.encode(), now=ts), False)
+    check("host auth: sheet key as host key refused",
+          host_auth_ok("hostsecret", {"X-Host-Key": "sheetsecret", "X-Host-Time": str(ts),
+                                      "X-Host-Signature": sig}, body.encode(), now=ts), False)
+
+    start_body = {"user": "123456789012345678", "name": "My Server", "address": "203.0.113.7",
+                  "port": 41750, "key": "A" * 64, "fingerprint": "AAAA-BBBB-CCCC-DDDD",
+                  "upnp": "opened TCP 41750 and UDP 41758", "invites": True,
+                  "passcode": "PASS-SECRET-123"}
+    state = new_host_state(host_key="hostsecret", invites=True)
+    async with TestClient(TestServer(sheet_app({}, "sheetsecret", host_state=state))) as client:
+        raw, headers = signed(start_body)
+        reply = await client.post("/host/start", data=raw, headers=headers)
+        data = await reply.json()
+        check("host start: 200", reply.status, 200)
+        check("host start: session and code",
+              [data.get("ok"), isinstance(data.get("session"), str), len(data.get("code", "")),
+               data.get("code_expires", 0) > time.time()], [True, True, 6, True])
+        sid, code = data["session"], data["code"]
+        check("host start: passcode kept in memory only", state["sessions"][sid]["passcode"],
+              "PASS-SECRET-123")
+        raw, headers = signed(start_body, key="wrong")
+        reply = await client.post("/host/start", data=raw, headers=headers)
+        check("host start: wrong host key 403", reply.status, 403)
+        raw, headers = signed(start_body, extra={"X-Sheet-Key": "sheetsecret"})
+        reply = await client.post("/host/start", data=raw, headers=headers)
+        check("host start: X-Sheet-Key refused", reply.status, 403)
+        raw, headers = signed(start_body, key="sheetsecret")
+        reply = await client.post("/host/start", data=raw, headers=headers)
+        check("host start: sheet_key as host key refused", reply.status, 403)
+        reply = await client.post("/sheet", json=json.loads(MOD_SHEET),
+                                  headers={"X-Sheet-Key": "hostsecret"})
+        check("sheet: host_key refused", reply.status, 403)
+        raw, headers = signed({"session": sid, "user": "123456789012345678", "upnp": "ok"})
+        reply = await client.post("/host/heartbeat", data=raw, headers=headers)
+        check("host heartbeat: 200", reply.status, 200)
+        raw, headers = signed({"session": sid, "user": "999"})
+        reply = await client.post("/host/heartbeat", data=raw, headers=headers)
+        check("host heartbeat: wrong owner 404", reply.status, 404)
+        raw, headers = signed({"session": "nope", "user": "123456789012345678"})
+        reply = await client.post("/host/heartbeat", data=raw, headers=headers)
+        check("host heartbeat: unknown 404", reply.status, 404)
+        raw, headers = signed(start_body)
+        reply = await client.post("/host/start", data=raw, headers=headers)
+        data2 = await reply.json()
+        check("host start: replaces old session",
+              [reply.status, data2.get("session") != sid, sid not in state["sessions"]],
+              [200, True, True])
+        sid2 = data2["session"]
+        raw, headers = signed({"session": sid, "user": "123456789012345678"})
+        reply = await client.post("/host/heartbeat", data=raw, headers=headers)
+        check("host heartbeat: replaced session 404", reply.status, 404)
+        raw, headers = signed({"session": sid2, "user": "123456789012345678"})
+        reply = await client.post("/host/stop", data=raw, headers=headers)
+        check("host stop: 200", reply.status, 200)
+        reply = await client.post("/host/stop", data=raw, headers=headers)
+        check("host stop: repeat 200", reply.status, 200)
+        raw, headers = signed({"session": sid2, "user": "123456789012345678"})
+        reply = await client.post("/host/heartbeat", data=raw, headers=headers)
+        check("host heartbeat: stopped session 404", reply.status, 404)
+        raw, headers = signed(start_body)
+        reply = await client.post("/host/start", data=raw, headers=headers)
+        data3 = await reply.json()
+        sid3 = data3["session"]
+        state["sessions"][sid3]["last"] = time.time() - HOST_SESSION - 1
+        raw, headers = signed({"session": sid3, "user": "123456789012345678"})
+        reply = await client.post("/host/heartbeat", data=raw, headers=headers)
+        check("host heartbeat: expired session 404", reply.status, 404)
+        check("host cleanup: expired session removed", sid3 in state["sessions"], False)
+    off_state = new_host_state(host_key="hostsecret", invites=False)
+    async with TestClient(TestServer(sheet_app({}, "sheetsecret", host_state=off_state))) as off_client:
+        raw, headers = signed(start_body)
+        reply = await off_client.post("/host/start", data=raw, headers=headers)
+        data4 = await reply.json()
+        check("host start: invites off stores no passcode",
+              [reply.status, off_state["sessions"][data4["session"]]["invites"],
+               off_state["sessions"][data4["session"]]["passcode"]], [200, False, ""])
+        check("host start: invites off makes no join code",
+              [data4.get("code"), len(off_state["host_codes"]), data4.get("code_expires")], ["", 0, 0])
+        raw, headers = signed({"code": "ABC123", "user": "123456789012345678"})
+        reply = await off_client.post("/host/join", data=raw, headers={"Content-Type": "application/json"})
+        check("host join: invites off 403", reply.status, 403)
+
+    state = new_host_state(host_key="hostsecret", invites=True)
+    state["sessions"]["s1"] = {"user": "123456789012345678", "name": "My Server",
+                                "address": "203.0.113.7", "port": 41750, "key": "A" * 64,
+                                "fingerprint": "AAAA-BBBB-CCCC-DDDD", "upnp": "", "invites": True,
+                                "passcode": "PASS-SECRET-123", "started": time.time(),
+                                "last": time.time()}
+    state["host_codes"]["K7M2Q9"] = {"session": "s1", "expires": time.time() + HOST_CODE_LIFE}
+
+    class Reply:
+        status = 204
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def text(self):
+            return ""
+
+    class Session:
+        def __init__(self):
+            self.posts = []
+
+        def post(self, url, json=None):
+            self.posts.append(json)
+            return Reply()
+
+    def interaction(name, options, user="2"):
+        return {"id": "1", "token": "t", "guild_id": "10",
+                "data": {"name": name, "options": options},
+                "member": {"user": {"id": user, "username": "tide"}}}
+
+    session = Session()
+    await dispatch(session, "", interaction("join", [{"name": "code", "value": "K7M2Q9"}]),
+                   {}, {}, APP, host_state=state)
+    reply = session.posts[-1]
+    content = reply["data"]["content"]
+    check("join command: private", reply["data"].get("flags"), 64)
+    check("join command: shows server and fingerprint",
+          ["My Server" in content, "AAAA-BBBB-CCCC-DDDD" in content], [True, True])
+    check("join command: hides passcode", "PASS-SECRET-123" in content, False)
+    guest_codes = [c for c, e in state["guest_codes"].items() if e["user"] == "2"]
+    check("join command: creates one guest code", len(guest_codes), 1)
+    guest = guest_codes[0]
+    check("join command: guest code in reply", guest in content, True)
+    session2 = Session()
+    await dispatch(session2, "", interaction("host", [], user="123456789012345678"),
+                   {}, {}, APP, host_state=state)
+    content2 = session2.posts[-1]["data"]["content"]
+    check("host command: private", session2.posts[-1]["data"].get("flags"), 64)
+    check("host command: shows live session and code",
+          ["My Server" in content2, "K7M2Q9" in content2], [True, True])
+    check("host command: hides passcode", "PASS-SECRET-123" in content2, False)
+
+    async with TestClient(TestServer(sheet_app({}, "sheetsecret", host_state=state,
+                                               host_join_rate=100, host_join_user_rate=5))) as client:
+        raw, headers = signed({"code": guest, "user": "999"})
+        reply = await client.post("/host/join", data=raw, headers={"Content-Type": "application/json"})
+        check("host join: wrong owner 403", reply.status, 403)
+        raw, headers = signed({"code": guest, "user": "2"})
+        reply = await client.post("/host/join", data=raw, headers={"Content-Type": "application/json"})
+        data = await reply.json()
+        check("host join: valid 200", reply.status, 200)
+        check("host join: returns connection details",
+              [data.get("name"), data.get("address"), data.get("port"), data.get("key"),
+               data.get("fingerprint"), data.get("passcode")],
+              ["My Server", "203.0.113.7", 41750, "A" * 64, "AAAA-BBBB-CCCC-DDDD",
+               "PASS-SECRET-123"])
+        raw, headers = signed({"code": guest, "user": "2"})
+        reply = await client.post("/host/join", data=raw, headers={"Content-Type": "application/json"})
+        check("host join: used code 410", reply.status, 410)
+        raw, headers = signed({"code": "NOPE99", "user": "2"})
+        reply = await client.post("/host/join", data=raw, headers={"Content-Type": "application/json"})
+        check("host join: unknown code 404", reply.status, 404)
+        state["guest_codes"]["EXP123"] = {"session": "s1", "user": "2",
+                                           "expires": time.time() - 1, "used": False}
+        raw, headers = signed({"code": "EXP123", "user": "2"})
+        reply = await client.post("/host/join", data=raw, headers={"Content-Type": "application/json"})
+        check("host join: expired code 410", reply.status, 410)
+        for _ in range(6):
+            raw, headers = signed({"code": "NOPE99", "user": "2"})
+            reply = await client.post("/host/join", data=raw, headers={"Content-Type": "application/json"})
+        check("host join: rate limit 429", reply.status, 429)
+
+    state["host_codes"]["OLD123"] = {"session": "s1", "expires": time.time() - 1}
+    session3 = Session()
+    await dispatch(session3, "", interaction("join", [{"name": "code", "value": "OLD123"}]),
+                   {}, {}, APP, host_state=state)
+    check("join command: expired code message",
+          "expired" in session3.posts[-1]["data"]["content"].lower(), True)
+    state["host_codes"]["GONE12"] = {"session": "s1", "expires": time.time() - 1}
+    state["guest_codes"]["GONE34"] = {"session": "s1", "user": "2",
+                                       "expires": time.time() - 1, "used": False}
+    host_cleanup(state)
+    check("host cleanup: expired codes removed",
+          ["GONE12" in state["host_codes"], "GONE34" in state["guest_codes"],
+           "GONE12" in state["expired_codes"], "GONE34" in state["expired_codes"]],
+          [False, False, True, True])
+
+asyncio.run(host_checks())
 
 async def privacy_checks():
     class Reply:

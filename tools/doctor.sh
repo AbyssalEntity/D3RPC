@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Print a support report (sheet_key hidden). Usage: doctor.sh [data folder] [NSD3Recomp folder]
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

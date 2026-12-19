@@ -1,0 +1,168 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "${1:-$here/..}" && pwd)
+src="$root/src/recomp/src"
+if [ ! -d "$src" ] && [ -d "$root/src/mods" ]; then
+    src="$root/src"
+fi
+work=$(mktemp -d)
+server=""
+cleanup()
+{
+    if [ -n "$server" ]; then
+        kill "$server" 2>/dev/null || true
+        wait "$server" 2>/dev/null || true
+    fi
+    rm -rf "$work"
+}
+trap cleanup EXIT
+
+for tool in openssl python3; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+        if [ "${D3RPC_REQUIRE_TOOLS:-0}" = "1" ]; then
+            echo "FAIL: no $tool here"
+            exit 1
+        fi
+        echo "skip: no $tool here"
+        exit 0
+    fi
+done
+if [ ! -f "$src/mods/host_session.cpp" ] || [ ! -f "$src/host/sheet_post.h" ]; then
+    echo "usage: $0 <path to NSD3Recomp's src/recomp, after the drop>"
+    exit 2
+fi
+
+mkdir -p "$work/stub" "$work/compat"
+cat > "$work/compat/d3_mod_settings.h" <<'EOF'
+#ifndef D3_MOD_SETTINGS_H
+#define D3_MOD_SETTINGS_H
+#ifdef __cplusplus
+extern "C" {
+#endif
+const char * d3_mod_str(const char * name);
+int d3_mod_on(const char * name);
+#ifdef __cplusplus
+}
+#endif
+#endif
+EOF
+
+g++ -std=c++17 -Wall -Wextra -pthread -DD3_HOST_SESSION_HEARTBEAT_SECONDS=1 \
+    -I "$src/host" -I "$src/mods" -I "$work/stub" \
+    "$here/host_session_test.cpp" "$src/mods/host_session.cpp" -o "$work/host_session_test" -ldl
+
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost \
+    -addext subjectAltName=DNS:localhost \
+    -keyout "$work/key.pem" -out "$work/cert.pem" > /dev/null 2>&1
+
+python3 "$here/fake-sheet.py" --host --cert "$work/cert.pem" --key "$work/key.pem" \
+    --port-file "$work/port" --log "$work/requests.log" --seconds 20 > "$work/server.log" 2>&1 &
+server=$!
+for _ in $(seq 1 50); do
+    if [ -s "$work/port" ]; then
+        break
+    fi
+    sleep 0.1
+done
+if [ ! -s "$work/port" ]; then
+    echo "FAIL: the host stand-in did not start"
+    sed -n '1,20p' "$work/server.log"
+    exit 1
+fi
+port=$(cat "$work/port")
+
+TEST_HOST_URL="https://localhost:$port/" TEST_HOST_KEY="host-key-test" \
+    TEST_DISCORD_USER="246810121416182022" SSL_CERT_FILE="$work/cert.pem" \
+    "$work/host_session_test" > "$work/client.out" 2> "$work/client.log"
+stop_server()
+{
+    kill "$server" 2>/dev/null || true
+    wait "$server" 2>/dev/null || true
+    server=""
+}
+stop_server
+
+python3 - "$work/requests.log" <<'PY'
+import hashlib
+import hmac
+import json
+import sys
+
+requests = []
+for line in open(sys.argv[1], encoding="utf-8"):
+    if line.strip():
+        requests.append(json.loads(line))
+problems = []
+key = "host-key-test"
+starts = []
+heartbeats = []
+stops = []
+joins = []
+for request in requests:
+    path = request["path"]
+    headers = request["headers"]
+    if path in ("/host/start", "/host/heartbeat", "/host/stop"):
+        stamp = headers.get("x-host-time", "")
+        signature = headers.get("x-host-signature", "")
+        if headers.get("x-host-key") != key:
+            problems.append("%s has the wrong X-Host-Key" % path)
+        if not stamp.isdigit():
+            problems.append("%s has a bad X-Host-Time" % path)
+            continue
+        expected = hmac.new(key.encode("utf-8"), (stamp + "\n").encode("ascii") +
+                            request["body"].encode("utf-8"), hashlib.sha256).hexdigest()
+        if signature != expected:
+            problems.append("%s has a bad X-Host-Signature" % path)
+    elif path == "/host/join":
+        if "x-host-key" in headers or "x-host-time" in headers or "x-host-signature" in headers:
+            problems.append("/host/join must not send the host key or signature")
+    if path == "/host/start":
+        starts.append(json.loads(request["body"]))
+    elif path == "/host/heartbeat":
+        heartbeats.append(json.loads(request["body"]))
+    elif path == "/host/stop":
+        stops.append(json.loads(request["body"]))
+    elif path == "/host/join":
+        joins.append(json.loads(request["body"]))
+if len(starts) != 2:
+    problems.append("wanted 2 starts, got %d" % len(starts))
+if len(stops) != 2:
+    problems.append("wanted 2 stops, got %d" % len(stops))
+if not heartbeats:
+    problems.append("the heartbeat thread sent nothing")
+if len(joins) != 2:
+    problems.append("wanted 2 join requests, got %d" % len(joins))
+if starts:
+    first = starts[0]
+    want = {
+        "user": "246810121416182022",
+        "name": "My Host",
+        "address": "192.0.2.5",
+        "port": 6112,
+        "key": "server-key",
+        "fingerprint": "fp-host",
+        "upnp": "upnp-ok",
+        "invites": True,
+        "passcode": "pw",
+    }
+    if first != want:
+        problems.append("first start body is %r" % (first,))
+if len(starts) > 1:
+    second = starts[1]
+    if second.get("invites") is not False or "passcode" in second:
+        problems.append("invites-off start body is %r" % (second,))
+if heartbeats:
+    if heartbeats[0].get("session") != "sess-1":
+        problems.append("heartbeat used session %r" % heartbeats[0].get("session"))
+if joins:
+    if joins[0].get("code") != "GOOD" or joins[0].get("user") != "246810121416182022":
+        problems.append("good join body is %r" % (joins[0],))
+    if joins[1].get("code") != "NOPE":
+        problems.append("unknown join body is %r" % (joins[1],))
+if problems:
+    print("FAIL: " + "; ".join(problems))
+    sys.exit(1)
+print("host session test: ok, signed start/heartbeat/stop and guest join")
+PY

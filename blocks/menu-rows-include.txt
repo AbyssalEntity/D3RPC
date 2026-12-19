@@ -1,5 +1,4 @@
 // D3RPC-BEGIN:menu-rows-include
-// D3RPC: the rows of the in-game Mods > D3RPC page.
 #include "d3rpc_options.h"
 
 // D3RPC-END:menu-rows-include

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Check the D3RPC drop and settings. Usage: check.sh [data folder] [NSD3Recomp folder]
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

@@ -41,6 +41,25 @@ def read_request(conn):
         "body": body[:length].decode("utf-8", "replace"),
     }
 
+def host_answer(request, starts):
+    try:
+        body = json.loads(request["body"] or "{}")
+    except ValueError:
+        body = {}
+    path = request["path"]
+    if path == "/host/start":
+        return 200, {"ok": True, "session": "sess-%d" % (starts + 1), "code": "ABC123",
+                     "code_expires": 123456}
+    if path in ("/host/heartbeat", "/host/stop"):
+        return 200, {"ok": True}
+    if path == "/host/join":
+        if body.get("code") == "GOOD":
+            return 200, {"ok": True, "name": "Hosty", "address": "192.0.2.10", "port": 6112,
+                         "key": "join-key", "fingerprint": "fp123", "passcode": "join-pw"}
+        return 404, {"ok": False, "why": "unknown code"}
+    return 404, {"ok": False, "why": "unknown route"}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--cert", required=True)
@@ -48,6 +67,7 @@ def main():
     parser.add_argument("--port-file", required=True)
     parser.add_argument("--log", required=True)
     parser.add_argument("--seconds", type=float, default=15.0, help="how long to listen")
+    parser.add_argument("--host", action="store_true", help="answer the host-session routes")
     args = parser.parse_args()
 
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -62,6 +82,7 @@ def main():
         port_file.write(str(server.getsockname()[1]))
     log = open(args.log, "a", encoding="utf-8", buffering=1)
     print("listening on 127.0.0.1:%d" % server.getsockname()[1], flush=True)
+    starts = 0
     end = time.time() + args.seconds
     while time.time() < end:
         try:
@@ -75,9 +96,16 @@ def main():
             request = read_request(conn)
             if request:
                 log.write(json.dumps(request) + "\n")
-                body = b'{"ok":true}'
-                conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " +
-                             str(len(body)).encode("ascii") + b"\r\nConnection: close\r\n\r\n" + body)
+                status = 200
+                answer = {"ok": True}
+                if args.host:
+                    status, answer = host_answer(request, starts)
+                    if request["path"] == "/host/start":
+                        starts += 1
+                body = json.dumps(answer).encode("utf-8")
+                reason = "OK" if status == 200 else "Not Found"
+                conn.sendall(("HTTP/1.1 %d %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n"
+                              % (status, reason, len(body))).encode("ascii") + body)
             conn.close()
         except (ssl.SSLError, OSError) as exc:
             print("fake-sheet: %s" % exc, file=sys.stderr, flush=True)
