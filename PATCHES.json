@@ -38,7 +38,7 @@
     {
       "path": "src/recomp/src/host/d3rpc_mod_settings.inc",
       "source": "src/recomp/src/host/d3rpc_mod_settings.inc",
-      "sha256": "ccaefab2d337df3f31f2dc52f2f709d3d02fca4d1520f87ad5eaef89586411b7"
+      "sha256": "52ed29740485b7c9b4f5951c081a905b718483207eac89b6ae5d204be327b9d2"
     },
     {
       "path": "src/recomp/src/host/d3rpc_settings.h",

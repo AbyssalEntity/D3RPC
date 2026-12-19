@@ -11,6 +11,7 @@
 #include "../compat/d3_mod_settings.h"
 #include "d3rpc_settings.h"
 #include "../compat/d3_host_malloc.h"
+#include "../compat/d3_replace_file.h"
 #include "season_rotation.h"
 
 #include <ctype.h>
@@ -343,43 +344,25 @@ void ReadFile()
     Publish();
 }
 
-bool ReplaceSettingsFile(const Str & temp, const Str & path)
-{
-#if defined(_WIN32)
-    return MoveFileExA(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
-#else
-    return rename(temp.c_str(), path.c_str()) == 0;
-#endif
-}
-
 void WriteFile()
 {
     Str path = Path();
     Str temp = path + ".tmp";
-    FILE * f = fopen(temp.c_str(), "w");
-    if (!f)
+    if (FILE * f = fopen(temp.c_str(), "w"))
     {
-        fprintf(stderr, "mods: cannot write %s; the old settings are kept\n", path.c_str());
-        g_fileTime = FileTime(path);
-        return;
-    }
-    bool ok = fputs("# The mods' settings, chosen in the game's Options menu (Mods pages) or in RecompLauncher. One\n"
-                    "# \"name = value\" a line (\"name value\" is read too); a name left out takes the build's value.\n", f) >= 0;
-    for (const auto & kv : g_chosen)
-    {
-        if (fprintf(f, "%s = %s\n", kv.first.c_str(), kv.second.c_str()) < 0)
+        fputs("# The mods' settings, chosen in the game's Options menu (Mods pages) or in RecompLauncher. One\n"
+              "# \"name = value\" a line (\"name value\" is read too); a name left out takes the build's value.\n", f);
+        for (const auto & kv : g_chosen)
         {
-            ok = false;
+            fprintf(f, "%s = %s\n", kv.first.c_str(), kv.second.c_str());
         }
-    }
-    if (fclose(f) != 0)
-    {
-        ok = false;
-    }
-    if (!ok || !ReplaceSettingsFile(temp, path))
-    {
-        fprintf(stderr, "mods: cannot write %s; the old settings are kept\n", path.c_str());
-        remove(temp.c_str());
+        // A short write (a full disk) keeps the settings file as it was, not half of the new one.
+        const bool written = !ferror(f);
+        if (fclose(f) != 0 || !written || !d3_replace_file(temp.c_str(), path.c_str()))
+        {
+            fprintf(stderr, "mods: cannot save %s\n", path.c_str());
+            remove(temp.c_str());
+        }
     }
     g_fileTime = FileTime(path);
 }
@@ -428,21 +411,14 @@ bool ReadAll(const Str & path, Str & text)
 void WriteAll(const Str & path, const Str & text)
 {
     Str temp = path + ".tmp";
-    FILE * f = fopen(temp.c_str(), "wb");
-    if (!f)
+    if (FILE * f = fopen(temp.c_str(), "wb"))
     {
-        fprintf(stderr, "mods: cannot write %s\n", path.c_str());
-        return;
-    }
-    bool ok = fwrite(text.data(), 1, text.size(), f) == text.size();
-    if (fclose(f) != 0)
-    {
-        ok = false;
-    }
-    if (!ok || !ReplaceSettingsFile(temp, path))
-    {
-        fprintf(stderr, "mods: cannot write %s\n", path.c_str());
-        remove(temp.c_str());
+        const bool written = fwrite(text.data(), 1, text.size(), f) == text.size();
+        if (fclose(f) != 0 || !written || !d3_replace_file(temp.c_str(), path.c_str()))
+        {
+            fprintf(stderr, "mods: cannot save %s\n", path.c_str());
+            remove(temp.c_str());
+        }
     }
 }
 
@@ -932,6 +908,10 @@ extern "C" void d3_mod_set_item(const char * name, const char * item, int on)
     {
         const char * comma = strchr(s, ',');
         Str entry = comma ? Str(s, comma) : Str(s);
+        if (entry == "-")
+        {
+            entry.clear();  // the empty list's mark, not an item
+        }
         if (strcasecmp(entry.c_str(), item) == 0)
         {
             had = true;
