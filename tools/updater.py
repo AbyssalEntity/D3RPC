@@ -931,6 +931,23 @@ def is_allowed_commit_path(rel):
     return (rel in {"VERSION", "PATCHES.json"} or rel.startswith("src/recomp/")
             or rel.startswith("src/windows/") or rel.startswith("blocks/"))
 
+def set_version(repo, version):
+    """Write VERSION and make PATCHES.json name the same release."""
+    repo_path = pathlib.Path(repo)
+    manifest_path = repo_path / "PATCHES.json"
+    manifest = None
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except ValueError as e:
+            raise PauseRequired("PATCHES.json is not valid JSON: %s" % e)
+        if not isinstance(manifest, dict):
+            raise PauseRequired("PATCHES.json must hold a JSON object")
+    (repo_path / "VERSION").write_text(version + "\n", encoding="utf-8")
+    if manifest is not None and manifest.get("release") != version:
+        manifest["release"] = version
+        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
 def commit_and_push(repo, start_sha, target_version, message):
     status = git(["status", "--porcelain", "--untracked-files=all"], cwd=repo,
                  capture=True) or ""
@@ -947,8 +964,7 @@ def commit_and_push(repo, start_sha, target_version, message):
             outside.append(rel)
     if outside:
         raise PauseRequired("unexpected files changed before commit: %s" % ", ".join(outside[:10]))
-    version_path = pathlib.Path(repo) / "VERSION"
-    version_path.write_text(target_version + "\n", encoding="utf-8")
+    set_version(repo, target_version)
     paths = ["VERSION", "PATCHES.json", "blocks", "src/recomp", "src/windows"]
     git(["add", "-A", "--"] + paths, cwd=repo, capture=True)
     staged = git(["diff", "--cached", "--name-only"], cwd=repo, capture=True, check=False) or ""
@@ -1233,16 +1249,22 @@ def cmd_run(args, gh, repo, upstream, decomp, repo_path, now, run_url):
             raise PauseRequired("NSD3Recomp release %s changed while it was being tested" % up_tag)
 
         version_path = repo_path / "VERSION"
+        manifest_path = repo_path / "PATCHES.json"
         old_version_text = version_path.read_text(encoding="utf-8")
-        version_path.write_text(target_version + "\n", encoding="utf-8")
+        old_manifest_text = manifest_path.read_text(encoding="utf-8") if manifest_path.is_file() else None
+        set_version(repo_path, target_version)
         try:
             dist_dir = work / "dist"
             local_info = build_artifacts(repo_path, dist_dir, test_env)
         except Exception:
             version_path.write_text(old_version_text, encoding="utf-8")
+            if old_manifest_text is not None:
+                manifest_path.write_text(old_manifest_text, encoding="utf-8")
             raise
 
         version_path.write_text(old_version_text, encoding="utf-8")
+        if old_manifest_text is not None:
+            manifest_path.write_text(old_manifest_text, encoding="utf-8")
 
         prev_our = previous_published_release(our_releases, target_tag)
         prev_our_tag = prev_our.get("tag_name") if prev_our else None

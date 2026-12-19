@@ -2,6 +2,7 @@
 import datetime
 import hashlib
 import importlib.util
+import json
 import os
 import pathlib
 import subprocess
@@ -344,6 +345,8 @@ class UpdaterRunTests(unittest.TestCase):
         rc = self.run_main()
         self.assertEqual(rc, 0)
         self.assertEqual(self.remote_file("VERSION").strip(), "0.4.67-1")
+        patches = json.loads(self.remote_file("PATCHES.json"))
+        self.assertEqual(patches["release"], "0.4.67-1")
         tag_sha = self._git(["rev-parse", "v0.4.67-1^{commit}"], cwd=self.repo).strip()
         self.assertEqual(tag_sha, self._git(["rev-parse", "origin/main"], cwd=self.repo).strip())
         self.assertNotEqual(tag_sha, self.start_sha)

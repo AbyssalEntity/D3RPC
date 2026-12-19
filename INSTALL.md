@@ -182,6 +182,11 @@ To change one name only, add `diff_name_` and the picture's key after it:
 
 ### The sheet for the bot
 
+The bot must be in the same Discord server as the players who use it. Discord only
+shows the bot the cards of members in servers it has joined. Add the bot to your
+server with this invite link (you need the Manage Server permission):
+[Add the D3RPC board bot](https://discord.com/oauth2/authorize?client_id=962491557716566056&scope=bot%20applications.commands&permissions=3072).
+
 With `sheet_url` and `sheet_key` both set, the game posts the loaded hero's name, the
 character screen's Damage, Toughness and Healing, the main stat, and the names of
 the 13 equipped items to your bot. It also sends optional sheet v2 data: class,
