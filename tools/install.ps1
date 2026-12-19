@@ -253,7 +253,7 @@ function Verify-ZipSum([string]$ZipPath, [string]$SumsPath) {
         if (-not $want) { Fail "$SumsPath has no checksum for $base" }
         $got = (Get-FileHash -Algorithm SHA256 -LiteralPath $ZipPath).Hash.ToLowerInvariant()
         if ($got -ne $want) {
-            Fail "checksum mismatch for $base: the file is not the published release (expected $want, got $got)"
+            Fail "checksum mismatch for ${base}: the file is not the published release (expected $want, got $got)"
         }
         Say "checksum ok: $base"
     }
