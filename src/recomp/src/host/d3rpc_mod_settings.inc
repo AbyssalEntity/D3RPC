@@ -15,6 +15,7 @@
 #include "season_rotation.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,6 +32,7 @@
 #elif defined(__APPLE__)
 #include <crt_externs.h>
 #include <sys/sysctl.h>
+#include <unistd.h>
 #else
 #include <unistd.h>
 #endif
@@ -112,6 +114,7 @@ std::atomic<unsigned> g_generation{0};
 std::atomic<long long> g_checked{0};
 std::mutex g_mutex;                 // reading or writing the file
 long long g_fileTime = -1;
+bool g_unread;                      // the file is there but could not be read: not to be saved over
 // The file's lines. Made on first use: the game's static initialisers may ask for a setting
 // before this file's own would have run.
 Pairs & Chosen()
@@ -283,26 +286,113 @@ void Publish()
     g_generation++;
 }
 
+// The file's whole text; false when there is none. `unreadable` is set when the file is there
+// but stays closed to us: on Windows another program (a virus scanner, the launcher saving it)
+// can have it for a moment, so a few tries are made.
+bool ReadAll(const Str & path, Str & text, bool * unreadable = nullptr, int tries = 5)
+{
+    if (unreadable)
+    {
+        *unreadable = false;
+    }
+    while (tries-- > 0)
+    {
+        text.clear();
+        errno = 0;
+        if (FILE * f = fopen(path.c_str(), "rb"))
+        {
+            char buffer[4096];
+            size_t n;
+            while ((n = fread(buffer, 1, sizeof buffer, f)) > 0)
+            {
+                text.append(buffer, n);
+            }
+            const bool whole = !ferror(f);
+            fclose(f);
+            if (whole)
+            {
+                return true;
+            }
+        }
+        else if (errno == ENOENT || errno == ENOTDIR)
+        {
+            return false;
+        }
+        if (tries)
+        {
+#if defined(_WIN32)
+            Sleep(10);
+#else
+            usleep(10000);
+#endif
+        }
+    }
+    text.clear();
+    if (unreadable)
+    {
+        *unreadable = true;
+    }
+    return false;
+}
+
+// The whole file at once, or the old one kept: a short write (a full disk) changes nothing.
+bool WriteAll(const Str & path, const Str & text)
+{
+    Str temp = path + ".tmp";
+    if (FILE * f = fopen(temp.c_str(), "wb"))
+    {
+        const bool written = fwrite(text.data(), 1, text.size(), f) == text.size();
+        if (fclose(f) == 0 && written && d3_replace_file(temp.c_str(), path.c_str()))
+        {
+            return true;
+        }
+        remove(temp.c_str());
+    }
+    fprintf(stderr, "mods: cannot save %s\n", path.c_str());
+    return false;
+}
+
+// The file's text as last read or saved, with g_mutex held.
+Str & FileText()
+{
+    static Str * text = HostNew<Str>();
+    return *text;
+}
+
 // Called with g_mutex held.
 void ReadFile()
 {
     Str path = Path();
+    Str text;
     g_fileTime = FileTime(path);
-    Pairs chosen;
-    FILE * f = fopen(path.c_str(), "r");
-    if (!f)
+    const bool before = g_unread;
+    ReadAll(path, text, &g_unread, before ? 1 : 5);     // (no waiting each second for one that stays closed)
+    if (g_unread)
     {
-        if (g_fileTime != 0)
+        if (!before)
         {
-            fprintf(stderr, "mods: cannot read %s; keeping the settings already loaded\n", path.c_str());
+            fprintf(stderr, "mods: cannot read %s; trying again\n", path.c_str());
         }
-        Publish();
+        g_fileTime = -1;        // looked at again in a second; the settings in use stay
+        if (!g_table.load())
+        {
+            Publish();
+        }
         return;
     }
-    char line[1024];
-    while (fgets(line, sizeof line, f))
+    if (g_table.load() && text == FileText())
     {
-        Str s = Trim(line);
+        return;     // nothing new in it: a change that could not be saved stays in use
+    }
+    FileText() = text;
+    g_chosen.clear();
+    for (size_t at = 0; at < text.size();)
+    {
+        size_t end = text.find('\n', at);
+        end = end == Str::npos ? text.size() : end;
+        Str s = Trim(text.substr(at, end - at));
+        at = end + 1;
+        // "name value", or "name = value" as RecompLauncher writes it (an INI file).
         if (s.empty() || s[0] == '#' || s[0] == ';' || s[0] == '[')
         {
             continue;
@@ -315,7 +405,7 @@ void ReadFile()
             value = Trim(value.substr(1));
         }
         bool found = false;
-        for (auto & kv : chosen)
+        for (auto & kv : g_chosen)
         {
             if (kv.first == name)
             {
@@ -325,21 +415,8 @@ void ReadFile()
         }
         if (!found)
         {
-            chosen.emplace_back(name, value);
+            g_chosen.emplace_back(name, value);
         }
-    }
-    bool ok = !ferror(f);
-    if (fclose(f) != 0)
-    {
-        ok = false;
-    }
-    if (ok)
-    {
-        g_chosen.swap(chosen);
-    }
-    else
-    {
-        fprintf(stderr, "mods: cannot read %s; keeping the settings already loaded\n", path.c_str());
     }
     Publish();
 }
@@ -347,22 +424,21 @@ void ReadFile()
 void WriteFile()
 {
     Str path = Path();
-    Str temp = path + ".tmp";
-    if (FILE * f = fopen(temp.c_str(), "w"))
+    if (g_unread)
     {
-        fputs("# The mods' settings, chosen in the game's Options menu (Mods pages) or in RecompLauncher. One\n"
-              "# \"name = value\" a line (\"name value\" is read too); a name left out takes the build's value.\n", f);
-        for (const auto & kv : g_chosen)
-        {
-            fprintf(f, "%s = %s\n", kv.first.c_str(), kv.second.c_str());
-        }
-        // A short write (a full disk) keeps the settings file as it was, not half of the new one.
-        const bool written = !ferror(f);
-        if (fclose(f) != 0 || !written || !d3_replace_file(temp.c_str(), path.c_str()))
-        {
-            fprintf(stderr, "mods: cannot save %s\n", path.c_str());
-            remove(temp.c_str());
-        }
+        // What it holds is not known, and would be lost.
+        fprintf(stderr, "mods: cannot save %s: it could not be read\n", path.c_str());
+        return;
+    }
+    Str text = "# The mods' settings, chosen in the game's Options menu (Mods pages) or in RecompLauncher. One\n"
+               "# \"name = value\" a line (\"name value\" is read too); a name left out takes the build's value.\n";
+    for (const auto & kv : g_chosen)
+    {
+        text += kv.first + " = " + kv.second + "\n";
+    }
+    if (WriteAll(path, text))
+    {
+        FileText() = text;
     }
     g_fileTime = FileTime(path);
 }
@@ -380,46 +456,6 @@ void WriteFile()
 Str Sibling(const char * name)
 {
     return Str(d3_save_dir()) + "/" + name;
-}
-
-bool ReadAll(const Str & path, Str & text)
-{
-    text.clear();
-    FILE * f = fopen(path.c_str(), "rb");
-    if (!f)
-    {
-        return false;
-    }
-    char buffer[4096];
-    size_t n;
-    while ((n = fread(buffer, 1, sizeof buffer, f)) > 0)
-    {
-        text.append(buffer, n);
-    }
-    bool ok = !ferror(f);
-    if (fclose(f) != 0)
-    {
-        ok = false;
-    }
-    if (!ok)
-    {
-        text.clear();
-    }
-    return ok;
-}
-
-void WriteAll(const Str & path, const Str & text)
-{
-    Str temp = path + ".tmp";
-    if (FILE * f = fopen(temp.c_str(), "wb"))
-    {
-        const bool written = fwrite(text.data(), 1, text.size(), f) == text.size();
-        if (fclose(f) != 0 || !written || !d3_replace_file(temp.c_str(), path.c_str()))
-        {
-            fprintf(stderr, "mods: cannot save %s\n", path.c_str());
-            remove(temp.c_str());
-        }
-    }
 }
 
 // The settings in a mods.txt's text, without its comments, blank lines and spacing.
@@ -445,6 +481,7 @@ Str Settings(const Str & text)
 
 std::atomic<int> g_reverted{0};
 Str * g_startText;              // mods.txt as this start read it
+bool g_startUnread;             // it could not be read: nothing to keep as the last good settings
 std::atomic<bool> g_startOk{false};
 
 // One --set argument's "name=value" into the overrides, as d3_mod_override does.
@@ -546,32 +583,28 @@ void SafeStart()
     // The setup's run that writes the data layouts and quits (D3_DUMP_TYPES) never draws.
     if (getenv("D3_DUMP_TYPES"))
     {
-        ReadAll(Path(), *g_startText);
         return;
     }
     const Str marker = Sibling("mods-starting.txt");
     Str mods, good, unused;
     const bool haveMods = ReadAll(Path(), mods);
-    const bool haveGood = ReadAll(Sibling("mods-lastgood.txt"), good);
+    bool goodUnread;
+    const bool haveGood = ReadAll(Sibling("mods-lastgood.txt"), good, &goodUnread);
     const bool unfinished = ReadAll(marker, unused);
-    if (unfinished && haveMods && Settings(mods) != Settings(good))
+    if (unfinished && goodUnread)
     {
-        WriteAll(Sibling("mods-failed.txt"), mods);
-        if (haveGood)
-        {
-            WriteAll(Path(), good);
-        }
-        else
-        {
-            remove(Path().c_str());
-        }
-        mods = haveGood ? good : Str();
+        fprintf(stderr, "mods: the last start did not get to the title screen, but mods-lastgood.txt cannot be read; "
+                        "the settings stay as they are\n");
+    }
+    // (the settings tried are only replaced once they are kept)
+    else if (unfinished && haveMods && Settings(mods) != Settings(good) && WriteAll(Sibling("mods-failed.txt"), mods) &&
+             (haveGood ? WriteAll(Path(), good) : remove(Path().c_str()) == 0))
+    {
         g_reverted = haveGood ? 1 : 2;
         fprintf(stderr, "mods: the last start did not get to the title screen; its settings are kept in "
                         "mods-failed.txt and %s are used\n",
                 haveGood ? "the last ones it started with" : "the build's");
     }
-    *g_startText = mods;
     WriteAll(marker, "This start of the game has not got to the title screen yet (mods.txt's safe start).\n");
 }
 
@@ -687,10 +720,11 @@ const Table & Current()
             if (RotateSeason())
             {
                 WriteFile();
-                ReadAll(Path(), *g_startText);  // kept as the last good settings once started
                 g_start = nullptr;  // the start's table is the one with the new season
                 Publish();
             }
+            *g_startText = FileText();      // kept as the last good settings once started
+            g_startUnread = g_unread;
             for (const auto & kv : g_table.load()->values)
             {
                 if (!kv.second.empty())
@@ -830,6 +864,9 @@ extern "C" void d3_mod_set(const char * name, const char * value)
 #ifndef D3_DEDICATED_PROBE
     Current();
     std::lock_guard<std::mutex> lock(g_mutex);
+    // The launcher may have changed the file since it was last looked at, and its time need not
+    // show that (whole seconds on Windows), so what it holds is read and compared.
+    ReadFile();
     // A value chosen in the game wins over one from the command line from now on.
     for (auto it = Overrides().begin(); it != Overrides().end(); ++it)
     {
@@ -953,7 +990,10 @@ extern "C" void d3_mods_started_ok(void)
         return;
     }
     std::lock_guard<std::mutex> lock(g_mutex);
-    WriteAll(Sibling("mods-lastgood.txt"), *g_startText);
+    if (!g_startUnread)
+    {
+        WriteAll(Sibling("mods-lastgood.txt"), *g_startText);
+    }
     remove(Sibling("mods-starting.txt").c_str());
     fprintf(stderr, "mods: started fine; its settings are kept as the last good ones\n");
 #endif
