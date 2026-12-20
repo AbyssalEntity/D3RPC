@@ -47,15 +47,18 @@ or load a hero first. The installer rebuilds only the changed files.
 
 ## Download and install
 
-Download the zips from the
-[D3RPC releases page](https://github.com/AbyssalEntity/D3RPC/releases). Choose
-`D3RPC-linux.zip` for Linux or `D3RPC-windows.zip` for Windows. Each zip holds the
-Discord code for its own system.
+**Recommended first: use the one-line installer in
+[INSTALL.md](INSTALL.md#one-line-installer).** It downloads the right release for
+your system, checks it and installs it. Use the manual files on the
+[D3RPC releases page](https://github.com/AbyssalEntity/D3RPC/releases) only if the
+one-line installer does not work: choose `D3RPC-linux.zip` for Linux or
+`D3RPC-windows.zip` for Windows. `D3RPC-assets.zip` is optional and is needed only
+for your own Discord application.
 
 Read **[INSTALL.md](INSTALL.md)** for the full steps:
 
-- one-line install commands for Linux and Windows
-- manual install for Linux and Windows
+- one-line install commands for Linux and Windows, recommended first
+- manual install for Linux and Windows, as the fallback
 - the in-game **Mods > D3RPC** page for the main Discord settings
 - all settings in `saves/mods.txt`
 - difficulty names in your language
@@ -72,12 +75,14 @@ both need Python 3, and the Windows wrapper uses the NSD3Recomp toolchain's
 Python) and read the [troubleshooting table](INSTALL.md#if-it-does-not-work).
 
 On Linux, `tools/install.sh` installs, repairs or uninstalls the drop; on Windows
-use `tools/install.ps1`. See [INSTALL.md](INSTALL.md#one-line-installer).
+use `tools/install.ps1` or `tools/install.cmd`. See
+[INSTALL.md](INSTALL.md#one-line-installer).
 
 ## The board bot
 
 The optional D3RPC board bot answers `/board`, `/player`, `/gear`, `/skills`,
-`/compare`, `/privacy`, `/forget-me`, `/host`, `/join` and the other commands.
+`/session`, `/compare`, `/ranks`, `/privacy`, `/forget-me`, `/lfg`, `/host`,
+`/join`, `/diagnose`, `/help` and the other commands.
 Its source is in [bot/](bot/) and its guide is [bot/README.txt](bot/README.txt).
 Build its deploy file locally with `bot/build.sh`; it is not part of the release
 files. The bot reads sheet

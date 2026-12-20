@@ -217,6 +217,11 @@ class ReleaseTextTests(unittest.TestCase):
         self.assertIn("  - Fix buttons", body)
         self.assertNotIn("d3rpc-board.zip", body)
         self.assertIn(updater.INSTALL_URL, body)
+        self.assertLess(body.index("Recommended install:"), body.index("Manual download files"))
+        self.assertIn("tools/install.sh", body)
+        self.assertIn("tools/install.ps1", body)
+        self.assertIn("tools/install.cmd", body)
+        self.assertIn("D3RPC-assets.zip (optional)", body)
 
     def test_notes_up_to_date_mod(self):
         body = updater.release_notes("0.4.66-2", "v0.4.66", "mod", [])
@@ -336,7 +341,7 @@ class VerifyReleaseTests(unittest.TestCase):
 
 class ReleasePathsTests(unittest.TestCase):
     def test_tools_and_installers_are_release_paths(self):
-        for rel in ("tools/d3rpc.py", "tools/windows", "tools/install.sh", "tools/install.ps1"):
+        for rel in ("tools/d3rpc.py", "tools/windows", "tools/install.sh", "tools/install.ps1", "tools/install.cmd"):
             self.assertIn(rel, updater.RELEASE_PATHS)
 
     def test_package_tools_are_release_paths(self):

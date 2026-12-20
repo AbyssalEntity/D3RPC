@@ -260,9 +260,12 @@ def cmd_check(args):
     on = read_mods_value(mods, "discord")
     sheet_url = read_mods_value(mods, "sheet_url")
     sheet_key = read_mods_value(mods, "sheet_key")
+    sheet_enabled = read_mods_value(mods, "sheet_enabled")
     host_url = read_mods_value(mods, "host_url")
     host_key = read_mods_value(mods, "host_key")
     host_invites = read_mods_value(mods, "host_invites")
+    host_passcode = read_mods_value(mods, "host_passcode")
+    sheet_on = setting_flag(sheet_enabled, True)
 
     out.append("discord            %s" % (on if on else "(not set: the presence is off)"))
     out.append("discord_app        %s" % (app if app else "(not set: nothing is sent)"))
@@ -279,6 +282,8 @@ def cmd_check(args):
         out.append("sheet_key          (set, %d bytes)" % len(sheet_key))
     else:
         out.append("sheet_key          (not set: the sheet is off)")
+    out.append("sheet_enabled      %s   (0: stop sheet posts; default on)"
+               % (sheet_enabled if sheet_enabled else "1 (default)"))
     out.append("host_url           %s" % (host_url if host_url else "(not set)"))
     if host_key:
         out.append("host_key           (set, %d bytes)" % len(host_key))
@@ -286,8 +291,8 @@ def cmd_check(args):
         out.append("host_key           (not set)")
     out.append("host_invites       %s   (0: guest join is refused)"
                % (host_invites if host_invites else "1"))
-    if host_url or host_key:
-        out.append("host join note     this release has no game menu for host join codes")
+    out.append("host_passcode      %s   (1: send the passcode to the bot; default off)"
+               % (host_passcode if host_passcode else "0"))
     out.append("")
     out.append("Keys the game asks for, and the file to upload under each:")
     if image:
@@ -345,9 +350,11 @@ def cmd_check(args):
         state = "on"
 
     out.append("")
-    if sheet_url and sheet_key:
+    if sheet_url and sheet_key and sheet_on:
         out.append("Sheet: on (%s). The log must say \"sheet: posted the sheet (HTTP 200)\"."
                    % sheet_url)
+    elif sheet_url and sheet_key:
+        out.append("Sheet: off (sheet_enabled is 0 in mods.txt).")
     else:
         out.append("Sheet: off (needs sheet_url and sheet_key in mods.txt).")
 
@@ -426,6 +433,7 @@ def cmd_doctor(args):
     on = ""
     sheet_url = ""
     sheet_key = ""
+    sheet_enabled = ""
     host_key = ""
 
     out.append("D3RPC doctor report")
@@ -459,9 +467,11 @@ def cmd_doctor(args):
         language = read_mods_value(mods, "discord_language")
         sheet_url = read_mods_value(mods, "sheet_url")
         sheet_key = read_mods_value(mods, "sheet_key")
+        sheet_enabled = read_mods_value(mods, "sheet_enabled")
         host_url = read_mods_value(mods, "host_url")
         host_key = read_mods_value(mods, "host_key")
         host_invites = read_mods_value(mods, "host_invites")
+        host_passcode = read_mods_value(mods, "host_passcode")
         out.append("Settings in %s:" % mods)
         out.append("  discord            %s" % (on if on else "(not set)"))
         out.append("  discord_app        %s" % (app if app else "(not set)"))
@@ -475,14 +485,14 @@ def cmd_doctor(args):
             out.append("  sheet_key          (set, hidden)")
         else:
             out.append("  sheet_key          (not set)")
+        out.append("  sheet_enabled      %s" % (sheet_enabled if sheet_enabled else "(not set: on)"))
         out.append("  host_url           %s" % (host_url if host_url else "(not set)"))
         if host_key:
             out.append("  host_key           (set, hidden)")
         else:
             out.append("  host_key           (not set)")
         out.append("  host_invites       %s" % (host_invites if host_invites else "(not set)"))
-        if host_url or host_key:
-            out.append("  host join note: no game menu for host join codes in this release")
+        out.append("  host_passcode      %s" % (host_passcode if host_passcode else "(not set: off)"))
         for name in ("discord_button1", "discord_button2"):
             value = read_mods_value(mods, name)
             out.append("  %s          %s" % (name, "(set)" if value else "(not set)"))
@@ -603,7 +613,7 @@ def cmd_doctor(args):
         state = "off (discord = %s)" % on
     else:
         state = "on"
-    if sheet_url and sheet_key:
+    if sheet_url and sheet_key and setting_flag(sheet_enabled, True):
         sheet_state = "on"
     else:
         sheet_state = "off"
@@ -733,16 +743,189 @@ def settings_list(mods):
             sys.stdout.write(line + "\n")
     return True
 
-def onoff(value):
-    return "on" if (value or "").strip().lower() in ("1", "on", "yes", "true") else "off"
+def setting_flag(value, default=False):
+    low = (value or "").strip().lower()
+    if low == "":
+        return default
+    return low not in ("0", "-", "off", "false")
+
+def setting_state(value, default):
+    if (value or "").strip() == "":
+        return "on (default)" if default else "off (default)"
+    return "on" if setting_flag(value) else "off"
+
+ONOFF_SETTING_KEYS = ("discord", "discord_act_images", "discord_private",
+                     "discord_hide_menus", "sheet_enabled", "host_invites", "host_passcode")
+LANGUAGE_CODES = ("en", "de", "fr", "es", "it", "pl", "ru", "ko", "zh", "zh-TW")
+D3RPC_SETTING_KEYS = ONOFF_SETTING_KEYS + (
+    "discord_app", "discord_image", "discord_language", "discord_button1", "discord_button2",
+    "sheet_url", "sheet_key", "host_url", "host_key",
+)
+
+def url_problem(url, sheet=False):
+    if not url or any(ch.isspace() or ord(ch) < 32 for ch in url):
+        return "is empty or contains spaces"
+    if "?" in url or "#" in url:
+        return "must not have a query or # part"
+    if url.startswith("https://"):
+        rest = url[len("https://"):]
+    elif url.startswith("http://"):
+        rest = url[len("http://"):]
+    else:
+        return "must start with https://"
+    if not rest or rest.startswith("/"):
+        return "has no host name"
+    hostpart = rest.split("/", 1)[0]
+    if "@" in hostpart:
+        return "must not have a user name"
+    if hostpart.startswith("["):
+        end = hostpart.find("]")
+        if end < 0:
+            return "has a wrong host name"
+        hostname = hostpart[:end + 1].lower()
+        tail = hostpart[end + 1:]
+        port = tail[1:] if tail.startswith(":") else ""
+        if tail and not tail.startswith(":"):
+            return "has a wrong host name"
+    else:
+        hostname, _, port = hostpart.partition(":")
+        hostname = hostname.lower()
+    if url.startswith("http://") and hostname not in ("localhost", "127.0.0.1", "[::1]"):
+        return "must use https:// (http:// only for localhost or 127.0.0.1)"
+    if port and (not port.isdigit() or not 1 <= int(port) <= 65535):
+        return "has a wrong port"
+    if sheet:
+        path = "/" + rest.split("/", 1)[1] if "/" in rest else "/"
+        if not path.endswith("/sheet"):
+            return "must end with /sheet"
+    return ""
+
+def settings_check(mods):
+    try:
+        with open(mods, "r", encoding="utf-8", errors="replace", newline=None) as f:
+            lines = f.read().splitlines()
+    except OSError as error:
+        sys.stdout.write("Cannot read %s: %s\nsettings check: 0 warning(s), 1 error(s)\n"
+                         % (mods, error))
+        return 1
+    issues = []
+    counts = {"warning": 0, "error": 0}
+
+    def say(level, line_number, message):
+        counts[level] += 1
+        issues.append("line %d: %s: %s" % (line_number, level, message))
+
+    values = {}
+    first_line = {}
+    present = set()
+    for line_number, raw in enumerate(lines, 1):
+        stripped = raw.strip(" \t")
+        if not stripped or stripped[0] in "#;[":
+            continue
+        if stripped.startswith("="):
+            say("warning", line_number, "malformed line: no setting name")
+            continue
+        m = re.match(r"^([A-Za-z0-9_.-]+)(?:[ \t=]+(.*))?$", stripped)
+        if not m:
+            say("warning", line_number, "malformed line")
+            continue
+        key = m.group(1)
+        value = (m.group(2) or "").strip(" \t")
+        if key.startswith("diff_name_"):
+            if key in first_line:
+                say("warning", line_number, 'duplicate key "%s" (first on line %d; the last line wins)'
+                    % (key, first_line[key]))
+            else:
+                first_line[key] = line_number
+            if not value:
+                say("warning", line_number, '"%s" is empty' % key)
+            continue
+        if key not in D3RPC_SETTING_KEYS:
+            if key.startswith(("discord_", "sheet_", "host_")) or key in ("sheet", "host"):
+                say("warning", line_number, 'unknown D3RPC key "%s"' % key)
+            continue
+        present.add(key)
+        if key in first_line:
+            say("warning", line_number, 'duplicate key "%s" (first on line %d; the last line wins)'
+                % (key, first_line[key]))
+        else:
+            first_line[key] = line_number
+        values[key] = value
+
+    for key in ONOFF_SETTING_KEYS:
+        if key in values and values[key]:
+            low = values[key].lower()
+            if low not in ("-1", "0", "1", "-", "off", "false", "on", "true", "yes"):
+                say("warning", first_line[key], '"%s" is not a known on/off value; the game treats it as on'
+                    % key)
+
+    app = values.get("discord_app", "")
+    if "discord_app" in values and app and not app.isdigit():
+        say("error", first_line["discord_app"], "discord_app must be a number")
+
+    if "discord_image" in values and (not values["discord_image"] or re.search(r"\s", values["discord_image"])):
+        say("warning", first_line["discord_image"], "discord_image is empty or has spaces")
+
+    language = values.get("discord_language", "")
+    if language and language not in LANGUAGE_CODES:
+        say("warning", first_line["discord_language"],
+            "unknown language code (use en, de, fr, es, it, pl, ru, ko, zh or zh-TW)")
+
+    for key in ("discord_button1", "discord_button2"):
+        if key not in values:
+            continue
+        value = values[key]
+        label, sep, url = value.partition("|")
+        label = label.strip()
+        url = url.strip()
+        if not sep or not label or not url:
+            say("warning", first_line[key], '"%s" must be "Label | https://url"' % key)
+        elif not 1 <= len(label) <= 32:
+            say("warning", first_line[key], "%s label must be 1 to 32 characters" % key)
+        elif not url.startswith("https://") or len(url) > 512 or any(c.isspace() for c in url):
+            say("warning", first_line[key], "%s URL must start with https:// and be at most 512 characters" % key)
+
+    def check_pair(url_key, key_key, sheet):
+        url = values.get(url_key, "") if url_key in present else ""
+        secret = values.get(key_key, "") if key_key in present else ""
+        if url and not secret:
+            say("error", first_line[url_key], "%s is set without %s" % (url_key, key_key))
+        if secret and not url:
+            say("error", first_line[key_key], "%s is set without %s" % (key_key, url_key))
+        if url:
+            why = url_problem(url, sheet=sheet)
+            if why:
+                say("error", first_line[url_key], "%s %s" % (url_key, why))
+        return bool(url and secret)
+
+    sheet_ok = check_pair("sheet_url", "sheet_key", True)
+    host_ok = check_pair("host_url", "host_key", False)
+    if sheet_ok and host_ok and values.get("sheet_key") == values.get("host_key"):
+        say("error", first_line["host_key"], "host_key and sheet_key must be different")
+    if "sheet_enabled" in values and not sheet_ok:
+        say("warning", first_line["sheet_enabled"],
+            "sheet_enabled is set but sheet_url and sheet_key are not both set")
+    for key in ("host_invites", "host_passcode"):
+        if key in values and not host_ok:
+            say("warning", first_line[key],
+                "%s is set but host_url and host_key are not both set" % key)
+
+    sys.stdout.write("mods.txt: %s\n" % mods)
+    if issues:
+        sys.stdout.write("\n".join(issues) + "\n")
+        sys.stdout.write("settings check: %d warning(s), %d error(s)\n"
+                         % (counts["warning"], counts["error"]))
+    else:
+        sys.stdout.write("settings check: ok\n")
+    return 1 if counts["error"] else 0
 
 def settings_menu(mods):
     while True:
         on = read_mods_value(mods, "discord")
-        if on in ("1", "on", "yes", "true"):
-            state = "on"
-        elif on == "":
+        if (on or "").strip() == "":
             state = "on (the build's value)"
+        elif setting_flag(on):
+            state = "on"
         else:
             state = "off"
         sys.stdout.write("\n")
@@ -752,9 +935,17 @@ def settings_menu(mods):
         sys.stdout.write("  3  act pictures       %s\n" % read_mods_value(mods, "discord_act_images"))
         sys.stdout.write("  4  name language      %s\n" % read_mods_value(mods, "discord_language"))
         sys.stdout.write("  5  the application    %s\n" % read_mods_value(mods, "discord_app"))
-        sys.stdout.write("  6  private presence   %s\n" % onoff(read_mods_value(mods, "discord_private")))
-        sys.stdout.write("  7  hide in menus      %s\n" % onoff(read_mods_value(mods, "discord_hide_menus")))
-        sys.stdout.write("  8  show every setting\n")
+        sys.stdout.write("  6  private presence   %s\n"
+                         % setting_state(read_mods_value(mods, "discord_private"), False))
+        sys.stdout.write("  7  hide in menus      %s\n"
+                         % setting_state(read_mods_value(mods, "discord_hide_menus"), False))
+        sys.stdout.write("  8  board sheet        %s\n"
+                         % setting_state(read_mods_value(mods, "sheet_enabled"), True))
+        sys.stdout.write("  9  server invites     %s\n"
+                         % setting_state(read_mods_value(mods, "host_invites"), True))
+        sys.stdout.write("  10 send passcode      %s\n"
+                         % setting_state(read_mods_value(mods, "host_passcode"), False))
+        sys.stdout.write("  11 show every setting\n")
         sys.stdout.write("  0  done\n")
         sys.stdout.write("Choose a number: ")
         sys.stdout.flush()
@@ -773,7 +964,7 @@ def settings_menu(mods):
             settings_set(mods, "discord_image",
                          ask("Picture name", read_mods_value(mods, "discord_image")))
         elif choice == "3":
-            if read_mods_value(mods, "discord_act_images") == "1":
+            if setting_flag(read_mods_value(mods, "discord_act_images")):
                 settings_set(mods, "discord_act_images", "0")
             else:
                 settings_set(mods, "discord_act_images", "1")
@@ -784,15 +975,18 @@ def settings_menu(mods):
         elif choice == "5":
             settings_set(mods, "discord_app",
                          ask("Application id (a number)", read_mods_value(mods, "discord_app")))
-        elif choice == "6":
-            now = onoff(read_mods_value(mods, "discord_private"))
-            settings_set(mods, "discord_private", "0" if now == "on" else "1")
-            sys.stdout.write("private presence is %s\n" % ("off" if now == "on" else "on"))
-        elif choice == "7":
-            now = onoff(read_mods_value(mods, "discord_hide_menus"))
-            settings_set(mods, "discord_hide_menus", "0" if now == "on" else "1")
-            sys.stdout.write("hide in menus is %s\n" % ("off" if now == "on" else "on"))
-        elif choice == "8":
+        elif choice in ("6", "7", "8", "9", "10"):
+            name, default, label = {
+                "6": ("discord_private", False, "private presence"),
+                "7": ("discord_hide_menus", False, "hide in menus"),
+                "8": ("sheet_enabled", True, "board sheet"),
+                "9": ("host_invites", True, "server invites"),
+                "10": ("host_passcode", False, "send passcode"),
+            }[choice]
+            now = setting_flag(read_mods_value(mods, name), default)
+            settings_set(mods, name, "0" if now else "1")
+            sys.stdout.write("%s is %s\n" % (label, "off" if now else "on"))
+        elif choice == "11":
             sys.stdout.write("\n")
             settings_list(mods)
         elif choice in ("0", ""):
@@ -823,12 +1017,18 @@ def cmd_settings(args):
             return 2
         data = path
     mods = os.path.join(data, "saves", "mods.txt")
+    command = args[0] if args else "menu"
     if not os.path.isfile(mods):
+        if command == "check":
+            sys.stdout.write("No %s. The game uses its build defaults.\nsettings check: ok\n" % mods)
+            return 0
         sys.stdout.write("No %s. Start the game with D3RPC once; it makes the file. Run the D3RPC installer first if it is not set up.\n" % mods)
         return 1
 
-    command = args[0] if args else "menu"
-    usage = "usage: %s [data folder] list | get <name> | set <name>=<value> | unset <name>" % tool
+    usage = ("usage: %s [data folder] check | list | get <name> | set <name>=<value> | unset <name>"
+             % tool)
+    if command == "check":
+        return settings_check(mods)
     if command == "list":
         settings_list(mods)
         return 0

@@ -191,7 +191,7 @@ function New-ReleaseFixture {
     Copy-File (Join-Path $root "src\windows\host\discord.cpp") (Join-Path $filesDir "src\host\d3rpc_discord.inc")
     $blocksDir = Join-Path $drop "blocks"
     Copy-Tree (Join-Path $root "blocks") $blocksDir
-    foreach ($name in @("d3rpc.py", "d3_data.py", "check.sh", "find-data.sh", "settings.sh", "doctor.sh", "install.sh", "install.ps1", "overlay.py")) {
+    foreach ($name in @("d3rpc.py", "d3_data.py", "check.sh", "find-data.sh", "settings.sh", "doctor.sh", "install.sh", "install.ps1", "install.cmd", "overlay.py")) {
         Copy-File (Join-Path $root ("tools\" + $name)) (Join-Path $drop ("tools\" + $name))
     }
     foreach ($f in (Get-ChildItem -LiteralPath (Join-Path $root "tools\windows") -Filter "*.cmd" -File)) {
@@ -442,6 +442,93 @@ try {
     Assert-True ($res.Output.Contains("no CMakeCache.txt")) "build-only uninstall did not explain the missing build tree"
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $swbData "saves"))) "uninstall created the saves folder"
     Ok "a build-only setup is found, gets saves, and uninstall does not make saves"
+
+    $autoBase = Join-Path $work "autofind"
+    $autoRecomp = Join-Path $autoBase "mygames\NSD3Recomp"
+    $autoData = Join-Path $autoBase "mygames\data"
+    New-Recomp $autoRecomp $relBase
+    New-Data $autoData
+    Push-Location $autoBase
+    try {
+        $res = Invoke-Installer @("install", "-Data", $autoData, "-ReleaseDir", $dist, "-NoBuild")
+    } finally {
+        Pop-Location
+    }
+    Assert-True ($res.Code -eq 0) ("auto-find install failed: " + $res.Output.Trim())
+    Assert-True ($res.Output.Contains("Found NSD3Recomp:")) "auto-find did not print the folder it found"
+    Assert-True ($res.Output.Contains("Result: D3RPC $relVersion is installed")) "auto-find install did not print the final result"
+    Assert-InstalledDrop $autoRecomp $drop
+
+    Push-Location (Join-Path $autoRecomp "src\recomp")
+    try {
+        $res = Invoke-Installer @("install", "-Data", $autoData, "-ReleaseDir", $dist, "-DryRun", "-NoBuild")
+    } finally {
+        Pop-Location
+    }
+    Assert-True ($res.Code -eq 0) ("auto-find from inside NSD3Recomp failed: " + $res.Output.Trim())
+    Assert-True ($res.Output.Contains("Found NSD3Recomp:")) "auto-find upward did not print the folder it found"
+    Assert-True ($res.Output.Contains("Result: dry run complete")) "dry run did not print the final result"
+    Ok "install finds NSD3Recomp from a parent folder and from inside it without -Recomp"
+
+    $multiBase = Join-Path $work "multiple"
+    New-Recomp (Join-Path $multiBase "one\NSD3Recomp") $relBase
+    New-Recomp (Join-Path $multiBase "two\NSD3Recomp") $relBase
+    $multiData = Join-Path $multiBase "data"
+    New-Data $multiData
+    Push-Location $multiBase
+    try {
+        $res = Invoke-Installer @("install", "-Data", $multiData, "-ReleaseDir", $dist, "-NoBuild")
+    } finally {
+        Pop-Location
+    }
+    Assert-True ($res.Code -ne 0) "install passed with several NSD3Recomp folders"
+    Assert-True ($res.Output.Contains("several NSD3Recomp folders found")) "several folders gave the wrong error"
+    Assert-True ($res.Output.Contains("-Recomp 'C:\path\to\NSD3Recomp'")) "several folders gave no -Recomp hint"
+    Assert-True (-not $res.Output.Contains("At line:")) "several folders printed a raw PowerShell error record"
+    Ok "several NSD3Recomp folders give a clear choice hint"
+
+    $noneBase = Join-Path $work "norecomp"
+    New-Item -ItemType Directory -Force -Path $noneBase | Out-Null
+    $oldProfile = $env:USERPROFILE
+    $oldLocalAppData = $env:LOCALAPPDATA
+    try {
+        $env:USERPROFILE = $noneBase
+        $env:LOCALAPPDATA = Join-Path $noneBase "local"
+        Push-Location $noneBase
+        try {
+            $res = Invoke-Installer @("install", "-ReleaseDir", $dist, "-NoBuild")
+        } finally {
+            Pop-Location
+        }
+    } finally {
+        $env:USERPROFILE = $oldProfile
+        $env:LOCALAPPDATA = $oldLocalAppData
+    }
+    Assert-True ($res.Code -ne 0) "install passed with no NSD3Recomp folder"
+    Assert-True ($res.Output.Contains("no NSD3Recomp folder found")) "no folder gave the wrong error"
+    Assert-True ($res.Output.Contains("-Recomp 'C:\path\to\NSD3Recomp'")) "no folder gave no -Recomp hint"
+    Assert-True (-not $res.Output.Contains("At line:")) "no folder printed a raw PowerShell error record"
+    Ok "a missing NSD3Recomp folder gives a clear hint"
+
+    $cmdBase = Join-Path $work "install cmd test"
+    $cmdRecomp = Join-Path $cmdBase "Games\NSD3Recomp"
+    $cmdData = Join-Path $cmdBase "Games\data folder"
+    New-Recomp $cmdRecomp $relBase
+    New-Data $cmdData
+    $cmdPath = Join-Path $root "tools\install.cmd"
+    Assert-True (Test-Path -LiteralPath $cmdPath -PathType Leaf) "tools\install.cmd is missing"
+    Push-Location $cmdBase
+    try {
+        $res = Invoke-Native -Exe $cmdPath -Arguments @("install", "-Data", $cmdData, "-ReleaseDir", $dist, "-NoBuild")
+    } finally {
+        Pop-Location
+    }
+    Assert-True ($res.Code -eq 0) ("install.cmd failed: " + $res.Output.Trim())
+    Assert-True ($res.Output.Contains("Result: D3RPC $relVersion is installed")) "install.cmd did not print the final result"
+    Assert-InstalledDrop $cmdRecomp $drop
+    $cmdTmp = @(Get-ChildItem -LiteralPath $cmdData -Filter ".d3rpc-install-tmp-*" -ErrorAction SilentlyContinue)
+    Assert-True ($cmdTmp.Count -eq 0) "install.cmd left a temp folder"
+    Ok "install.cmd runs from another folder, passes arguments and finds NSD3Recomp"
 } catch {
     Write-Host ("FAIL: " + $_.Exception.Message)
     $exitCode = 1

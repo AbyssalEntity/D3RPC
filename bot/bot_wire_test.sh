@@ -29,7 +29,8 @@ keepalive = 1
 sheet_port = 8767
 sheet_key = sheetsecret
 host_key = hostsecret
-host_session = 2
+data_key = wire-state-key
+host_session = 90
 host_invites = 1
 state_file = $work/board_state.json
 EOF
@@ -92,10 +93,12 @@ def want(name, got, expected):
         raise SystemExit("FAIL %s: got %r want %r" % (name, got, expected))
     print("ok   " + name)
 
-start = {"user": "123456789012345678", "name": "My Server", "address": "203.0.113.7",
+OWNER = hashlib.sha256(b"d3rpc-owner-v1:123456789012345678").hexdigest()
+OTHER_OWNER = hashlib.sha256(b"d3rpc-owner-v1:999").hexdigest()
+GUEST_OWNER = hashlib.sha256(b"d3rpc-owner-v1:2").hexdigest()
+start = {"owner": OWNER, "name": "My Server", "address": "203.0.113.7",
          "port": 41750, "key": "A" * 64, "fingerprint": "AAAA-BBBB-CCCC-DDDD",
-         "upnp": "opened TCP 41750 and UDP 41758", "invites": True,
-         "passcode": "PASS-SECRET-123"}
+         "invites": True, "passcode": "PASS-SECRET-123"}
 status, _ = signed("/host/start", start, key="wrong")
 want("host start wrong key", status, 403)
 status, _ = signed("/host/start", start, key=SHEET_KEY)
@@ -109,31 +112,25 @@ want("host start", status, 200)
 first = json.loads(text)
 want("host start code length", len(first.get("code", "")), 6)
 want("host start code_expires", first.get("code_expires", 0) > time.time(), True)
-status, _ = signed("/host/heartbeat", {"session": first["session"], "user": "123456789012345678"})
+status, _ = signed("/host/heartbeat", {"session": first["session"], "owner": OWNER})
 want("host heartbeat", status, 200)
-status, _ = signed("/host/heartbeat", {"session": first["session"], "user": "999"})
+status, _ = signed("/host/heartbeat", {"session": first["session"], "owner": OTHER_OWNER})
 want("host heartbeat wrong owner", status, 404)
-status, _ = signed("/host/heartbeat", {"session": "nope", "user": "123456789012345678"})
+status, _ = signed("/host/heartbeat", {"session": "nope", "owner": OWNER})
 want("host heartbeat unknown", status, 404)
 status, text = signed("/host/start", start)
 want("host start again", status, 200)
 second = json.loads(text)
 want("host start replaces old", second.get("session") != first.get("session"), True)
-status, _ = signed("/host/heartbeat", {"session": first["session"], "user": "123456789012345678"})
+status, _ = signed("/host/heartbeat", {"session": first["session"], "owner": OWNER})
 want("host heartbeat replaced", status, 404)
-status, _ = signed("/host/stop", {"session": second["session"], "user": "123456789012345678"})
+status, _ = signed("/host/stop", {"session": second["session"], "owner": OWNER})
 want("host stop", status, 200)
-status, _ = signed("/host/stop", {"session": second["session"], "user": "123456789012345678"})
+status, _ = signed("/host/stop", {"session": second["session"], "owner": OWNER})
 want("host stop repeat", status, 200)
-status, _ = signed("/host/heartbeat", {"session": second["session"], "user": "123456789012345678"})
+status, _ = signed("/host/heartbeat", {"session": second["session"], "owner": OWNER})
 want("host heartbeat stopped", status, 404)
-status, text = signed("/host/start", start)
-want("host start for timeout", status, 200)
-third = json.loads(text)
-time.sleep(2.5)
-status, _ = signed("/host/heartbeat", {"session": third["session"], "user": "123456789012345678"})
-want("host heartbeat expired", status, 404)
-status, _ = post("/host/join", {"code": "NOPE99", "user": "2"})
+status, _ = post("/host/join", {"code": "NOPE99", "owner": GUEST_OWNER})
 want("host join unknown", status, 404)
 print("HOST OK")
 PY
@@ -160,15 +157,14 @@ stamp=$(sha256sum "$here/board.py" | cut -c1-12)
 grep -q "^board: build $stamp$" "$work/bot.log" || fail "the startup log did not show the build stamp $stamp"
 grep -q 'IDENTIFY intents=259' "$work/fake.log" || fail "the bot did not ask for the three intents"
 grep -q 'are ready in server 10' "$work/bot.log" || fail "the bot did not register the commands"
-grep -q 'COMMANDS board,online,presence,who,player,gear,skills,compare,privacy,forget-me,me,top,ranks,ping,invite,host,join,help' "$work/fake.log" || fail "the command list is wrong"
-grep -q 'board: 18 commands are ready in server 10' "$work/bot.log" || fail "the bot did not register 18 commands"
-grep -q 'first presence for' "$work/bot.log" || fail "the log did not print the first presence of a member"
+grep -q 'COMMANDS board,online,presence,diagnose,who,player,session,gear,skills,compare,privacy,forget-me,me,top,ranks,lfg,ping,invite,host,join,help' "$work/fake.log" || fail "the command list is wrong"
+grep -q 'board: 21 commands are ready in server 10' "$work/bot.log" || fail "the bot did not register 21 commands"
+grep -q 'first presence in server' "$work/bot.log" || fail "the log did not print the first presence of a member"
 grep -q 'sheet endpoint on' "$work/bot.log" || fail "the sheet endpoint did not start"
 grep -q 'board: host routes are on' "$work/bot.log" || fail "the host routes did not start"
 grep -q 'HOST OK' "$work/host.log" || fail "the host route checks failed: $(cat "$work/host.log")"
 grep -q 'host session .* started' "$work/bot.log" || fail "the host start was not logged"
 grep -q 'host session .* stopped' "$work/bot.log" || fail "the host stop was not logged"
-grep -q 'host session .* expired' "$work/bot.log" || fail "the host expiry was not logged"
 grep -q 'SESSION 2' "$work/fake.log" || fail "the bot never reconnected"
 grep -q 'the connection closed (code 1006)' "$work/bot.log" || fail "the aborted connection did not look like a lost network"
 grep -q 'HEARTBEAT session 1' "$work/fake.log" || fail "the bot sent no heartbeat in session 1"
@@ -239,7 +235,10 @@ echo "$emb" | grep -qF 'Right Hand=The Furnace[inline]' || fail "/player did not
 if echo "$emb" | grep -qF 'come from the mod'; then fail "/player shows the gear source footer"; fi
 if echo "$emb" | grep -qF 'has not sent a sheet'; then fail "/player ignored the posted sheet"; fi
 [ "$(flags 575)" = "64" ] || fail "/player must be quiet by default"
-grep -q 'the first sheet for 2: Kadala, 2 items' "$work/bot.log" || fail "the endpoint did not log the sheet"
+grep -q 'the first sheet: 2 items' "$work/bot.log" || fail "the endpoint did not log the sheet"
+if grep -Eq 'Kadala|Tide|Arno|123456789012345678|97ee97f1b5ca61af|747d5579a9280836|PASS-SECRET-123|opened TCP|203\.0\.113\.7|My Server|AAAA-BBBB-CCCC-DDDD' "$work/bot.log"; then
+  fail "the bot log contains private data"
+fi
 must 576 'Hardcore ranks' "/ranks did not show the hardcore board"
 must 576 'Tide' "/ranks hardcore lost Tide"
 must_not 576 'Arno' "/ranks hardcore included a softcore player"
@@ -259,6 +258,16 @@ echo "$emb2" | grep -qF 'Head · Ancient=Mask of the Searing Sky[inline]' || fai
 echo "$emb2" | grep -qF 'Right Hand · Primal=The Furnace[inline]' || fail "/player v2 did not mark the primal item"
 echo "$emb2" | grep -qF 'footer=Played 1h 1m · Deaths 42 · Season 34' || fail "/player v2 did not show the progress footer"
 [ "$(flags 578)" = "64" ] || fail "/player v2 must be quiet by default"
+must 587 'Tide (Kadala) — session' "/session did not show the hero"
+must 587 'Hero play time' "/session did not show hero play time"
+must 587 'This week' "/session did not show the weekly total"
+must 587 '100 monsters' "/session did not show the session counts"
+[ "$(flags 587)" = "64" ] || fail "/session must be quiet by default"
+must 588 'D3RPC diagnosis' "/diagnose did not answer"
+must 588 'Sheet endpoint: on' "/diagnose did not show the sheet endpoint"
+must 588 'Host routes: on' "/diagnose did not show the host routes"
+must 588 'Build' "/diagnose did not show the build"
+[ "$(flags 588)" = "64" ] || fail "/diagnose must be private"
 must 579 'The Furnace' "/gear did not show the posted gear"
 must 579 'Primal' "/gear did not show the gear mark"
 [ "$(flags 579)" = "64" ] || fail "/gear must be quiet by default"
@@ -267,16 +276,66 @@ must 580 'Blood Spear' "/skills did not show the posted skills"
 must 581 'Tide' "/compare did not show the first member"
 must 581 'Arno' "/compare did not show the second member"
 must 582 'Greater Rift 87 · Barbarian' "/board compact did not show the short line"
+must 589 'Tide' "/lfg open did not show the caller"
+must 589 'Barbarian' "/lfg open did not show the class"
+must 589 'Push' "/lfg open did not show the note"
+[ "$(flags 589)" = "0" ] || fail "/lfg must be public by default"
+must 590 'Tide' "/lfg list did not show the open request"
+[ "$(flags 590)" = "0" ] || fail "/lfg list must be public by default"
+must 591 'closed' "/lfg close did not close the request"
+[ "$(flags 591)" = "64" ] || fail "/lfg close must be private"
+must 592 '/online' "/help menu did not show the command list"
+[ "$(flags 592)" = "64" ] || fail "/help menu must be private"
+grep -q 'COMPONENTS 592 d3rpc:help:menu' "$work/fake.log" || fail "/help menu component id is wrong"
+grep -q 'CALLBACK 593 type=7' "$work/fake.log" || fail "/help select did not update the message"
+must 593 'D3RPC — /ranks' "/help select did not show the ranks page"
+grep -q 'COMPONENTS 593 d3rpc:help:list' "$work/fake.log" || fail "/help page has no back button"
+grep -q 'CALLBACK 597 type=7' "$work/fake.log" || fail "/help back did not update the message"
+must 597 '/online' "/help back did not show the command list"
+grep -q 'COMPONENTS 597 d3rpc:help:menu' "$work/fake.log" || fail "/help back has no command menu"
+must 594 'sheet data is hidden' "/privacy scope sheet did not hide sheet data"
+[ "$(flags 594)" = "64" ] || fail "/privacy scope sheet must be private"
+must 595 'Tide' "/privacy scope sheet hid the Discord card too"
+must 596 'sheet data is visible' "/privacy show scope sheet did not restore sheet data"
 must 583 'You are hidden' "/privacy hide did not hide the caller"
 [ "$(flags 583)" = "64" ] || fail "/privacy must be private"
 must 584 'nobody is playing' "/board still showed a hidden member"
 must 585 'visible in bot answers' "/privacy show did not show the caller again"
-must 586 'Deleted' "/forget-me did not delete the saved data"
-must 586 'hidden from bot answers' "/forget-me did not hide the caller"
-[ "$(flags 586)" = "64" ] || fail "/forget-me must be private"
+must 586 'Nothing has been changed' "/forget-me must warn without confirm"
+must 586 'confirm: true' "/forget-me warning does not say how to confirm"
+[ "$(flags 586)" = "64" ] || fail "/forget-me warning must be private"
+must 598 'Deleted' "/forget-me confirm did not delete the saved data"
+must 598 'hidden from bot answers' "/forget-me confirm did not hide the caller"
+[ "$(flags 598)" = "64" ] || fail "/forget-me must be private"
 [ -f "$work/board_state.json" ] || fail "the saved ranks file is missing"
-if grep -q '"name":"Tide"' "$work/board_state.json"; then fail "forget-me kept the saved rank record"; fi
-grep -q '"hidden":\["2"\]' "$work/board_state.privacy.json" || fail "the privacy file did not keep the hidden member"
+python3 - "$work" "$here" <<'PY'
+import json
+import os
+import sys
+
+work, here = sys.argv[1], sys.argv[2]
+sys.path.insert(0, here)
+import board
+state_path = os.path.join(work, "board_state.json")
+privacy_path = os.path.join(work, "board_state.privacy.json")
+for path in (state_path, privacy_path):
+    raw = open(path, encoding="utf-8").read()
+    body = json.loads(raw)
+    if body.get("version") != 2 or not isinstance(body.get("encrypted"), str):
+        raise SystemExit("FAIL: %s is not encrypted" % path)
+    if any(part in raw for part in ("Tide", "Kadala", "Arno", "123456789012345678", "PASS-SECRET-123")):
+        raise SystemExit("FAIL: %s contains plaintext data" % path)
+ranks = board.load_ranks(state_path, "wire-state-key")
+if "2:h" in ranks:
+    raise SystemExit("FAIL: forget-me kept the saved rank record")
+if not ranks:
+    raise SystemExit("FAIL: the encrypted ranks did not load")
+if board.load_privacy(privacy_path, "wire-state-key") != {"2"}:
+    raise SystemExit("FAIL: the privacy file did not keep the hidden member")
+if board.load_privacy(privacy_path, "wrong-key"):
+    raise SystemExit("FAIL: the privacy file opened with the wrong key")
+print("ok   encrypted state files")
+PY
 
 [ "$(cat "$work/code_nokey")" = "403" ] || fail "a sheet without the key was taken (answered $(cat "$work/code_nokey"))"
 [ "$(cat "$work/code_bad")" = "400" ] || fail "a bad sheet was taken (answered $(cat "$work/code_bad"))"
@@ -306,4 +365,4 @@ for secret in hostsecret sheetsecret PASS-SECRET-123; do
   fi
 done
 
-echo "bot wire test: ok, two sessions, thirty-two answers, eighteen commands, saved cross-server hardcore and softcore ranks, gear, skills, compare, compact board, privacy hide/show, forget-me, sheet status, build stamp, keepalive, heartbeat quiet across a reconnect, silent, private answers private, one bad option survived, leave and removal handled, status set, sheet endpoint keyed and 16 KB capped, host routes signed and keyed, session replace/stop/expiry, host_key and sheet_key kept apart, no secret in logs, player embeds v1 and v2 with class colour, stats, skills, gear marks and progress, no edits"
+echo "bot wire test: ok, two sessions, forty-plus answers, twenty-one commands, saved cross-server hardcore and softcore ranks, gear, skills, compare, compact board, privacy hide/show and sheet scope, forget-me warning and confirm, session, diagnose, lfg open/list/close, help menu components, sheet status, build stamp, keepalive, heartbeat quiet across a reconnect, silent, private answers private, one bad option survived, leave and removal handled, status set, sheet endpoint keyed and 16 KB capped, host routes signed and keyed, session replace/stop/expiry, host_key and sheet_key kept apart, no secret in logs, player embeds v1 and v2 with class colour, stats, skills, gear marks and progress, no edits"

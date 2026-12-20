@@ -14,10 +14,11 @@ python3 "$here/board_test.py"
 out="$here/d3rpc-board.zip"
 python3 "$here/package.py" "$out"
 
-read -r stamp digest size < <(python3 - "$here/board.py" "$out" <<'PY'
-import hashlib, os, sys
-board, out = sys.argv[1], sys.argv[2]
-stamp = hashlib.sha256(open(board, "rb").read()).hexdigest()[:12]
+read -r stamp digest size < <(python3 - "$out" <<'PY'
+import hashlib, os, sys, zipfile
+out = sys.argv[1]
+with zipfile.ZipFile(out) as z:
+    stamp = hashlib.sha256(z.read("board.py")).hexdigest()[:12]
 digest = hashlib.sha256(open(out, "rb").read()).hexdigest()
 print(stamp, digest, os.path.getsize(out))
 PY

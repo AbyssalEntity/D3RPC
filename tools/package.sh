@@ -41,7 +41,7 @@ stage_drop()
        "$root/tools/install.sh" "$root/tools/overlay.py" "$out/tools/"
     chmod +x "$out/tools/"*.sh "$out/tools/d3rpc.py" "$out/tools/overlay.py"
     if [ "$system" = "Windows" ]; then
-        cp "$root"/tools/windows/*.cmd "$root/tools/install.ps1" "$out/tools/"
+        cp "$root"/tools/windows/*.cmd "$root/tools/install.ps1" "$root/tools/install.cmd" "$out/tools/"
     fi
 
     "$python" "$here/make_manifest.py" --files "$out/files" --blocks "$out/blocks" \

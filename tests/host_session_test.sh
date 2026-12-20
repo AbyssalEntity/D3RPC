@@ -84,6 +84,12 @@ stop_server()
 }
 stop_server
 
+if grep -Eq '246810121416182022|upnp-ok|fp-host' "$work/client.log"; then
+    echo "FAIL: the client log contains private host data"
+    cat "$work/client.log"
+    exit 1
+fi
+
 python3 - "$work/requests.log" <<'PY'
 import hashlib
 import hmac
@@ -126,41 +132,65 @@ for request in requests:
         stops.append(json.loads(request["body"]))
     elif path == "/host/join":
         joins.append(json.loads(request["body"]))
-if len(starts) != 2:
-    problems.append("wanted 2 starts, got %d" % len(starts))
-if len(stops) != 2:
-    problems.append("wanted 2 stops, got %d" % len(stops))
+OWNER = "b7ce872da9424b9a41a1c2fe53be11a691b45d1641b13ff3e48a8acca2dd9bb3"
+if len(starts) != 4:
+    problems.append("wanted 4 starts, got %d" % len(starts))
+if len(stops) != 4:
+    problems.append("wanted 4 stops, got %d" % len(stops))
 if not heartbeats:
     problems.append("the heartbeat thread sent nothing")
-if len(joins) != 2:
-    problems.append("wanted 2 join requests, got %d" % len(joins))
+if len(joins) != 6:
+    problems.append("wanted 6 join requests, got %d" % len(joins))
 if starts:
     first = starts[0]
     want = {
-        "user": "246810121416182022",
+        "owner": OWNER,
         "name": "My Host",
         "address": "192.0.2.5",
         "port": 6112,
         "key": "server-key",
         "fingerprint": "fp-host",
-        "upnp": "upnp-ok",
         "invites": True,
-        "passcode": "pw",
     }
     if first != want:
         problems.append("first start body is %r" % (first,))
+for start in starts:
+    if "user" in start or "upnp" in start or start.get("owner") != OWNER:
+        problems.append("start body has a legacy field or wrong owner: %r" % (start,))
 if len(starts) > 1:
     second = starts[1]
     if second.get("invites") is not False or "passcode" in second:
         problems.append("invites-off start body is %r" % (second,))
+if len(starts) > 2:
+    third = starts[2]
+    if third.get("invites") is not True or third.get("passcode") != "pw":
+        problems.append("passcode-on start body is %r" % (third,))
+if len(starts) > 3:
+    fourth = starts[3]
+    if fourth.get("invites") is not True or "passcode" in fourth:
+        problems.append("passcode-off start body is %r" % (fourth,))
 if heartbeats:
-    if heartbeats[0].get("session") != "sess-1":
-        problems.append("heartbeat used session %r" % heartbeats[0].get("session"))
+    if heartbeats[0].get("session") != "sess-1" or heartbeats[0].get("owner") != OWNER:
+        problems.append("heartbeat body is %r" % (heartbeats[0],))
+for beat in heartbeats:
+    if "user" in beat or "upnp" in beat:
+        problems.append("heartbeat has a legacy field: %r" % (beat,))
+for stop in stops:
+    if stop.get("owner") != OWNER or "user" in stop or "upnp" in stop:
+        problems.append("stop body is %r" % (stop,))
 if joins:
-    if joins[0].get("code") != "GOOD" or joins[0].get("user") != "246810121416182022":
+    if joins[0].get("code") != "GOOD" or joins[0].get("owner") != OWNER or "user" in joins[0]:
         problems.append("good join body is %r" % (joins[0],))
-    if joins[1].get("code") != "NOPE":
-        problems.append("unknown join body is %r" % (joins[1],))
+    if joins[1].get("code") != "NOPW" or joins[1].get("owner") != OWNER:
+        problems.append("no-passcode join body is %r" % (joins[1],))
+    if joins[2].get("code") != "NOPE" or joins[2].get("owner") != OWNER:
+        problems.append("unknown join body is %r" % (joins[2],))
+    if joins[3].get("code") != "BAD" or joins[3].get("owner") != OWNER:
+        problems.append("bad-details join body is %r" % (joins[3],))
+    if joins[4].get("code") != "NOFP" or joins[4].get("owner") != OWNER:
+        problems.append("missing-fingerprint join body is %r" % (joins[4],))
+    if joins[5].get("code") != "OFF" or joins[5].get("owner") != OWNER:
+        problems.append("invites-off join body is %r" % (joins[5],))
 if problems:
     print("FAIL: " + "; ".join(problems))
     sys.exit(1)

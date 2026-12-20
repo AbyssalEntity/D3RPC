@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 import argparse
 import asyncio
+import base64
+import datetime
 import hashlib
 import hmac
 import json
@@ -45,13 +47,23 @@ HOST_KEY_HEADER = "X-Host-Key"
 HOST_TIME_HEADER = "X-Host-Time"
 HOST_SIGNATURE_HEADER = "X-Host-Signature"
 HOST_SESSION = 120
+HOST_SESSION_MIN = 90
 HOST_CODE_LIFE = 300
 GUEST_CODE_LIFE = 120
+GUEST_CODES_PER_OWNER = 8
+GUEST_CODES_MAX = 500
 HOST_JOIN_RATE = 30
 HOST_JOIN_USER_RATE = 10
 HOST_CLEANUP_EVERY = 30
 HOST_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 PRIVACY_MAX = 2000
+SESSIONS_MAX = 2000
+SESSIONS_LIVE_MAX = SHEET_PLAYERS
+LFG_LIFE = 1800
+LFG_MAX_PER_GUILD = 50
+HELP_PREFIX = "d3rpc:help:"
+HELP_MENU_ID = HELP_PREFIX + "menu"
+HELP_BACK_ID = HELP_PREFIX + "list"
 
 KNOWN_LARGE = {"game", "act1", "act2", "act3", "act4", "act5"}
 KNOWN_SMALL = "diff_"
@@ -91,6 +103,28 @@ OTHER_O = {"type": 6, "name": "other", "description": "The second member to comp
 PRIVACY_O = {"type": 3, "name": "action", "description": "Hide, show, or check your data",
              "required": False,
              "choices": [{"name": n, "value": n} for n in ("hide", "show", "status")]}
+PRIVACY_SCOPE_O = {"type": 3, "name": "scope", "description": "All data or sheet data only",
+                   "required": False,
+                   "choices": [{"name": n, "value": n} for n in ("all", "sheet")]}
+FORGET_O = {"type": 5, "name": "confirm", "description": "Confirm the delete",
+            "required": False}
+RANKS_SORT_O = {"type": 3, "name": "sort", "description": "How to sort saved ranks",
+                "required": False,
+                "choices": [{"name": s, "value": s} for s in ("paragon", "rift")]}
+SEASON_O = {"type": 4, "name": "season", "description": "Only this season (0 for all)",
+            "required": False, "min_value": 0, "max_value": 1000}
+SESSION_MEMBER_O = {"type": 6, "name": "member", "description": "The member to look at",
+                     "required": False}
+LFG_ACTION_O = {"type": 3, "name": "action", "description": "List, open, or close a request",
+                "required": False,
+                "choices": [{"name": n, "value": n} for n in ("list", "open", "close")]}
+LFG_TIER_O = {"type": 4, "name": "tier", "description": "Greater Rift target",
+              "required": False, "min_value": 1, "max_value": 150}
+LFG_NOTE_O = {"type": 3, "name": "note", "description": "Short note (80 characters at most)",
+              "required": False, "max_length": 80}
+HOST_SHARE_O = {"type": 3, "name": "share", "description": "Show your join code to /lfg here",
+                "required": False,
+                "choices": [{"name": n, "value": n} for n in ("on", "off")]}
 CLASS_O = {"type": 3, "name": "class", "description": "Only this class", "required": False,
            "choices": [{"name": c, "value": c} for c in
                        ("Barbarian", "Crusader", "Demon Hunter", "Monk", "Witch Doctor", "Wizard",
@@ -127,6 +161,8 @@ ENV = {
     "BOARD_HOST_KEY": "host_key",
     "BOARD_HOST_SESSION": "host_session",
     "BOARD_HOST_INVITES": "host_invites",
+    "BOARD_HOST_PASSCODE": "host_passcode",
+    "BOARD_DATA_KEY": "data_key",
 }
 
 def number(cfg, name, default, low):
@@ -163,6 +199,168 @@ def as_dict(value):
 
 def as_list(value):
     return value if isinstance(value, list) else []
+
+def ascii_id(value, most=20):
+    if isinstance(value, bool) or value is None:
+        return ""
+    text = str(value).strip()
+    if not re.fullmatch(r"[0-9]{1,%d}" % most, text):
+        return ""
+    return text
+
+def json_loads(text):
+    try:
+        return json.loads(text)
+    except (TypeError, ValueError, UnicodeError, RecursionError):
+        return None
+
+def json_body(raw):
+    try:
+        text = raw.decode("utf-8")
+    except (AttributeError, UnicodeError):
+        return None
+    return json_loads(text)
+
+def _as_bytes(value):
+    if isinstance(value, bytes):
+        return value
+    text = str(value or "")
+    try:
+        return text.encode("utf-8")
+    except UnicodeError:
+        return text.encode("utf-8", "replace")
+
+def derive_key(secret, label):
+    secret = _as_bytes(secret)
+    label = _as_bytes(label)
+    if not secret:
+        return b""
+    prk = hmac.new(b"d3rpc-hkdf-salt-v1", secret, hashlib.sha256).digest()
+    out = b""
+    last = b""
+    counter = 1
+    while len(out) < 32:
+        last = hmac.new(prk, last + label + bytes([counter]), hashlib.sha256).digest()
+        out += last
+        counter += 1
+    return out[:32]
+
+def _rotl32(value, count):
+    return ((value << count) & 0xFFFFFFFF) | (value >> (32 - count))
+
+def _chacha20_block(key, counter, nonce):
+    state = [0x61707865, 0x3320646E, 0x79622D32, 0x6B206574]
+    state += [int.from_bytes(key[i:i + 4], "little") for i in range(0, 32, 4)]
+    state += [counter & 0xFFFFFFFF]
+    state += [int.from_bytes(nonce[i:i + 4], "little") for i in range(0, 12, 4)]
+    work = list(state)
+
+    def quarter(a, b, c, d):
+        work[a] = (work[a] + work[b]) & 0xFFFFFFFF
+        work[d] = _rotl32(work[d] ^ work[a], 16)
+        work[c] = (work[c] + work[d]) & 0xFFFFFFFF
+        work[b] = _rotl32(work[b] ^ work[c], 12)
+        work[a] = (work[a] + work[b]) & 0xFFFFFFFF
+        work[d] = _rotl32(work[d] ^ work[a], 8)
+        work[c] = (work[c] + work[d]) & 0xFFFFFFFF
+        work[b] = _rotl32(work[b] ^ work[c], 7)
+
+    for _ in range(10):
+        quarter(0, 4, 8, 12)
+        quarter(1, 5, 9, 13)
+        quarter(2, 6, 10, 14)
+        quarter(3, 7, 11, 15)
+        quarter(0, 5, 10, 15)
+        quarter(1, 6, 11, 12)
+        quarter(2, 7, 8, 13)
+        quarter(3, 4, 9, 14)
+    return b"".join(((work[i] + state[i]) & 0xFFFFFFFF).to_bytes(4, "little")
+                    for i in range(16))
+
+def _chacha20_xor(key, nonce, data, counter=1):
+    out = bytearray(len(data))
+    offset = 0
+    while offset < len(data):
+        block = _chacha20_block(key, counter, nonce)
+        chunk = data[offset:offset + 64]
+        for at, byte in enumerate(chunk):
+            out[offset + at] = byte ^ block[at]
+        offset += 64
+        counter += 1
+    return bytes(out)
+
+def _poly1305_mac(key, data):
+    r = int.from_bytes(key[:16], "little") & 0x0FFFFFFC0FFFFFFC0FFFFFFC0FFFFFFF
+    s = int.from_bytes(key[16:32], "little")
+    prime = (1 << 130) - 5
+    acc = 0
+    for offset in range(0, len(data), 16):
+        block = data[offset:offset + 16]
+        acc = ((acc + int.from_bytes(block + b"\x01", "little")) * r) % prime
+    acc = (acc + s) & ((1 << 128) - 1)
+    return acc.to_bytes(16, "little")
+
+def _pad16(data):
+    return data + b"\x00" * ((16 - len(data) % 16) % 16)
+
+def _aead_seal(key, nonce, plaintext, aad):
+    poly = _chacha20_block(key, 0, nonce)[:32]
+    cipher = _chacha20_xor(key, nonce, plaintext, 1)
+    mac_data = (_pad16(aad) + _pad16(cipher) + len(aad).to_bytes(8, "little") +
+                len(cipher).to_bytes(8, "little"))
+    return cipher + _poly1305_mac(poly, mac_data)
+
+def _aead_open(key, nonce, sealed, aad):
+    if len(sealed) < 16:
+        return None
+    cipher, tag = sealed[:-16], sealed[-16:]
+    poly = _chacha20_block(key, 0, nonce)[:32]
+    mac_data = (_pad16(aad) + _pad16(cipher) + len(aad).to_bytes(8, "little") +
+                len(cipher).to_bytes(8, "little"))
+    if not hmac.compare_digest(tag, _poly1305_mac(poly, mac_data)):
+        return None
+    return _chacha20_xor(key, nonce, cipher, 1)
+
+def seal_text(text, secret, label):
+    key = derive_key(secret, label)
+    if not key:
+        return ""
+    nonce = secrets.token_bytes(12)
+    sealed = _aead_seal(key, nonce, _as_bytes(text), _as_bytes(label))
+    return base64.b64encode(nonce + sealed).decode("ascii")
+
+def open_text(token, secret, label):
+    key = derive_key(secret, label)
+    if not key or not isinstance(token, str):
+        return None
+    try:
+        raw = base64.b64decode(token.encode("ascii"), validate=True)
+    except (ValueError, UnicodeEncodeError):
+        return None
+    if len(raw) < 28:
+        return None
+    plain = _aead_open(key, raw[:12], raw[12:], _as_bytes(label))
+    if plain is None:
+        return None
+    try:
+        return plain.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+def owner_tag(user_id):
+    user = ascii_id(user_id)
+    if not user:
+        return ""
+    return hashlib.sha256(b"d3rpc-owner-v1:" + user.encode("ascii")).hexdigest()
+
+def owner_of(body):
+    body = as_dict(body)
+    owner = body.get("owner")
+    if isinstance(owner, str):
+        owner = owner.strip().lower()
+        if re.fullmatch(r"[0-9a-f]{64}", owner):
+            return owner
+    return owner_tag(body.get("user"))
 
 def read_config(path):
     cfg = {}
@@ -264,8 +462,8 @@ def facts_of(card):
     return facts
 
 def option(options, name, default=None):
-    for held in options or []:
-        if held.get("name") == name:
+    for held in as_list(options):
+        if isinstance(held, dict) and held.get("name") == name:
             return held.get("value")
     return default
 
@@ -332,6 +530,11 @@ HELP = {
                  "the card it found with its two lines, or every activity it kept when there is "
                  "no card. It also shows whether a sheet is present, with its age and item "
                  "count. Always only to you. Use it when a card or sheet does not show."),
+    "diagnose": ("check your card, sheet and bot status, only to you", [],
+                 "**/diagnose** — check your own D3RPC state: the bot build and uptime, whether "
+                 "your Discord card was seen, whether a fresh sheet arrived, your privacy state, "
+                 "and which bot endpoints are configured. It never shows keys, tokens or another "
+                 "member's data. Always only to you."),
     "who": ("one member's card", [MEMBER_O, PUBLIC_O],
             "**/who member: @name** — one member's line only. It is quiet by default; add "
             "`public: true` to show it to the channel."),
@@ -339,6 +542,11 @@ HELP = {
                "**/player member: @name** — that member's player information: where they are, "
                "hero, difficulty, mission, group, stats and gear when the mod sends them. "
                "Quiet by default."),
+    "session": ("a member's current session and weekly totals", [SESSION_MEMBER_O, PUBLIC_O],
+                "**/session member: @name** — the current session from the newest sheet: hero, "
+                "monsters, elites, gold picked up, currency, hero play time, and the time the bot "
+                "has watched. It also shows a short weekly total from Monday 00:00 UTC. Party "
+                "names are never kept. Quiet by default."),
     "gear": ("one member's gear list", [MEMBER_O, PUBLIC_O],
              "**/gear member: @name** — the full gear list from the newest sheet, with "
              "Ancient, Primal and quality marks. Quiet by default."),
@@ -348,13 +556,15 @@ HELP = {
     "compare": ("compare two members", [MEMBER_O, OTHER_O, PUBLIC_O],
                 "**/compare member: @a other: @b** — compare two members by card, Paragon, "
                 "damage, toughness and stats when sheets are fresh. Quiet by default."),
-    "privacy": ("hide or show your data in bot answers", [PRIVACY_O],
-                "**/privacy action: hide** — hide your card, sheet and saved ranks from bot "
-                "answers. Use `action: show` to return, or `action: status` to check. "
+    "privacy": ("hide or show your data in bot answers", [PRIVACY_O, PRIVACY_SCOPE_O],
+                "**/privacy action: hide** — hide your card, sheet, session totals and saved "
+                "ranks from bot answers. Add `scope: sheet` to hide only sheet data while your "
+                "card stays visible. Use `action: show` to return, or `action: status` to check. "
                 "Always only to you."),
-    "forget-me": ("delete your sheet and saved ranks", [],
-                  "**/forget-me** — delete your fresh sheet and saved ranks, and hide you "
-                  "from bot answers. Always only to you."),
+    "forget-me": ("delete your sheet, session totals and saved ranks", [FORGET_O],
+                  "**/forget-me** — without `confirm: true`, only says what would be deleted. "
+                  "With `confirm: true`, deletes your fresh sheet, session totals and saved "
+                  "ranks, and hides you from bot answers. Always only to you."),
     "me": ("your own card, only to you", [],
            "**/me** — your own line, as other members see it. Always only to you. If it says "
            "you are not playing, Discord is not sharing your card here: see the note in /help."),
@@ -364,32 +574,46 @@ HELP = {
             "(full name or short), `mode` (hardcore or softcore), `paragon` (a minimum), "
             "`rift: true` (in a Greater Rift now), and `sort` (paragon, level, name, damage, "
             "toughness, playtime or rift). Quiet by default."),
-    "ranks": ("saved hardcore and softcore ranks across servers", [RANKS_O, CLASS_O, PUBLIC_O],
-              "**/ranks mode: softcore** — the saved Paragon ranks from every server the bot "
-              "is in. Pick `softcore` (the default) or `hardcore`, and add `class` to filter. "
-              "The bot keeps the name, class, level and Paragon of each card it has seen, so "
-              "offline players stay. Quiet by default."),
+    "ranks": ("saved hardcore and softcore ranks across servers",
+              [RANKS_O, CLASS_O, RANKS_SORT_O, SEASON_O, PUBLIC_O],
+              "**/ranks mode: softcore** — the saved ranks from every server the bot is in. "
+              "Pick `softcore` (the default) or `hardcore`, add `class` to filter, `season` to "
+              "pick one season, and `sort` (`paragon` or `rift`). The bot keeps the name, class, "
+              "level, Paragon, season and best and last Greater Rift tier it has seen, so offline "
+              "players stay. Quiet by default."),
+    "lfg": ("look for a group or show shared servers here",
+            [LFG_ACTION_O, CLASS_O, MODE_O, LFG_TIER_O, LFG_NOTE_O, PRIVATE_O],
+            "**/lfg action: open** — open a looking-for-group request in this server for 30 "
+            "minutes. Add `class`, `mode`, `tier` and a short `note` to match players. "
+            "`action: list` (the default) shows open requests and hosts who shared a join code "
+            "with `/host share: on`. `action: close` removes your request. This answer is "
+            "visible in the channel by default; add `private: true` to keep it to yourself. "
+            "The bot never posts on its own."),
     "ping": ("the bot's build, up time and Discord's answer time", [PUBLIC_O],
              "**/ping** — the bot's build stamp, the time it has been up and the time Discord "
              "takes to answer one small request. Quiet by default."),
     "invite": ("the link that adds the bot to another server", [],
                "**/invite** — the link that adds the bot to another server, with the right "
                "permissions. Only to you."),
-    "host": ("show your online server session", [HOST_O],
+    "host": ("show your online server session", [HOST_O, HOST_SHARE_O],
              "**/host** — show whether your online server session is live, with its name, "
-             "address, fingerprint and join code. Always only to you."),
+             "address, fingerprint and join code. Add `share: on` to show only its name and "
+             "join code to `/lfg` in this server, or `share: off` to stop. Always only to you."),
     "join": ("join a host's online server with a join code", [CODE_O],
              "**/join code: K7M2Q9** — use the host's join code to get a one-time game code. "
              "The reply is only to you and has no passcode. Type the game code in the game's "
              "Network Settings > Join with bot code."),
     "help": ("this list, or one page for one command", [HELP_O, PRIVATE_O],
-             "**/help** — this list. Pick a command in `command:` for its full page."),
+             "**/help** — this list with a menu of every command page. Pick a command in "
+             "`command:` for its full page. The list is only to you; add `private: true` "
+             "to keep a command page to yourself."),
 }
 
-MARK = {"board": "🎲", "online": "🌐", "presence": "🔍", "who": "👤", "player": "📋",
-        "gear": "🛡️", "skills": "✨", "compare": "⚖️", "privacy": "🔒", "forget-me": "🧹",
-        "me": "🪪", "top": "🏆", "ranks": "🏅", "ping": "📡", "invite": "🔗",
-        "host": "🖥️", "join": "🎟️", "help": "🧾"}
+MARK = {"board": "🎲", "online": "🌐", "presence": "🔍", "diagnose": "🩺", "who": "👤",
+        "player": "📋", "session": "⏱️", "gear": "🛡️", "skills": "✨", "compare": "⚖️",
+        "privacy": "🔒", "forget-me": "🧹", "me": "🪪", "top": "🏆", "ranks": "🏅",
+        "lfg": "🤝", "ping": "📡", "invite": "🔗", "host": "🖥️", "join": "🎟️",
+        "help": "🧾"}
 PAGE = "📖"
 
 NAMES = list(HELP)
@@ -418,7 +642,7 @@ def ranked(mark, rows, title, empty="nobody is playing right now."):
                                for at, (name, card, _) in enumerate(rows)], empty)
 
 def top_text(players, sort="paragon", app=DEFAULT_APP, wanted_class="", hardcore=None,
-             minimum=0, rift_only=False, hidden=None, sheets=None):
+             minimum=0, rift_only=False, hidden=None, sheets=None, sheet_hidden=None):
     wanted = class_name(wanted_class) or clean_text(wanted_class, 40)
     hidden = hidden or set()
 
@@ -444,7 +668,11 @@ def top_text(players, sort="paragon", app=DEFAULT_APP, wanted_class="", hardcore
         if keep(user_id, facts):
             rows.append((name, card, facts, str(user_id)))
 
+    sheet_hidden = sheet_hidden or set()
+
     def sheet_number(user_id, key):
+        if str(user_id) in sheet_hidden:
+            return 0
         sheet = fresh_sheet(sheets, user_id) if sheets is not None else None
         return (sheet or {}).get(key) or 0
 
@@ -514,7 +742,7 @@ def _private_member(mark, name, hidden, user_id):
     return ""
 
 def compare_text(players, members, guild_id, user_a, user_b, app=DEFAULT_APP,
-                 sheets=None, hidden=None):
+                 sheets=None, hidden=None, sheet_hidden=None):
     mark = MARK["compare"]
     lines = []
     for user_id in (str(user_a or ""), str(user_b or "")):
@@ -529,7 +757,8 @@ def compare_text(players, members, guild_id, user_a, user_b, app=DEFAULT_APP,
                 lines.append("**%s** — is not in this server." % name)
             continue
         line = row_of(name, card)
-        sheet = fresh_sheet(sheets, user_id) if sheets is not None else None
+        sheet = (fresh_sheet(sheets, user_id)
+                 if sheets is not None and str(user_id) not in (sheet_hidden or set()) else None)
         if sheet:
             bits = []
             for key, label in (("damage", "Damage"), ("toughness", "Toughness"),
@@ -543,13 +772,16 @@ def compare_text(players, members, guild_id, user_a, user_b, app=DEFAULT_APP,
         lines.append(line)
     return panel(mark, "Diablo III — compare", lines)
 
-def gear_text(players, members, guild_id, user_id, app=DEFAULT_APP, sheets=None, hidden=None):
+def gear_text(players, members, guild_id, user_id, app=DEFAULT_APP, sheets=None, hidden=None,
+              sheet_hidden=None):
     mark = MARK["gear"]
     name, _card, here = member_card(players, members, guild_id, user_id, app)
     if str(user_id) in (hidden or set()):
         return _private_member(mark, name, hidden, user_id)
     if not here:
         return "%s **%s** — is not in this server." % (mark, name)
+    if str(user_id) in (sheet_hidden or set()):
+        return "%s **%s** — keeps sheet data private." % (mark, name)
     sheet = fresh_sheet(sheets, user_id) if sheets is not None else None
     if not sheet:
         return panel(mark, "Diablo III — %s — gear" % name, [],
@@ -562,13 +794,16 @@ def gear_text(players, members, guild_id, user_id, app=DEFAULT_APP, sheets=None,
     return panel(mark, title, rows, empty="the sheet has no items.",
                  note="%d item%s" % (item_count, "" if item_count == 1 else "s"))
 
-def skills_text(players, members, guild_id, user_id, app=DEFAULT_APP, sheets=None, hidden=None):
+def skills_text(players, members, guild_id, user_id, app=DEFAULT_APP, sheets=None, hidden=None,
+                sheet_hidden=None):
     mark = MARK["skills"]
     name, _card, here = member_card(players, members, guild_id, user_id, app)
     if str(user_id) in (hidden or set()):
         return _private_member(mark, name, hidden, user_id)
     if not here:
         return "%s **%s** — is not in this server." % (mark, name)
+    if str(user_id) in (sheet_hidden or set()):
+        return "%s **%s** — keeps sheet data private." % (mark, name)
     sheet = fresh_sheet(sheets, user_id) if sheets is not None else None
     if not sheet:
         return panel(mark, "Diablo III — %s — skills" % name, [],
@@ -590,6 +825,7 @@ def skills_text(players, members, guild_id, user_id, app=DEFAULT_APP, sheets=Non
 def clean_text(value, most=40):
     if not isinstance(value, str):
         return ""
+    value = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", value)
     return " ".join(value.split())[:most]
 
 def clean_opt_number(value, most=1 << 40):
@@ -635,8 +871,8 @@ def sheet_of(body):
     if isinstance(version, bool) or not isinstance(version, int) or version < 1:
         return None
     v2 = version >= 2
-    user = str(body.get("user") or "")
-    if not user.isdigit() or len(user) > 20:
+    user = ascii_id(body.get("user"))
+    if not user:
         return None
     raw_items = body.get("items")
     if raw_items is None:
@@ -767,36 +1003,112 @@ def fresh_sheet(sheets, user_id, now=None):
 def default_state_path():
     return os.path.join(os.path.dirname(os.path.abspath(__file__)), RANKS_FILE)
 
-def trim_ranks(ranks, limit=RANKS_MAX):
-    if len(ranks) <= limit:
+def trim_records(records, limit):
+    if not isinstance(records, dict) or len(records) <= limit:
         return False
-    keep = sorted(ranks.items(), key=lambda kv: (-int(kv[1].get("last_seen") or 0), str(kv[0])))[:limit]
-    ranks.clear()
-    ranks.update(dict(keep))
+    keep = sorted(records.items(), key=lambda kv: (-int((kv[1] or {}).get("last_seen") or 0),
+                                                   str(kv[0])))[:limit]
+    records.clear()
+    records.update(dict(keep))
     return True
 
-def keep_bad_ranks(path):
+def trim_ranks(ranks, limit=RANKS_MAX):
+    return trim_records(ranks, limit)
+
+def keep_bad_file(path, label):
     bad = path + ".bad"
     try:
         os.replace(path, bad)
-        print("board: kept the unreadable ranks file as %s" % bad, flush=True)
+        try:
+            os.chmod(bad, 0o600)
+        except OSError:
+            pass
+        print("board: kept the unreadable %s file as %s" % (label, bad), flush=True)
     except OSError:
         pass
 
-def load_ranks(path):
+RANKS_LABEL = b"d3rpc-ranks-v1"
+PRIVACY_LABEL = b"d3rpc-privacy-v1"
+SESSIONS_LABEL = b"d3rpc-sessions-v1"
+HOST_SESSION_LABEL = b"d3rpc-host-session-v1"
+
+def read_sealed_file(path, data_key, label, what, empty):
     if not path or not os.path.isfile(path):
-        return {}
+        return None, False
     try:
         with open(path, encoding="utf-8") as f:
-            body = json.load(f)
-    except (OSError, ValueError, TypeError) as error:
-        print("board: cannot read the ranks file (%s); starting with no saved ranks" % error,
+            raw = f.read()
+    except (OSError, UnicodeError) as error:
+        print("board: cannot read the %s file (%s); starting with %s" % (what, error, empty),
               flush=True)
-        keep_bad_ranks(path)
+        keep_bad_file(path, what)
+        return None, False
+    body = json_loads(raw)
+    if body is None:
+        print("board: the %s file is not valid JSON; starting with %s" % (what, empty), flush=True)
+        keep_bad_file(path, what)
+        return None, False
+    encrypted = isinstance(body, dict) and body.get("version") == 2 and isinstance(body.get("encrypted"), str)
+    if encrypted:
+        text = open_text(body["encrypted"], data_key, label)
+        if text is None:
+            print("board: cannot unlock the %s file (wrong or missing data key); "
+                  "starting with %s" % (what, empty), flush=True)
+            keep_bad_file(path, what)
+            return None, False
+        body = json_loads(text)
+        if body is None:
+            print("board: the %s file has an unknown shape; starting with %s" % (what, empty),
+                  flush=True)
+            keep_bad_file(path, what)
+            return None, False
+    return body, encrypted
+
+def write_sealed_file(path, data_key, label, what, build):
+    if not path:
+        return False
+    if not data_key:
+        print("board: cannot save the %s file (no data key); not writing plaintext" % what, flush=True)
+        return False
+    try:
+        base = build()
+        raw = json.dumps(base, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+        sealed = seal_text(raw, data_key, label)
+        if not sealed:
+            raise ValueError("empty sealed data")
+        data = {"version": 2, "encrypted": sealed}
+    except (TypeError, ValueError, UnicodeError) as error:
+        print("board: cannot encode the %s file (%s)" % (what, error), flush=True)
+        return False
+    folder = os.path.dirname(os.path.abspath(path))
+    try:
+        if folder:
+            os.makedirs(folder, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".tmp.", dir=folder or ".")
+    except OSError as error:
+        print("board: cannot save the %s file (%s)" % (what, error), flush=True)
+        return False
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+        os.replace(tmp, path)
+        return True
+    except (OSError, TypeError, ValueError, UnicodeError) as error:
+        print("board: cannot save the %s file (%s)" % (what, error), flush=True)
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        return False
+
+def load_ranks(path, data_key=""):
+    body, encrypted = read_sealed_file(path, data_key, RANKS_LABEL, "ranks", "no saved ranks")
+    if body is None:
         return {}
-    if not isinstance(body, dict) or body.get("version") != 1 or not isinstance(body.get("players"), dict):
+    if (not isinstance(body, dict) or body.get("version") not in (1, 2)
+            or not isinstance(body.get("players"), dict)):
         print("board: the ranks file has an unknown shape; starting with no saved ranks", flush=True)
-        keep_bad_ranks(path)
+        keep_bad_file(path, "ranks")
         return {}
     ranks = {}
     for entry_id, raw in body["players"].items():
@@ -806,15 +1118,16 @@ def load_ranks(path):
         want_hardcore = None
         if ":" in entry_id:
             user_id, _, mode = entry_id.partition(":")
-            if not user_id.isdigit() or len(user_id) > 20 or mode not in ("s", "h"):
+            if not ascii_id(user_id) or mode not in ("s", "h"):
                 continue
             key = entry_id
             want_hardcore = mode == "h"
         else:
-            if not entry_id.isdigit() or len(entry_id) > 20:
+            if not ascii_id(entry_id):
                 continue
         if any(isinstance(raw.get(key_name), float) and not math.isfinite(raw.get(key_name))
-               for key_name in ("level", "paragon", "last_seen")):
+               for key_name in ("level", "paragon", "last_seen", "season",
+                                "rift_best", "rift_last")):
             continue
         name = clean_text(raw.get("name"), 40)
         cls = class_name(raw.get("class") if isinstance(raw.get("class"), str) else "")
@@ -830,35 +1143,27 @@ def load_ranks(path):
             continue
         if key is None:
             key = "%s:%s" % (entry_id, "h" if hardcore else "s")
-        ranks[key] = {"name": name, "class": cls, "level": level, "paragon": paragon,
-                      "hardcore": hardcore, "last_seen": int(last_seen)}
+        rec = {"name": name, "class": cls, "level": level, "paragon": paragon,
+               "hardcore": hardcore, "last_seen": int(last_seen)}
+        season = clean_number(raw.get("season"), 1000)
+        if season:
+            rec["season"] = season
+        rift_best = clean_number(raw.get("rift_best"), 150)
+        rift_last = clean_number(raw.get("rift_last"), 150)
+        if rift_best:
+            rec["rift_best"] = max(rift_best, rift_last)
+        if rift_last:
+            rec["rift_last"] = rift_last
+        ranks[key] = rec
     trim_ranks(ranks)
+    if (not encrypted or body.get("version") == 1) and data_key:
+        save_ranks(ranks, path, data_key)
     return ranks
 
-def save_ranks(ranks, path):
-    if not path:
-        return False
-    data = {"version": 1, "players": {key: dict(rec) for key, rec in sorted(ranks.items())}}
-    folder = os.path.dirname(os.path.abspath(path))
-    try:
-        if folder:
-            os.makedirs(folder, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".tmp.", dir=folder or ".")
-    except OSError as error:
-        print("board: cannot save the ranks file (%s)" % error, flush=True)
-        return False
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
-        os.replace(tmp, path)
-        return True
-    except (OSError, TypeError, ValueError) as error:
-        print("board: cannot save the ranks file (%s)" % error, flush=True)
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        return False
+def save_ranks(ranks, path, data_key=""):
+    return write_sealed_file(
+        path, data_key, RANKS_LABEL, "ranks",
+        lambda: {"version": 2, "players": {key: dict(rec) for key, rec in sorted(ranks.items())}})
 
 def privacy_path(state_path):
     if not state_path:
@@ -866,49 +1171,40 @@ def privacy_path(state_path):
     root, ext = os.path.splitext(state_path)
     return root + ".privacy" + (ext or ".json")
 
-def load_privacy(path):
-    if not path or not os.path.isfile(path):
-        return set()
-    try:
-        with open(path, encoding="utf-8") as f:
-            body = json.load(f)
-    except (OSError, ValueError, TypeError):
-        return set()
+def load_privacy_state(path, data_key=""):
+    body, encrypted = read_sealed_file(path, data_key, PRIVACY_LABEL, "privacy", "no hidden members")
+    if body is None:
+        return set(), set()
     if not isinstance(body, dict) or body.get("version") != 1:
-        return set()
+        print("board: the privacy file has an unknown shape; starting with no hidden members", flush=True)
+        keep_bad_file(path, "privacy")
+        return set(), set()
     hidden = set()
+    sheet_hidden = set()
     for entry in as_list(body.get("hidden"))[:PRIVACY_MAX]:
-        if isinstance(entry, str) and entry.isdigit() and len(entry) <= 20:
+        if isinstance(entry, str) and ascii_id(entry):
             hidden.add(entry)
+    for entry in as_list(body.get("sheet_hidden"))[:PRIVACY_MAX]:
+        if isinstance(entry, str) and ascii_id(entry):
+            sheet_hidden.add(entry)
+    if not encrypted and data_key:
+        save_privacy(hidden, path, data_key, sheet_hidden)
+    return hidden, sheet_hidden
+
+def load_privacy(path, data_key=""):
+    hidden, _sheet_hidden = load_privacy_state(path, data_key)
     return hidden
 
-def save_privacy(hidden, path):
-    if not path:
-        return False
-    data = {"version": 1, "hidden": sorted(hidden or ())[:PRIVACY_MAX]}
-    folder = os.path.dirname(os.path.abspath(path))
-    try:
-        if folder:
-            os.makedirs(folder, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".tmp.", dir=folder or ".")
-    except OSError as error:
-        print("board: cannot save the privacy file (%s)" % error, flush=True)
-        return False
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
-        os.replace(tmp, path)
-        return True
-    except (OSError, TypeError, ValueError) as error:
-        print("board: cannot save the privacy file (%s)" % error, flush=True)
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        return False
+def save_privacy(hidden, path, data_key="", sheet_hidden=None):
+    hidden = hidden or set()
+    sheet_hidden = sheet_hidden or set()
+    return write_sealed_file(
+        path, data_key, PRIVACY_LABEL, "privacy",
+        lambda: {"version": 1, "hidden": sorted(hidden)[:PRIVACY_MAX],
+                 "sheet_hidden": sorted(sheet_hidden)[:PRIVACY_MAX]})
 
 def forget_ranks(ranks, user_id):
-    user_id = str(user_id or "")
+    user_id = ascii_id(user_id)
     if not user_id or not isinstance(ranks, dict):
         return False
     remove = [key for key in ranks if str(key).split(":", 1)[0] == user_id]
@@ -916,9 +1212,9 @@ def forget_ranks(ranks, user_id):
         del ranks[key]
     return bool(remove)
 
-def update_ranks(ranks, user_id, name, card, now=None):
-    user_id = str(user_id or "")
-    if not user_id.isdigit() or len(user_id) > 20 or card is None:
+def update_ranks(ranks, user_id, name, card, now=None, sheet=None):
+    user_id = ascii_id(user_id)
+    if not user_id or card is None:
         return False
     facts = facts_of(card)
     if not (facts["class"] or facts["level"] or facts["paragon"] or facts["hardcore"]):
@@ -933,8 +1229,24 @@ def update_ranks(ranks, user_id, name, card, now=None):
            "hardcore": bool(facts["hardcore"]), "last_seen": int(now)}
     key = "%s:%s" % (user_id, "h" if rec["hardcore"] else "s")
     old = ranks.get(key)
-    changed = old is None or any(old.get(key_name) != rec[key_name]
-                                 for key_name in ("name", "class", "level", "paragon", "hardcore"))
+    if isinstance(old, dict):
+        if old.get("season"):
+            rec["season"] = int(old["season"])
+        if old.get("rift_best"):
+            rec["rift_best"] = int(old["rift_best"])
+        if old.get("rift_last"):
+            rec["rift_last"] = int(old["rift_last"])
+    if sheet is not None and sheet.get("v") == 2:
+        season = clean_opt_number(sheet.get("season"), 1000)
+        if season:
+            rec["season"] = season
+    rift = min(max(int(facts.get("rift") or 0), 0), 150)
+    if rift:
+        rec["rift_best"] = max(rift, int(rec.get("rift_best") or 0))
+        rec["rift_last"] = rift
+    changed = old is None or any(old.get(key_name) != rec.get(key_name)
+                                 for key_name in ("name", "class", "level", "paragon", "hardcore",
+                                                  "season", "rift_best", "rift_last"))
     if changed:
         ranks[key] = rec
         trim_ranks(ranks)
@@ -945,6 +1257,22 @@ def update_ranks(ranks, user_id, name, card, now=None):
     if old_seen and rec["last_seen"] - old_seen < RANKS_SEEN_STEP:
         return False
     old["last_seen"] = rec["last_seen"]
+    return True
+
+def update_rank_season(ranks, user_id, sheet):
+    user_id = ascii_id(user_id)
+    if not user_id or not isinstance(ranks, dict) or not isinstance(sheet, dict):
+        return False
+    if sheet.get("v") != 2:
+        return False
+    season = clean_opt_number(sheet.get("season"), 1000)
+    if not season:
+        return False
+    key = "%s:%s" % (user_id, "h" if sheet.get("hardcore") is True else "s")
+    rec = ranks.get(key)
+    if not isinstance(rec, dict) or rec.get("season") == season:
+        return False
+    rec["season"] = season
     return True
 
 def sheet_status(sheets, user_id, now=None):
@@ -959,23 +1287,46 @@ def sheet_status(sheets, user_id, now=None):
         return "expired · %s · %s old" % (label, duration(age))
     return "%s · %s old" % (label, duration(age))
 
-def ranks_text(ranks, hardcore=False, hidden=None, wanted_class=""):
+def ranks_text(ranks, hardcore=False, hidden=None, wanted_class="", sort="paragon", season=0):
     word = "hardcore" if hardcore else "softcore"
     wanted = class_name(wanted_class) or clean_text(wanted_class, 40)
+    want_season = clean_opt_number(season, 1000) or 0
+    sort = "rift" if sort == "rift" else "paragon"
     title = "Diablo III — %s ranks" % word.capitalize()
     if wanted:
         title += " · %s" % wanted
+    if want_season:
+        title += " · Season %d" % want_season
+    if sort == "rift":
+        title += " · by Greater Rift"
     empty = "no %s players saved yet." % word
+    if want_season:
+        empty = "no season %d %s players saved yet." % (want_season, word)
     hidden = hidden or set()
     rows = [rec for key, rec in (ranks or {}).items()
             if bool(rec.get("hardcore")) == hardcore
             and str(key).split(":", 1)[0] not in hidden
-            and (not wanted or rec.get("class") == wanted)]
-    rows.sort(key=lambda rec: (-int(rec.get("paragon") or 0), -int(rec.get("level") or 0),
-                               str(rec.get("name") or "").lower()))
-    lines = ["%d. **%s** — %s · LVL %d · Paragon %d" % (
-        at, rec.get("name") or "?", rec.get("class") or "?", int(rec.get("level") or 0),
-        int(rec.get("paragon") or 0)) for at, rec in enumerate(rows, 1)]
+            and (not wanted or rec.get("class") == wanted)
+            and (not want_season or int(rec.get("season") or 0) == want_season)]
+    if sort == "rift":
+        rows.sort(key=lambda rec: (-int(rec.get("rift_best") or 0), -int(rec.get("paragon") or 0),
+                                   -int(rec.get("level") or 0),
+                                   str(rec.get("name") or "").lower()))
+    else:
+        rows.sort(key=lambda rec: (-int(rec.get("paragon") or 0), -int(rec.get("level") or 0),
+                                   str(rec.get("name") or "").lower()))
+
+    def row_line(at, rec):
+        line = "%d. **%s** — %s · LVL %d · Paragon %d" % (
+            at, rec.get("name") or "?", rec.get("class") or "?", int(rec.get("level") or 0),
+            int(rec.get("paragon") or 0))
+        if rec.get("season"):
+            line += " · S%d" % int(rec["season"])
+        if rec.get("rift_best"):
+            line += " · GR %d" % int(rec["rift_best"])
+        return line
+
+    lines = [row_line(at, rec) for at, rec in enumerate(rows, 1)]
     if not lines:
         return panel(MARK["ranks"], title, [], empty=empty)
     total = len(rows)
@@ -998,6 +1349,382 @@ def ranks_text(ranks, hardcore=False, hidden=None, wanted_class=""):
             return text
         count = shown if shown < count else count - 1
     return render(0, "")
+
+def week_key(now=None):
+    when = time.time() if now is None else float(now)
+    day = datetime.datetime.fromtimestamp(when, datetime.timezone.utc)
+    monday = day - datetime.timedelta(days=day.weekday())
+    return monday.strftime("%Y-%m-%d")
+
+def sessions_path(state_path):
+    if not state_path:
+        return ""
+    root, ext = os.path.splitext(state_path)
+    return root + ".sessions" + (ext or ".json")
+
+def trim_sessions(sessions, limit=SESSIONS_MAX):
+    return trim_records(sessions, limit)
+
+def load_sessions(path, data_key=""):
+    body, encrypted = read_sealed_file(path, data_key, SESSIONS_LABEL, "sessions",
+                                       "no session totals")
+    if body is None:
+        return {}
+    if (not isinstance(body, dict) or body.get("version") != 1
+            or not isinstance(body.get("players"), dict)):
+        print("board: the sessions file has an unknown shape; starting with no session totals",
+              flush=True)
+        keep_bad_file(path, "sessions")
+        return {}
+    sessions = {}
+    for user_id, raw in body["players"].items():
+        if not isinstance(user_id, str) or not ascii_id(user_id) or not isinstance(raw, dict):
+            continue
+        week = raw.get("week")
+        if not isinstance(week, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", week):
+            week = ""
+        if any(isinstance(raw.get(key), float) and not math.isfinite(raw.get(key))
+               for key in ("monsters", "elites", "gold", "last_seen")):
+            continue
+        rec = {"week": week,
+               "monsters": clean_number(raw.get("monsters"), 1 << 50),
+               "elites": clean_number(raw.get("elites"), 1 << 50),
+               "gold": clean_number(raw.get("gold"), 1 << 50),
+               "last_seen": clean_number(raw.get("last_seen"), 1 << 40)}
+        sessions[user_id] = rec
+    trim_sessions(sessions)
+    if not encrypted and data_key:
+        save_sessions(sessions, path, data_key)
+    return sessions
+
+def save_sessions(sessions, path, data_key=""):
+    return write_sealed_file(
+        path, data_key, SESSIONS_LABEL, "sessions",
+        lambda: {"version": 1, "players": {key: dict(rec)
+                                           for key, rec in sorted((sessions or {}).items())}})
+
+def forget_sessions(sessions, user_id):
+    user_id = ascii_id(user_id)
+    if not user_id or not isinstance(sessions, dict):
+        return False
+    return sessions.pop(user_id, None) is not None
+
+def note_session_sheet(sheet, live, weekly, now=None):
+    if not isinstance(sheet, dict) or sheet.get("v") != 2:
+        return False
+    user = sheet.get("user")
+    if not user:
+        return False
+    now = time.time() if now is None else float(now)
+    old = live.get(user) if isinstance(live, dict) else None
+    counts_in = sheet.get("session")
+    incoming = {}
+    if isinstance(counts_in, dict):
+        for key in ("monsters", "elites", "gold"):
+            if key in counts_in:
+                incoming[key] = clean_number(counts_in.get(key), 1 << 50)
+    hero = sheet.get("hero") or ""
+    old_counts = (old.get("counts") if isinstance(old, dict) else None) or {}
+    if not isinstance(old_counts, dict):
+        old_counts = {}
+    expired = old is None or now - float(old.get("sheet_at") or 0) > SHEET_LIFE
+    changed_hero = old is not None and old.get("hero") != hero
+    reset = old is not None and any(
+        key in incoming and key in old_counts and incoming[key] < int(old_counts[key] or 0)
+        for key in incoming)
+    keep_old = old is not None and not expired and not changed_hero and not reset
+    counts = dict(old_counts) if keep_old else {}
+    counts.update(incoming)
+    if isinstance(live, dict):
+        started = now if not keep_old else old.get("started_at", now)
+        live[user] = {"hero": hero, "started_at": float(started), "sheet_at": now,
+                      "counts": dict(counts)}
+        if len(live) > SESSIONS_LIVE_MAX:
+            for drop in sorted(live, key=lambda one: float(live[one].get("sheet_at") or 0))[
+                    :len(live) - SESSIONS_LIVE_MAX]:
+                live.pop(drop, None)
+    changed = False
+    if isinstance(weekly, dict) and counts:
+        week = week_key(now)
+        rec = weekly.get(user)
+        if not isinstance(rec, dict) or rec.get("week") != week:
+            rec = {"week": week, "monsters": 0, "elites": 0, "gold": 0, "last_seen": int(now)}
+            weekly[user] = rec
+            changed = True
+        prev = old_counts if keep_old else {}
+        for key, value in counts.items():
+            before = int(prev.get(key) or 0)
+            add = value - before if value >= before else value
+            if add > 0:
+                rec[key] = int(rec.get(key) or 0) + int(add)
+                changed = True
+        rec["last_seen"] = int(now)
+        trim_sessions(weekly)
+    return changed
+
+def session_text(players, members, guild_id, user_id, app=DEFAULT_APP, sheet=None,
+                 live=None, weekly=None, hidden=None, sheet_hidden=None, now=None):
+    mark = MARK["session"]
+    name, _card, here = member_card(players, members, guild_id, user_id, app)
+    if str(user_id) in (hidden or set()):
+        return _private_member(mark, name, hidden, user_id)
+    if not here:
+        return "%s **%s** — is not in this server." % (mark, name)
+    if str(user_id) in (sheet_hidden or set()):
+        return "%s **%s** — keeps sheet data private." % (mark, name)
+    title = "Diablo III — %s — session" % name
+    if sheet and sheet.get("hero"):
+        title = "Diablo III — %s (%s) — session" % (name, sheet["hero"])
+    if not sheet:
+        return panel(mark, title, [], empty="no fresh sheet from the mod yet.")
+    now = time.time() if now is None else float(now)
+    rows = []
+    if sheet.get("v") == 2:
+        hero = []
+        if sheet.get("class"):
+            hero.append(sheet["class"])
+        if sheet.get("level"):
+            hero.append("LVL %d" % sheet["level"])
+        if sheet.get("paragon"):
+            hero.append("Paragon %d" % sheet["paragon"])
+        if sheet.get("hardcore"):
+            hero.append("Hardcore")
+        if sheet.get("season"):
+            hero.append("Season %d" % sheet["season"])
+        if hero:
+            rows.append("**Hero** — " + " · ".join(hero))
+    if sheet.get("played_seconds"):
+        rows.append("**Hero play time** — %s" % duration(sheet["played_seconds"]))
+    held_live = (live or {}).get(str(user_id)) if isinstance(live, dict) else None
+    if isinstance(held_live, dict) and held_live.get("started_at"):
+        seen_for = max(0, int(now - float(held_live.get("started_at") or now)))
+        rows.append("**Watched this session** — %s" % duration(seen_for))
+    session = sheet.get("session") or {}
+    bits = []
+    if "monsters" in session:
+        bits.append("%d monsters" % int(session["monsters"]))
+    if "elites" in session:
+        bits.append("%d elites" % int(session["elites"]))
+    if "gold" in session:
+        bits.append("%s gold" % short_number(int(session["gold"])))
+    if bits:
+        rows.append("**Session** — " + " · ".join(bits))
+    currency = sheet.get("currency") or {}
+    bits = []
+    if "gold" in currency:
+        bits.append("Gold %s" % short_number(int(currency["gold"])))
+    if "blood_shards" in currency:
+        bits.append("Blood shards %s" % short_number(int(currency["blood_shards"])))
+    if bits:
+        rows.append("**Currency** — " + " · ".join(bits))
+    rec = (weekly or {}).get(str(user_id)) if isinstance(weekly, dict) else None
+    if isinstance(rec, dict) and rec.get("week") == week_key(now):
+        week_bits = ["%d monsters" % int(rec.get("monsters") or 0),
+                     "%d elites" % int(rec.get("elites") or 0),
+                     "%s gold" % short_number(int(rec.get("gold") or 0))]
+        rows.append("**This week** — " + " · ".join(week_bits))
+    return panel(mark, title, rows, empty="no session data in the newest sheet yet.",
+                 note="Weekly totals start Monday 00:00 UTC. Party names are never kept.")
+
+def clean_lfg(state, now=None):
+    now = time.time() if now is None else float(now)
+    if not isinstance(state, dict):
+        return
+    lfg = state.get("lfg") if isinstance(state.get("lfg"), dict) else {}
+    for guild_id in list(lfg):
+        reqs = lfg.get(guild_id)
+        if not isinstance(reqs, dict):
+            lfg.pop(guild_id, None)
+            continue
+        for user_id in list(reqs):
+            rec = reqs[user_id]
+            if not isinstance(rec, dict) or float(rec.get("expires") or 0) <= now:
+                reqs.pop(user_id, None)
+        if not reqs:
+            lfg.pop(guild_id, None)
+    state["lfg"] = lfg
+    shares = state.get("host_shares") if isinstance(state.get("host_shares"), dict) else {}
+    sessions = state.get("sessions") if isinstance(state.get("sessions"), dict) else {}
+    codes = state.get("host_codes") if isinstance(state.get("host_codes"), dict) else {}
+    for session_id in list(shares):
+        share = shares[session_id]
+        if not isinstance(share, dict):
+            shares.pop(session_id, None)
+            continue
+        code = share.get("code") or ""
+        entry = codes.get(code) if code else None
+        if (float(share.get("expires") or 0) <= now or session_id not in sessions
+                or not isinstance(entry, dict) or entry.get("session") != session_id
+                or float(entry.get("expires") or 0) <= now):
+            shares.pop(session_id, None)
+    state["host_shares"] = shares
+
+def forget_lfg(state, user_id):
+    if not isinstance(state, dict) or not user_id:
+        return
+    lfg = state.get("lfg") if isinstance(state.get("lfg"), dict) else {}
+    for reqs in lfg.values():
+        if isinstance(reqs, dict):
+            reqs.pop(user_id, None)
+    state["lfg"] = lfg
+    owner = owner_tag(user_id)
+    shares = state.get("host_shares") if isinstance(state.get("host_shares"), dict) else {}
+    for session_id in [sid for sid, share in shares.items()
+                       if isinstance(share, dict) and share.get("owner") == owner]:
+        shares.pop(session_id, None)
+    state["host_shares"] = shares
+
+def lfg_text(host_state, guild_id, app=DEFAULT_APP, hidden=None, wanted_class="", mode="",
+             min_tier=0, now=None, note=""):
+    mark = MARK["lfg"]
+    now = time.time() if now is None else float(now)
+    clean_lfg(host_state, now)
+    hidden = hidden or set()
+    hidden_owners = {owner_tag(uid) for uid in hidden}
+    wanted = class_name(wanted_class) or clean_text(wanted_class, 40)
+    parts = []
+    if wanted:
+        parts.append(wanted)
+    if mode in ("hardcore", "softcore"):
+        parts.append(mode)
+    if min_tier:
+        parts.append("GR %d+" % min_tier)
+    title = "Looking for group" + (" (%s)" % " · ".join(parts) if parts else "")
+    rows = []
+    host_lines = []
+    for session_id, share in sorted((host_state.get("host_shares") or {}).items()):
+        if not isinstance(share, dict) or str(share.get("guild_id") or "") != str(guild_id):
+            continue
+        if share.get("owner") in hidden_owners:
+            continue
+        host_session = open_host_session(host_state, (host_state.get("sessions") or {}).get(session_id))
+        if host_session is None or not host_session.get("invites", True):
+            continue
+        until = max(0, int(float(share.get("expires") or now) - now))
+        host_lines.append("**%s** — Join code `%s` · expires in %s"
+                          % (host_session.get("name") or "?", share.get("code") or "?",
+                             duration(until)))
+    if host_lines:
+        rows.append("**Shared servers**")
+        rows.extend(host_lines)
+    req_lines = []
+    reqs = ((host_state.get("lfg") or {}).get(str(guild_id)) or {})
+    for user_id, rec in reqs.items():
+        if not isinstance(rec, dict) or str(user_id) in hidden:
+            continue
+        if wanted and rec.get("class") != wanted:
+            continue
+        if mode in ("hardcore", "softcore") and rec.get("mode") != mode:
+            continue
+        if min_tier and int(rec.get("tier") or 0) < min_tier:
+            continue
+        bits = []
+        if rec.get("class"):
+            bits.append(rec["class"])
+        if rec.get("mode"):
+            bits.append(rec["mode"])
+        if rec.get("tier"):
+            bits.append("GR %d" % int(rec["tier"]))
+        if rec.get("note"):
+            bits.append(rec["note"])
+        until = max(0, int(float(rec.get("expires") or now) - now))
+        line = "**%s**" % (rec.get("name") or "?")
+        if bits:
+            line += " — " + " · ".join(bits)
+        line += " (expires in %s)" % duration(until)
+        req_lines.append(line)
+    if req_lines:
+        rows.append("**Players looking**")
+        rows.extend(req_lines)
+    return panel(mark, title, rows, empty="no one is looking for a group right now.", note=note)
+
+def help_menu_components():
+    options = [{"label": "/" + name, "value": name, "description": HELP[name][0][:100]}
+               for name in NAMES]
+    return [{"type": 1, "components": [{
+        "type": 3, "custom_id": HELP_MENU_ID, "placeholder": "Pick a command",
+        "min_values": 1, "max_values": 1, "options": options}]}]
+
+def help_back_components():
+    return [{"type": 1, "components": [{
+        "type": 2, "style": 2, "label": "Back to list", "custom_id": HELP_BACK_ID}]}]
+
+def diagnose_text(players, members, guild_id, user_id, app=DEFAULT_APP, sheets=None,
+                  hidden=None, sheet_hidden=None, ranks=None, service=None, storage_key=""):
+    mark = MARK["diagnose"]
+    now = time.time()
+    hidden = hidden or set()
+    sheet_hidden = sheet_hidden or set()
+    service = service if isinstance(service, dict) else {}
+    name, card, here = member_card(players, members, guild_id, user_id, app)
+    lines = ["%s **D3RPC diagnosis**" % mark, "",
+             "Build: `%s` · up %s" % (BUILD, duration(time.monotonic() - STARTED))]
+    if user_id in hidden:
+        lines.append("Privacy: hidden from all bot answers.")
+    elif user_id in sheet_hidden:
+        lines.append("Privacy: card visible; sheet data hidden.")
+    else:
+        lines.append("Privacy: card and sheet visible.")
+    if user_id in hidden:
+        lines.append("Card: hidden by /privacy.")
+    elif card is not None:
+        details = _card_text(card, "details")
+        state = _card_text(card, "state")
+        lines.append("Card: seen — %s / %s" % (details or "?", state or "?"))
+    elif here:
+        lines.append("Card: not seen (member is here).")
+    else:
+        lines.append("Card: not seen in this server yet.")
+    last_rank = 0
+    if isinstance(ranks, dict):
+        for key, rec in ranks.items():
+            if str(key).split(":", 1)[0] == str(user_id) and isinstance(rec, dict):
+                last_rank = max(last_rank, int(rec.get("last_seen") or 0))
+    if last_rank:
+        lines.append("Last saved card update: %s ago." % duration(max(0, int(now - last_rank))))
+    sheet_state = ""
+    if user_id in hidden:
+        lines.append("Sheet: hidden by /privacy.")
+    elif user_id in sheet_hidden:
+        lines.append("Sheet: hidden by /privacy scope: sheet.")
+    else:
+        held = (sheets or {}).get(str(user_id))
+        if held is None:
+            lines.append("Sheet: none received yet.")
+            sheet_state = "none"
+        else:
+            at, sheet = held
+            age = max(0, int(now - at))
+            fresh = age <= SHEET_LIFE
+            version = sheet.get("v") or 1
+            items = len(sheet.get("items") or [])
+            lines.append("Sheet: %s · v%s · %d item%s · %s old." % (
+                "fresh" if fresh else "expired", version, items,
+                "" if items == 1 else "s", duration(age)))
+            sheet_state = "fresh" if fresh else "expired"
+    lines += ["", "Services:",
+              "• Sheet endpoint: %s" % ("on" if service.get("sheet") else "off"),
+              "• Host routes: %s" % ("on" if service.get("host") else "off"),
+              "• Saved data encryption: %s" % (
+                  "on" if service.get("encrypted", bool(storage_key)) else "off")]
+    tips = []
+    if user_id in hidden:
+        tips.append("Run `/privacy action: show` to be visible again.")
+    if user_id in sheet_hidden:
+        tips.append("Run `/privacy action: show scope: sheet` to send sheet data again.")
+    if card is None and user_id not in hidden:
+        tips.append("If you are in the game: check Discord is running, Discord presence is on, "
+                    "Private presence is off, and Hide in menus is off.")
+    if user_id not in hidden and user_id not in sheet_hidden and sheet_state != "fresh":
+        if not service.get("sheet"):
+            tips.append("The bot has no sheet endpoint configured; check sheet_port and sheet_key.")
+        tips.append("If the mod should send a sheet: check sheet_url, sheet_key and sheet_enabled "
+                    "in mods.txt.")
+    if not tips:
+        tips.append("No action needed.")
+    lines += ["", "Next steps: "] + ["• " + tip for tip in tips]
+    lines += ["", "For the game log, run tools/doctor.sh (Windows: tools\\doctor.cmd)."]
+    return cut(lines)
 
 def _trim_decimal(value, places=2):
     text = ("%." + str(places) + "f") % float(value)
@@ -1168,7 +1895,8 @@ def sheet_rows(card, sheet=None):
         rows.append("**%s** — %s" % (name, value))
     return rows
 
-def player_text(players, members, guild_id, user_id, app=DEFAULT_APP, sheet=None, sheet_age=""):
+def player_text(players, members, guild_id, user_id, app=DEFAULT_APP, sheet=None, sheet_age="",
+                sheet_private=False):
     mark = MARK["player"]
     name, card, here = member_card(players, members, guild_id, user_id, app)
     if card is None:
@@ -1180,9 +1908,10 @@ def player_text(players, members, guild_id, user_id, app=DEFAULT_APP, sheet=None
     title = "Diablo III — %s" % name
     if sheet and sheet.get("hero"):
         title = "%s (%s)" % (title, sheet["hero"])
-    note = ("" if sheet else
-            "No gear and no stats yet: the mod has not sent a sheet. "
-            "A Discord card has no room for them.")
+    note = ("Their sheet data is private." if sheet_private else
+            ("" if sheet else
+             "No gear and no stats yet: the mod has not sent a sheet. "
+             "A Discord card has no room for them."))
     rows = sheet_rows(card, sheet)
     if not rows:
         answer = panel(mark, title, [], "the card carries no text yet.")
@@ -1195,7 +1924,8 @@ def player_text(players, members, guild_id, user_id, app=DEFAULT_APP, sheet=None
         answer += "\n\n_%s_" % sheet_age
     return answer
 
-def player_embed(players, members, guild_id, user_id, app=DEFAULT_APP, sheet=None, base_url="", sheet_age=""):
+def player_embed(players, members, guild_id, user_id, app=DEFAULT_APP, sheet=None, base_url="",
+                 sheet_age="", sheet_private=False):
     name, card, here = member_card(players, members, guild_id, user_id, app)
     if card is None:
         return None
@@ -1216,10 +1946,13 @@ def player_embed(players, members, guild_id, user_id, app=DEFAULT_APP, sheet=Non
         if progress:
             embed["footer"] = {"text": _clip(progress, 2048)}
     elif not sheet:
-        note = ("No gear and no stats yet: the mod has not sent a sheet. "
-                "A Discord card has no room for them.")
-        if not fields:
-            note = "The card carries no text yet. " + note
+        if sheet_private:
+            note = "Their sheet data is private."
+        else:
+            note = ("No gear and no stats yet: the mod has not sent a sheet. "
+                    "A Discord card has no room for them.")
+            if not fields:
+                note = "The card carries no text yet. " + note
         embed["footer"] = {"text": note}
     if sheet_age:
         footer = as_dict(embed.get("footer")).get("text") or ""
@@ -1292,7 +2025,8 @@ def help_page(name):
         return "%s **D3RPC — /%s**\n\n%s" % (PAGE, name, HELP[name][2])
     return help_text()
 
-def presence_text(players, app=DEFAULT_APP, skip_id=None, sheets=None, now=None, hidden=None):
+def presence_text(players, app=DEFAULT_APP, skip_id=None, sheets=None, now=None, hidden=None,
+                  sheet_hidden=None):
     mark = MARK["presence"]
     hidden = hidden or set()
     lines = []
@@ -1321,7 +2055,10 @@ def presence_text(players, app=DEFAULT_APP, skip_id=None, sheets=None, now=None,
                         activity.get("details"), activity.get("state"),
                         assets.get("large_image"), assets.get("small_image")))
         if sheets is not None:
-            lines.append("   sheet: %s" % sheet_status(sheets, user_id, now=now))
+            if str(user_id) in (sheet_hidden or set()):
+                lines.append("   sheet: private")
+            else:
+                lines.append("   sheet: %s" % sheet_status(sheets, user_id, now=now))
     if not lines:
         return "%s **What the bot sees**\n\n%s no member data yet. " \
                "Try again in a moment." % (mark, mark)
@@ -1339,6 +2076,16 @@ def command_reply(text, private=False, embed=None):
         data["content"] = text
     if embed is not None:
         data["embeds"] = [embed]
+    if private:
+        data["flags"] = 64
+    return {"type": 4, "data": data}
+
+def component_reply(text, components=None, update=False, private=False):
+    data = {"allowed_mentions": {"parse": []}, "content": text or ""}
+    if components is not None:
+        data["components"] = components
+    if update:
+        return {"type": 7, "data": data}
     if private:
         data["flags"] = 64
     return {"type": 4, "data": data}
@@ -1363,17 +2110,36 @@ async def register(session, api, token, application_id, guild_id):
         print("board: cannot add the commands to server %s: %s" % (guild_id, error), flush=True)
     return False
 
-async def answer(session, api, interaction, content, private, embed=None):
+async def answer(session, api, interaction, content, private, embed=None, components=None,
+                 update=False):
     if not isinstance(interaction, dict):
         return
     url = "%s/interactions/%s/%s/callback" % (api, interaction.get("id"), interaction.get("token"))
+    if update:
+        payload = component_reply(content, components, update=True)
+    else:
+        payload = command_reply(content, private, embed)
+        if components is not None:
+            payload["data"]["components"] = components
     try:
-        async with session.post(url, json=command_reply(content, private, embed)) as reply:
+        async with session.post(url, json=payload) as reply:
             if reply.status not in (200, 204):
                 print("board: the answer failed: %s %s" % (reply.status, await reply.text()),
                       flush=True)
     except (aiohttp.ClientError, asyncio.TimeoutError, OSError, RuntimeError) as error:
         print("board: the answer failed: %s" % error, flush=True)
+
+async def acknowledge(session, api, interaction):
+    if not isinstance(interaction, dict):
+        return
+    url = "%s/interactions/%s/%s/callback" % (api, interaction.get("id"), interaction.get("token"))
+    try:
+        async with session.post(url, json={"type": 6}) as reply:
+            if reply.status not in (200, 204):
+                print("board: the component answer failed: %s %s" % (reply.status, await reply.text()),
+                      flush=True)
+    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, RuntimeError) as error:
+        print("board: the component answer failed: %s" % error, flush=True)
 
 def key_ok(key, sent):
     if isinstance(key, str):
@@ -1405,6 +2171,12 @@ def config_keys(cfg):
             if part and part not in keys:
                 keys.append(part)
     return keys
+
+def board_data_key(cfg):
+    explicit = setting(cfg, "data_key", "")
+    if explicit:
+        return explicit
+    return setting(cfg, "token", "")
 
 def sign_sheet(key, timestamp, body):
     if isinstance(body, str):
@@ -1474,28 +2246,67 @@ def host_auth_ok(key, headers, raw, now=None):
         return False
     return host_signature_ok(key, headers, raw, now)
 
-def new_host_state(session_timeout=HOST_SESSION, invites=True, host_key=""):
+def new_host_state(session_timeout=HOST_SESSION, invites=True, host_key="", passcode=False):
     return {"sessions": {}, "host_codes": {}, "guest_codes": {}, "expired_codes": {},
             "session_timeout": int(session_timeout), "invites": bool(invites),
-            "host_key": host_key or ""}
+            "allow_passcode": bool(passcode), "host_key": host_key or "",
+            "lfg": {}, "host_shares": {}}
 
 def host_code(length=6):
     return "".join(secrets.choice(HOST_ALPHABET) for _ in range(length))
 
+def new_host_code(taken, length=6):
+    for _ in range(64):
+        code = host_code(length)
+        if code not in taken:
+            return code
+    return host_code(length + 2)
+
+def seal_host_session(state, data):
+    raw = json.dumps(data, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+    return seal_text(raw, state.get("host_key") or "", HOST_SESSION_LABEL)
+
+def open_host_session(state, entry):
+    if not isinstance(entry, dict):
+        return None
+    if isinstance(entry.get("sealed"), str):
+        text = open_text(entry["sealed"], state.get("host_key") or "", HOST_SESSION_LABEL)
+        if text is None:
+            return None
+        data = json_loads(text)
+        if not isinstance(data, dict):
+            return None
+        data["started"] = entry.get("started", data.get("started", 0))
+        data["last"] = entry.get("last", data.get("last", 0))
+        return data
+    return dict(entry)
+
+def put_host_session(state, session_id, data):
+    now = time.time()
+    data = dict(data)
+    data.setdefault("started", now)
+    data.setdefault("last", now)
+    state["sessions"][session_id] = {
+        "sealed": seal_host_session(state, data),
+        "started": data["started"], "last": data["last"],
+    }
+    return data
+
 def delete_host_session(state, session_id, why):
     session = state["sessions"].pop(session_id, None)
+    if isinstance(state.get("host_shares"), dict):
+        state["host_shares"].pop(session_id, None)
     if session is None:
         return None
     for code in [c for c, e in state["host_codes"].items() if e.get("session") == session_id]:
         state["host_codes"].pop(code, None)
-        if why == "expired":
+        if why in ("expired", "stopped", "replaced"):
             state.setdefault("expired_codes", {})[code] = time.time() + HOST_CODE_LIFE
     for code in [c for c, e in state["guest_codes"].items() if e.get("session") == session_id]:
         state["guest_codes"].pop(code, None)
-        if why == "expired":
+        if why in ("expired", "stopped", "replaced"):
             state.setdefault("expired_codes", {})[code] = time.time() + HOST_CODE_LIFE
-    print("board: host session %s %s for %s (user %s)"
-          % (session_id, why, session.get("name", "?"), session.get("user", "?")), flush=True)
+    print("board: host session %s %s" % (session_id, why), flush=True)
     return session
 
 def host_cleanup(state, now=None):
@@ -1516,6 +2327,7 @@ def host_cleanup(state, now=None):
     for code, until in list(expired.items()):
         if float(until) <= now:
             expired.pop(code, None)
+    clean_lfg(state, now)
 
 def allow_rate(hits, name, limit, window=SHEET_WINDOW, now=None):
     now = time.time() if now is None else float(now)
@@ -1544,16 +2356,19 @@ def site_base(proto, host):
 
 def sheet_app(sheets, key="", site=None, keys=None, rate=SHEET_RATE, user_rate=SHEET_USER_RATE,
               hidden=None, host_state=None, host_join_rate=HOST_JOIN_RATE,
-              host_join_user_rate=HOST_JOIN_USER_RATE):
+              host_join_user_rate=HOST_JOIN_USER_RATE, sheet_hidden=None,
+              sessions_live=None, sessions_week=None, sessions_save=None, on_sheet=None):
     if keys is None:
         keys = [key] if isinstance(key, str) and key else []
     keys = [one for one in keys if isinstance(one, str) and one]
     hidden = hidden if isinstance(hidden, set) else set(hidden or ())
+    sheet_hidden = sheet_hidden if isinstance(sheet_hidden, set) else set(sheet_hidden or ())
     host_state = host_state if isinstance(host_state, dict) else new_host_state()
     if "sessions" not in host_state:
         host_state.update(new_host_state())
     host_key = host_state.get("host_key") or ""
     host_invites = bool(host_state.get("invites", True))
+    host_passcode = bool(host_state.get("allow_passcode", False))
     seen = set()
     here = CLASSES_DIR
     class_files = {key: os.path.join(here, key + ".png") for key in CLASS_KEYS.values()}
@@ -1593,27 +2408,30 @@ def sheet_app(sheets, key="", site=None, keys=None, rate=SHEET_RATE, user_rate=S
             return refuse("json", 400)
         if not signature_ok(keys, request.headers, raw):
             return refuse("signature", 403)
-        try:
-            body = json.loads(raw.decode("utf-8"))
-        except (UnicodeError, ValueError):
+        body = json_body(raw)
+        if body is None:
             return refuse("json", 400)
         if isinstance(body, dict) and body.get("clear") is True:
-            user = str(body.get("user") or "")
-            if not user.isdigit() or len(user) > 20:
+            user = ascii_id(body.get("user"))
+            if not user:
                 return refuse("sheet", 400)
             if not allow_rate(user_hits, "user:" + user, user_rate):
                 return refuse("rate", 429, {"Retry-After": str(SHEET_WINDOW)})
             remember(request)
             sheets.pop(user, None)
             seen.discard(user)
+            if isinstance(sessions_live, dict):
+                sessions_live.pop(user, None)
             return web.json_response({"ok": True})
         sheet = sheet_of(body)
         if sheet is None:
             return refuse("sheet", 400)
         if not allow_rate(user_hits, "user:" + sheet["user"], user_rate):
             return refuse("rate", 429, {"Retry-After": str(SHEET_WINDOW)})
-        if sheet["user"] in hidden:
+        if sheet["user"] in hidden or sheet["user"] in sheet_hidden:
             seen.discard(sheet["user"])
+            if isinstance(sessions_live, dict):
+                sessions_live.pop(sheet["user"], None)
             return web.json_response({"ok": True})
         remember(request)
         if sheet["user"] not in seen and len(seen) >= SHEET_PLAYERS:
@@ -1621,10 +2439,12 @@ def sheet_app(sheets, key="", site=None, keys=None, rate=SHEET_RATE, user_rate=S
         first = sheet["user"] not in seen
         keep_sheet(sheets, sheet)
         seen.add(sheet["user"])
+        if on_sheet is not None:
+            on_sheet(sheet)
+        if note_session_sheet(sheet, sessions_live, sessions_week) and sessions_save is not None:
+            sessions_save()
         if first:
-            print("board: the first sheet for %s: %s, %d items"
-                  % (sheet["user"], sheet["hero"] or "no hero name", len(sheet["items"])),
-                  flush=True)
+            print("board: the first sheet: %d items" % len(sheet["items"]), flush=True)
         return web.json_response({"ok": True})
 
     def host_refuse(reason, status, headers=None):
@@ -1634,41 +2454,52 @@ def sheet_app(sheets, key="", site=None, keys=None, rate=SHEET_RATE, user_rate=S
         raw = await request.read()
         if not host_auth_ok(host_key, request.headers, raw):
             return host_refuse("key", 403)
-        try:
-            body = json.loads(raw.decode("utf-8"))
-        except (UnicodeError, ValueError):
-            return host_refuse("json", 400)
+        body = json_body(raw)
         if not isinstance(body, dict):
             return host_refuse("json", 400)
-        user = str(body.get("user") or "")
+        owner = owner_of(body)
         name = clean_text(body.get("name"), 80)
-        address = clean_text(body.get("address"), 255)
+        address = clean_text(body.get("address"), 300)
         port = body.get("port")
-        key = clean_text(body.get("key"), 128)
-        fingerprint = clean_text(body.get("fingerprint"), 64)
-        upnp = clean_text(body.get("upnp"), 200)
-        if not user.isdigit() or len(user) > 20 or not name or not address or not key or not fingerprint:
+        key = clean_text(body.get("key"), 200)
+        fingerprint = clean_text(body.get("fingerprint"), 100)
+        if not owner or not name or not address or not key or not fingerprint:
+            return host_refuse("body", 400)
+        if (len(address.encode("utf-8")) > 255 or len(key.encode("utf-8")) > 64 or
+                len(fingerprint.encode("utf-8")) > 23):
+            return host_refuse("body", 400)
+        if " " in key or "#" in key or "#" in address:
             return host_refuse("body", 400)
         if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
             return host_refuse("body", 400)
-        invites = bool(body.get("invites")) and host_invites
-        passcode = str(body.get("passcode") or "").replace("\r", "").replace("\n", "").strip()[:128] if invites else ""
+        if not isinstance(body.get("invites"), bool):
+            return host_refuse("body", 400)
+        if "passcode" in body and body.get("passcode") is not None and not isinstance(body.get("passcode"), str):
+            return host_refuse("body", 400)
+        invites = body.get("invites") and host_invites
+        passcode = ""
+        if invites and host_passcode:
+            passcode = re.sub(r"[\x00-\x1f\x7f]", "", body.get("passcode") or "").strip()
+            if len(passcode.encode("utf-8")) > 127:
+                return host_refuse("body", 400)
         host_cleanup(host_state)
         now = time.time()
-        for old_id, old in list(host_state["sessions"].items()):
-            if old.get("user") == user:
+        for old_id, entry in list(host_state["sessions"].items()):
+            old = open_host_session(host_state, entry)
+            if old is not None and old.get("owner") == owner:
                 delete_host_session(host_state, old_id, "replaced")
         session_id = secrets.token_hex(8)
-        code = host_code() if invites else ""
+        taken = set(host_state["host_codes"]) | set(host_state.get("expired_codes", {}))
+        code = new_host_code(taken) if invites else ""
         expires = now + HOST_CODE_LIFE if invites else 0
-        host_state["sessions"][session_id] = {
-            "user": user, "name": name, "address": address, "port": port, "key": key,
-            "fingerprint": fingerprint, "upnp": upnp, "invites": invites,
-            "passcode": passcode, "started": now, "last": now,
-        }
+        put_host_session(host_state, session_id, {
+            "owner": owner, "name": name, "address": address, "port": port, "key": key,
+            "fingerprint": fingerprint, "invites": invites, "passcode": passcode,
+            "started": now, "last": now,
+        })
         if invites:
             host_state["host_codes"][code] = {"session": session_id, "expires": expires}
-        print("board: host session %s started for %s (user %s)" % (session_id, name, user), flush=True)
+        print("board: host session %s started" % session_id, flush=True)
         return web.json_response({"ok": True, "session": session_id, "code": code,
                                   "code_expires": int(expires)})
 
@@ -1676,40 +2507,34 @@ def sheet_app(sheets, key="", site=None, keys=None, rate=SHEET_RATE, user_rate=S
         raw = await request.read()
         if not host_auth_ok(host_key, request.headers, raw):
             return host_refuse("key", 403)
-        try:
-            body = json.loads(raw.decode("utf-8"))
-        except (UnicodeError, ValueError):
-            return host_refuse("json", 400)
+        body = json_body(raw)
         if not isinstance(body, dict):
             return host_refuse("json", 400)
         session_id = str(body.get("session") or "")
-        user = str(body.get("user") or "")
+        owner = owner_of(body)
         host_cleanup(host_state)
-        session = host_state["sessions"].get(session_id)
-        if session is None or session.get("user") != user:
+        entry = host_state["sessions"].get(session_id)
+        session = open_host_session(host_state, entry)
+        if session is None or not owner or session.get("owner") != owner:
             return host_refuse("session", 404)
-        session["last"] = time.time()
-        if isinstance(body.get("upnp"), str):
-            session["upnp"] = clean_text(body.get("upnp"), 200)
+        entry["last"] = time.time()
         return web.json_response({"ok": True})
 
     async def host_stop(request):
         raw = await request.read()
         if not host_auth_ok(host_key, request.headers, raw):
             return host_refuse("key", 403)
-        try:
-            body = json.loads(raw.decode("utf-8"))
-        except (UnicodeError, ValueError):
-            return host_refuse("json", 400)
+        body = json_body(raw)
         if not isinstance(body, dict):
             return host_refuse("json", 400)
         session_id = str(body.get("session") or "")
-        user = str(body.get("user") or "")
+        owner = owner_of(body)
         host_cleanup(host_state)
-        session = host_state["sessions"].get(session_id)
+        entry = host_state["sessions"].get(session_id)
+        session = open_host_session(host_state, entry)
         if session is None:
             return web.json_response({"ok": True})
-        if session.get("user") != user:
+        if not owner or session.get("owner") != owner:
             return host_refuse("session", 404)
         delete_host_session(host_state, session_id, "stopped")
         return web.json_response({"ok": True})
@@ -1719,16 +2544,13 @@ def sheet_app(sheets, key="", site=None, keys=None, rate=SHEET_RATE, user_rate=S
         if not allow_rate(host_ip_hits, "ip:" + remote, host_join_rate):
             return host_refuse("rate", 429, {"Retry-After": str(SHEET_WINDOW)})
         raw = await request.read()
-        try:
-            body = json.loads(raw.decode("utf-8"))
-        except (UnicodeError, ValueError):
-            return host_refuse("json", 400)
+        body = json_body(raw)
         if not isinstance(body, dict):
             return host_refuse("json", 400)
-        user = str(body.get("user") or "")
-        if not user.isdigit() or len(user) > 20:
+        owner = owner_of(body)
+        if not owner:
             return host_refuse("body", 400)
-        if not allow_rate(host_user_hits, "user:" + user, host_join_user_rate):
+        if not allow_rate(host_user_hits, "owner:" + owner, host_join_user_rate):
             return host_refuse("rate", 429, {"Retry-After": str(SHEET_WINDOW)})
         if not host_invites:
             return host_refuse("invites", 403)
@@ -1741,18 +2563,20 @@ def sheet_app(sheets, key="", site=None, keys=None, rate=SHEET_RATE, user_rate=S
             return host_refuse("code", 404)
         if entry.get("used") or float(entry.get("expires", 0)) <= time.time():
             return host_refuse("expired", 410)
-        if entry.get("user") != user:
+        if entry.get("owner") != owner:
             return host_refuse("owner", 403)
-        session = host_state["sessions"].get(entry.get("session"))
+        session = open_host_session(host_state, host_state["sessions"].get(entry.get("session")))
         if session is None:
             return host_refuse("expired", 410)
         if not session.get("invites", True):
             return host_refuse("invites", 403)
         entry["used"] = True
-        return web.json_response({"ok": True, "name": session["name"], "address": session["address"],
-                                  "port": session["port"], "key": session["key"],
-                                  "fingerprint": session["fingerprint"],
-                                  "passcode": session.get("passcode", "")})
+        answer = {"ok": True, "name": session["name"], "address": session["address"],
+                  "port": session["port"], "key": session["key"],
+                  "fingerprint": session["fingerprint"]}
+        if session.get("passcode"):
+            answer["passcode"] = session["passcode"]
+        return web.json_response(answer)
 
     async def class_png(request):
         name = request.match_info.get("name", "")
@@ -1775,7 +2599,11 @@ async def host_cleanup_loop(state):
         await asyncio.sleep(HOST_CLEANUP_EVERY)
         host_cleanup(state)
 
-async def serve_sheets(cfg, sheets, site=None, hidden=None, host_state=None):
+async def serve_sheets(cfg, sheets, site=None, hidden=None, host_state=None, sheet_hidden=None,
+                       sessions_live=None, sessions_week=None, sessions_save=None, on_sheet=None,
+                       service=None):
+    if isinstance(service, dict):
+        service["sheet"] = False
     raw = setting(cfg, "sheet_port", "")
     if not raw:
         return
@@ -1802,7 +2630,10 @@ async def serve_sheets(cfg, sheets, site=None, hidden=None, host_state=None):
     rate = int(number(cfg, "sheet_rate", SHEET_RATE, 1))
     user_rate = int(number(cfg, "sheet_user_rate", SHEET_USER_RATE, 1))
     runner = web.AppRunner(sheet_app(sheets, "", site, keys=keys, rate=rate,
-                                    user_rate=user_rate, hidden=hidden, host_state=host_state))
+                                    user_rate=user_rate, hidden=hidden, host_state=host_state,
+                                    sheet_hidden=sheet_hidden, sessions_live=sessions_live,
+                                    sessions_week=sessions_week, sessions_save=sessions_save,
+                                    on_sheet=on_sheet))
     try:
         await runner.setup()
         await web.TCPSite(runner, host, port).start()
@@ -1810,6 +2641,8 @@ async def serve_sheets(cfg, sheets, site=None, hidden=None, host_state=None):
         print("board: the sheet endpoint did not start on %s:%d (%s)" % (host, port, error),
               flush=True)
         return
+    if isinstance(service, dict):
+        service["sheet"] = True
     note = "" if keys else "; no sheet_key: every POST is refused"
     if len(keys) > 1:
         note = "; %d sheet keys accepted" % len(keys)
@@ -1822,25 +2655,48 @@ async def run(cfg):
     players = {}
     sheets = {}
     state_path = setting(cfg, "state_file", default_state_path())
-    ranks = load_ranks(state_path)
-    hidden = load_privacy(privacy_path(state_path))
+    data_key = board_data_key(cfg)
+    ranks = load_ranks(state_path, data_key)
+    hidden, sheet_hidden = load_privacy_state(privacy_path(state_path), data_key)
+    sessions_file = sessions_path(state_path)
+    weekly_sessions = load_sessions(sessions_file, data_key)
+    live_sessions = {}
     if ranks:
         print("board: %d saved rank record(s) loaded" % len(ranks), flush=True)
     if hidden:
         print("board: %d private member(s) loaded" % len(hidden), flush=True)
+    if sheet_hidden:
+        print("board: %d sheet-private member(s) loaded" % len(sheet_hidden), flush=True)
+    if weekly_sessions:
+        print("board: %d session total record(s) loaded" % len(weekly_sessions), flush=True)
     site = {"base": ""}
     host_key = setting(cfg, "host_key", "")
     if host_key and host_key in config_keys(cfg):
         print("board: host_key is the same as sheet_key; host routes are off", flush=True)
         host_key = ""
     invites_raw = setting(cfg, "host_invites", "1").strip().lower()
-    host_state = new_host_state(session_timeout=int(number(cfg, "host_session", HOST_SESSION, 1)),
+    passcode_raw = setting(cfg, "host_passcode", "0").strip().lower()
+    host_state = new_host_state(session_timeout=int(number(cfg, "host_session", HOST_SESSION, HOST_SESSION_MIN)),
                                 invites=invites_raw not in ("0", "off", "false", "no", "-"),
-                                host_key=host_key)
+                                host_key=host_key,
+                                passcode=passcode_raw not in ("", "0", "off", "false", "no", "-"))
+    host_state.setdefault("lfg", {})
+    host_state.setdefault("host_shares", {})
     if host_key:
         print("board: host routes are on", flush=True)
     else:
         print("board: host routes are off (no host_key)", flush=True)
+    service = {"sheet": False, "host": bool(host_key), "encrypted": bool(data_key)}
+
+    def save_weekly():
+        save_sessions(weekly_sessions, sessions_file, data_key)
+
+    def on_sheet(sheet):
+        if sheet.get("user") in hidden or sheet.get("user") in sheet_hidden:
+            return
+        if update_rank_season(ranks, sheet.get("user"), sheet) and state_path:
+            save_ranks(ranks, state_path, data_key)
+
     registered = set()
     status = {"count": -1, "at": 0.0}
     wait = number(cfg, "reconnect", 15, 1)
@@ -1854,7 +2710,10 @@ async def run(cfg):
               % every, flush=True)
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as session:
         asyncio.create_task(keepalive(session, api, cfg["token"], every, app, players, hidden))
-        asyncio.create_task(serve_sheets(cfg, sheets, site, hidden, host_state))
+        asyncio.create_task(serve_sheets(cfg, sheets, site, hidden, host_state,
+                                         sheet_hidden=sheet_hidden, sessions_live=live_sessions,
+                                         sessions_week=weekly_sessions, sessions_save=save_weekly,
+                                         on_sheet=on_sheet, service=service))
         asyncio.create_task(host_cleanup_loop(host_state))
         while True:
             beat_task = None
@@ -1863,9 +2722,8 @@ async def run(cfg):
                     async for message in ws:
                         if message.type != aiohttp.WSMsgType.TEXT:
                             continue
-                        try:
-                            frame = json.loads(message.data)
-                        except (TypeError, ValueError):
+                        frame = json_loads(message.data)
+                        if frame is None:
                             if not bad_frame_told:
                                 print("board: Discord sent a frame that is not JSON; skipping it",
                                       flush=True)
@@ -1934,7 +2792,8 @@ async def run(cfg):
                                     display_name(member)
                             for presence in as_list(data.get("presences")):
                                 see(players, members, guild_id, as_dict(presence), app, ranks,
-                                    state_path, hidden)
+                                    state_path, hidden, data_key, sheets=sheets,
+                                    sheet_hidden=sheet_hidden)
                             await maybe_status(ws, status, players, app, hidden)
                         elif kind == "GUILD_MEMBER_ADD":
                             guild_id = str(data.get("guild_id") or "")
@@ -1945,6 +2804,9 @@ async def run(cfg):
                             user_id = as_dict(data.get("user")).get("id")
                             members.get(guild_id, {}).pop(user_id, None)
                             players.get(guild_id, {}).pop(user_id, None)
+                            reqs = (host_state.get("lfg") or {}).get(guild_id)
+                            if isinstance(reqs, dict) and user_id:
+                                reqs.pop(str(user_id), None)
                             await maybe_status(ws, status, players, app, hidden)
                         elif kind == "GUILD_DELETE":
                             guild_id = str(data.get("id"))
@@ -1953,6 +2815,7 @@ async def run(cfg):
                             players.pop(guild_id, None)
                             members.pop(guild_id, None)
                             registered.discard(guild_id)
+                            (host_state.get("lfg") or {}).pop(guild_id, None)
                             print("board: left server %s" % guild_id, flush=True)
                             await maybe_status(ws, status, players, app, hidden)
                         elif kind == "GUILD_MEMBER_UPDATE":
@@ -1967,12 +2830,14 @@ async def run(cfg):
                             guild_id = str(data.get("guild_id") or "")
                             players.setdefault(guild_id, {})
                             see(players, members, guild_id, as_dict(data), app, ranks, state_path,
-                                hidden)
+                                hidden, data_key, sheets=sheets, sheet_hidden=sheet_hidden)
                             await maybe_status(ws, status, players, app, hidden)
                         elif kind == "INTERACTION_CREATE":
                             await handle(session, api, data, players, members, app, self_id,
                                          application_id, ws, sheets, site, ranks, state_path,
-                                         hidden, status, host_state)
+                                         hidden, status, host_state, data_key,
+                                         sheet_hidden=sheet_hidden, sessions_live=live_sessions,
+                                         sessions_week=weekly_sessions, service=service)
                 print("board: the connection closed (code %s); trying again in %g seconds"
                       % (getattr(ws, "close_code", None), wait), flush=True)
             except (aiohttp.ClientError, asyncio.TimeoutError, OSError, RuntimeError) as error:
@@ -1994,43 +2859,77 @@ async def run(cfg):
 
 async def handle(session, api, interaction, players, members, app, self_id="",
                  application_id="", ws=None, sheets=None, site=None, ranks=None,
-                 state_path="", hidden=None, status=None, host_state=None):
+                 state_path="", hidden=None, status=None, host_state=None, storage_key="",
+                 sheet_hidden=None, sessions_live=None, sessions_week=None, service=None):
     if not isinstance(interaction, dict):
         return
     try:
         await dispatch(session, api, interaction, players, members, app, self_id,
                        application_id, ws, sheets, site, ranks, state_path, hidden, status,
-                       host_state)
+                       host_state, storage_key, sheet_hidden=sheet_hidden,
+                       sessions_live=sessions_live, sessions_week=sessions_week, service=service)
     except Exception as error:
-        name = as_dict(interaction.get("data")).get("name")
+        data = as_dict(interaction.get("data"))
+        name = data.get("name") or data.get("custom_id") or "interaction"
         print("board: the command /%s failed: %s" % (name, error), flush=True)
         await answer(session, api, interaction,
                      "⚠️ **D3RPC** — that did not work. The log has the reason.", True)
 
 async def dispatch(session, api, interaction, players, members, app, self_id="",
                    application_id="", ws=None, sheets=None, site=None, ranks=None,
-                   state_path="", hidden=None, status=None, host_state=None):
+                   state_path="", hidden=None, status=None, host_state=None, storage_key="",
+                   sheet_hidden=None, sessions_live=None, sessions_week=None, service=None):
     if not isinstance(interaction, dict):
         return
     hidden = hidden if isinstance(hidden, set) else set(hidden or ())
+    sheet_hidden = sheet_hidden if isinstance(sheet_hidden, set) else set(sheet_hidden or ())
     sheets = sheets if isinstance(sheets, dict) else {}
     host_state = host_state if isinstance(host_state, dict) else new_host_state()
+    host_state.setdefault("lfg", {})
+    host_state.setdefault("host_shares", {})
+    live_sessions = sessions_live if isinstance(sessions_live, dict) else {}
+    weekly_sessions = sessions_week if isinstance(sessions_week, dict) else {}
     rank_data = ranks if isinstance(ranks, dict) else None
     p_path = privacy_path(state_path)
     data = as_dict(interaction.get("data"))
+    custom_id = data.get("custom_id") if isinstance(data.get("custom_id"), str) else ""
+    if interaction.get("type") == 3 or custom_id:
+        if not custom_id.startswith(HELP_PREFIX):
+            await acknowledge(session, api, interaction)
+            return
+        if custom_id == HELP_MENU_ID:
+            values = as_list(data.get("values"))
+            chosen = values[0] if values and isinstance(values[0], str) and values[0] in HELP else ""
+            if chosen:
+                await answer(session, api, interaction, help_page(chosen), True,
+                             components=help_back_components(), update=True)
+            else:
+                await answer(session, api, interaction, help_text(), True,
+                             components=help_menu_components(), update=True)
+        elif custom_id == HELP_BACK_ID:
+            await answer(session, api, interaction, help_text(), True,
+                         components=help_menu_components(), update=True)
+        else:
+            await acknowledge(session, api, interaction)
+        return
     name = data.get("name")
     guild_id = str(interaction.get("guild_id") or "")
     options = as_list(data.get("options"))
     here = players.get(guild_id) or {}
     quiet = not bool(option(options, "public", False))
     who_id = str(as_dict(as_dict(interaction.get("member")).get("user")).get("id") or "")
+    components = None
     if name == "board":
         text = board_text(here, app, hidden, bool(option(options, "compact", False)))
         private = bool(option(options, "private", False))
     elif name == "online":
         text, private = online_text(players, app, hidden), bool(option(options, "private", False))
     elif name == "presence":
-        text, private = presence_text(here, app, self_id, sheets, hidden=hidden), True
+        text, private = presence_text(here, app, self_id, sheets, hidden=hidden,
+                                      sheet_hidden=sheet_hidden), True
+    elif name == "diagnose":
+        text, private = diagnose_text(players, members, guild_id, who_id, app, sheets,
+                                      hidden, sheet_hidden, ranks, service, storage_key), True
     elif name == "who":
         who = str(option(options, "member", "") or "")
         if who in hidden:
@@ -2044,71 +2943,134 @@ async def dispatch(session, api, interaction, players, members, app, self_id="",
             member_name, _card, _here = member_card(players, members, guild_id, who, app)
             text, private = _private_member(MARK["player"], member_name, hidden, who), quiet
         else:
-            held = fresh_sheet(sheets, who)
-            age = sheet_age_text(sheets, who)
+            sheet_private = who in sheet_hidden
+            held = None if sheet_private else fresh_sheet(sheets, who)
+            age = "" if sheet_private else sheet_age_text(sheets, who)
             embed = player_embed(players, members, guild_id, who, app, held,
-                                 (site or {}).get("base", ""), age)
+                                 (site or {}).get("base", ""), age, sheet_private=sheet_private)
             if embed is not None:
                 await answer(session, api, interaction, "", quiet, embed)
                 return
-            text, private = player_text(players, members, guild_id, who, app, held, age), quiet
+            text, private = player_text(players, members, guild_id, who, app, held, age,
+                                        sheet_private=sheet_private), quiet
+    elif name == "session":
+        who = str(option(options, "member", "") or "") or who_id
+        if not who:
+            text, private = "%s That member — is not in this server." % MARK["session"], quiet
+        elif who in hidden:
+            member_name, _card, _here = member_card(players, members, guild_id, who, app)
+            text, private = _private_member(MARK["session"], member_name, hidden, who), quiet
+        else:
+            held = None if who in sheet_hidden else fresh_sheet(sheets, who)
+            text, private = session_text(players, members, guild_id, who, app, held,
+                                         live_sessions, weekly_sessions, hidden=hidden,
+                                         sheet_hidden=sheet_hidden), quiet
     elif name == "gear":
         who = str(option(options, "member", "") or "")
-        text, private = gear_text(players, members, guild_id, who, app, sheets, hidden), quiet
+        text, private = gear_text(players, members, guild_id, who, app, sheets, hidden,
+                                  sheet_hidden), quiet
     elif name == "skills":
         who = str(option(options, "member", "") or "")
-        text, private = skills_text(players, members, guild_id, who, app, sheets, hidden), quiet
+        text, private = skills_text(players, members, guild_id, who, app, sheets, hidden,
+                                    sheet_hidden), quiet
     elif name == "compare":
         first = str(option(options, "member", "") or "")
         second = str(option(options, "other", "") or "")
         text, private = compare_text(players, members, guild_id, first, second, app,
-                                     sheets, hidden), quiet
+                                     sheets, hidden, sheet_hidden), quiet
     elif name == "privacy":
         action = str(option(options, "action", "status") or "status").lower()
+        scope = str(option(options, "scope", "all") or "all").lower()
+        if scope not in ("all", "sheet"):
+            scope = "all"
         if not who_id:
             text = "%s **Your privacy**\n\nI cannot see your member id in this interaction." % MARK["privacy"]
         elif action == "hide":
-            hidden.add(who_id)
-            save_privacy(hidden, p_path)
             sheets.pop(who_id, None)
-            for guild_players in players.values():
-                guild_players.pop(who_id, None)
-            if rank_data is not None and forget_ranks(rank_data, who_id) and state_path:
-                save_ranks(rank_data, state_path)
-            if ws is not None and status is not None:
-                await maybe_status(ws, status, players, app, hidden)
-            text = ("%s **Your privacy**\n\nYou are hidden from `/board`, `/online`, "
-                    "`/ranks`, `/player` and the bot's count. Use `/privacy action: show` "
-                    "to return." % MARK["privacy"])
+            live_sessions.pop(who_id, None)
+            if scope == "sheet":
+                sheet_hidden.add(who_id)
+                save_privacy(hidden, p_path, storage_key, sheet_hidden)
+                text = ("%s **Your privacy**\n\nYour sheet data is hidden: `/player`, `/gear`, "
+                        "`/skills`, `/compare`, `/session` and `/diagnose` will not show it. "
+                        "Your Discord card and saved ranks stay visible. Use `/privacy action: show "
+                        "scope: sheet` to return." % MARK["privacy"])
+            else:
+                hidden.add(who_id)
+                sheet_hidden.discard(who_id)
+                for guild_players in players.values():
+                    guild_players.pop(who_id, None)
+                if rank_data is not None and forget_ranks(rank_data, who_id) and state_path:
+                    save_ranks(rank_data, state_path, storage_key)
+                if forget_sessions(weekly_sessions, who_id):
+                    save_sessions(weekly_sessions, sessions_path(state_path), storage_key)
+                forget_lfg(host_state, who_id)
+                save_privacy(hidden, p_path, storage_key, sheet_hidden)
+                if ws is not None and status is not None:
+                    await maybe_status(ws, status, players, app, hidden)
+                text = ("%s **Your privacy**\n\nYou are hidden from `/board`, `/online`, "
+                        "`/ranks`, `/player`, `/session` and the bot's count. Use "
+                        "`/privacy action: show` to return." % MARK["privacy"])
         elif action == "show":
-            hidden.discard(who_id)
-            save_privacy(hidden, p_path)
-            text = ("%s **Your privacy**\n\nYou are visible in bot answers again."
-                    % MARK["privacy"])
+            if scope == "sheet":
+                sheet_hidden.discard(who_id)
+                save_privacy(hidden, p_path, storage_key, sheet_hidden)
+                if who_id in hidden:
+                    text = ("%s **Your privacy**\n\nYour sheet data is visible again, but you "
+                            "are still fully hidden. Use `/privacy action: show` to return."
+                            % MARK["privacy"])
+                else:
+                    text = ("%s **Your privacy**\n\nYour sheet data is visible in bot answers "
+                            "again." % MARK["privacy"])
+            else:
+                hidden.discard(who_id)
+                sheet_hidden.discard(who_id)
+                save_privacy(hidden, p_path, storage_key, sheet_hidden)
+                text = ("%s **Your privacy**\n\nYou are visible in bot answers again."
+                        % MARK["privacy"])
         else:
-            state = "hidden" if who_id in hidden else "visible"
-            text = ("%s **Your privacy**\n\nYou are %s in bot answers."
-                    % (MARK["privacy"], state))
+            lines = ["%s **Your privacy**" % MARK["privacy"], "",
+                     "Card and ranks: %s." % ("hidden" if who_id in hidden else "visible"),
+                     "Sheet data: %s." % (
+                         "hidden" if (who_id in hidden or who_id in sheet_hidden) else "visible")]
+            if who_id in hidden:
+                lines.append("Use `/privacy action: show` to return.")
+            elif who_id in sheet_hidden:
+                lines.append("Use `/privacy action: show scope: sheet` to show sheet data.")
+            text = "\n".join(lines)
         private = True
     elif name == "forget-me":
+        confirm = bool(option(options, "confirm", False))
         had_sheet = who_id in sheets
-        sheets.pop(who_id, None)
         removed = 0
         if rank_data is not None:
             removed = sum(1 for key in rank_data if str(key).split(":", 1)[0] == who_id)
-            if forget_ranks(rank_data, who_id) and state_path:
-                save_ranks(rank_data, state_path)
-        if who_id:
-            hidden.add(who_id)
-            save_privacy(hidden, p_path)
-            for guild_players in players.values():
-                guild_players.pop(who_id, None)
-            if ws is not None and status is not None:
-                await maybe_status(ws, status, players, app, hidden)
-        text = ("%s **Your data**\n\nDeleted %d saved rank record%s and %s fresh sheet. "
-                "You are hidden from bot answers."
-                % (MARK["forget-me"], removed, "" if removed == 1 else "s",
-                   "your" if had_sheet else "no"))
+        if not confirm:
+            text = ("%s **Your data**\n\nThis will delete %d saved rank record%s and %s fresh "
+                    "sheet, delete your weekly session totals, and hide you from bot answers. "
+                    "Nothing has been changed. Run `/forget-me confirm: true` to do it."
+                    % (MARK["forget-me"], removed, "" if removed == 1 else "s",
+                       "your" if had_sheet else "no"))
+        else:
+            sheets.pop(who_id, None)
+            live_sessions.pop(who_id, None)
+            if rank_data is not None and forget_ranks(rank_data, who_id) and state_path:
+                save_ranks(rank_data, state_path, storage_key)
+            if forget_sessions(weekly_sessions, who_id):
+                save_sessions(weekly_sessions, sessions_path(state_path), storage_key)
+            if who_id:
+                hidden.add(who_id)
+                sheet_hidden.discard(who_id)
+                save_privacy(hidden, p_path, storage_key, sheet_hidden)
+                for guild_players in players.values():
+                    guild_players.pop(who_id, None)
+                forget_lfg(host_state, who_id)
+                if ws is not None and status is not None:
+                    await maybe_status(ws, status, players, app, hidden)
+            text = ("%s **Your data**\n\nDeleted %d saved rank record%s and %s fresh sheet. "
+                    "You are hidden from bot answers."
+                    % (MARK["forget-me"], removed, "" if removed == 1 else "s",
+                       "your" if had_sheet else "no"))
         private = True
     elif name == "me":
         if who_id in hidden:
@@ -2127,25 +3089,99 @@ async def dispatch(session, api, interaction, players, members, app, self_id="",
             (mode == "hardcore") if mode in ("hardcore", "softcore") else None,
             max(0, int(option(options, "paragon", 0) or 0)),
             bool(option(options, "rift", False)),
-            hidden, sheets,
+            hidden, sheets, sheet_hidden,
         ), quiet
     elif name == "ranks":
         mode = option(options, "mode", "softcore") or "softcore"
         wanted_class = str(option(options, "class", "") or "")
-        text, private = ranks_text(ranks or {}, mode == "hardcore", hidden, wanted_class), quiet
+        sort = str(option(options, "sort", "paragon") or "paragon")
+        season_raw = option(options, "season", 0)
+        try:
+            season = 0 if isinstance(season_raw, bool) else int(season_raw or 0)
+        except (TypeError, ValueError):
+            season = 0
+        text, private = ranks_text(ranks or {}, mode == "hardcore", hidden, wanted_class,
+                                   sort, season), quiet
+    elif name == "lfg":
+        host_cleanup(host_state)
+        action = str(option(options, "action", "list") or "list").lower()
+        wanted_class = str(option(options, "class", "") or "")
+        mode = str(option(options, "mode", "") or "")
+        tier_raw = option(options, "tier", 0)
+        try:
+            wanted_tier = 0 if isinstance(tier_raw, bool) else int(tier_raw or 0)
+        except (TypeError, ValueError):
+            wanted_tier = 0
+        wanted_tier = min(max(wanted_tier, 0), 150)
+        want_private = bool(option(options, "private", False))
+        if action == "open":
+            if not who_id:
+                text = ("%s **Looking for group**\n\nI cannot see your member id in this "
+                        "interaction." % MARK["lfg"])
+                private = True
+            elif who_id in hidden:
+                text = ("%s **Looking for group**\n\nYour data is hidden. Use `/privacy action: "
+                        "show` before you open a request." % MARK["lfg"])
+                private = True
+            elif not guild_id:
+                text = ("%s **Looking for group**\n\nUse `/lfg` in a server channel."
+                        % MARK["lfg"])
+                private = True
+            else:
+                member_name, _card, _here = member_card(players, members, guild_id, who_id, app)
+                if not member_name or member_name == "?":
+                    member_name = display_name(as_dict(interaction.get("member")))
+                member_name = clean_text(member_name, 40) or "?"
+                reqs = host_state.setdefault("lfg", {}).setdefault(guild_id, {})
+                if who_id not in reqs and len(reqs) >= LFG_MAX_PER_GUILD:
+                    text = ("%s **Looking for group**\n\nThis server has too many open "
+                            "requests now. Try again later." % MARK["lfg"])
+                    private = True
+                else:
+                    wanted = str(option(options, "class", "") or "")
+                    cls = class_name(wanted) or clean_text(wanted, 40)
+                    mode_val = mode if mode in ("hardcore", "softcore") else ""
+                    reqs[who_id] = {"name": member_name, "class": cls, "mode": mode_val,
+                                    "tier": wanted_tier,
+                                    "note": clean_text(option(options, "note", ""), 80),
+                                    "expires": time.time() + LFG_LIFE}
+                    text = lfg_text(host_state, guild_id, app, hidden=hidden,
+                                    note="Your request is open for 30 minutes. Use `/lfg action: "
+                                         "close` to stop.")
+                    private = want_private
+        elif action == "close":
+            reqs = (host_state.get("lfg") or {}).get(guild_id) or {}
+            had = who_id in reqs
+            reqs.pop(who_id, None)
+            text = ("%s **Looking for group**\n\n%s"
+                    % (MARK["lfg"], "Your request is closed." if had else "You had no open request."))
+            private = True
+        else:
+            text = lfg_text(host_state, guild_id, app, hidden=hidden,
+                            wanted_class=wanted_class, mode=mode, min_tier=wanted_tier)
+            private = want_private
     elif name == "ping":
         text, private = await ping_text(ws), quiet
     elif name == "invite":
         text, private = invite_text(application_id), True
     elif name == "host":
         host_cleanup(host_state)
+        share = str(option(options, "share", "") or "").strip().lower()
+        if share not in ("on", "off"):
+            share = ""
         live = None
-        for sid, host_session in host_state.get("sessions", {}).items():
-            if host_session.get("user") == who_id:
+        owner = owner_tag(who_id)
+        for sid, entry in host_state.get("sessions", {}).items():
+            host_session = open_host_session(host_state, entry)
+            if owner and host_session is not None and host_session.get("owner") == owner:
                 live = (sid, host_session)
                 break
         if live is None:
-            text = "%s **Your server**\n\nNo live server session." % MARK["host"]
+            if share == "on":
+                text = ("%s **Your server**\n\nNo live server session. Start your server "
+                        "in the game first." % MARK["host"])
+            else:
+                text = "%s **Your server**\n\nNo live server session." % MARK["host"]
         else:
             sid, host_session = live
             now = time.time()
@@ -2156,19 +3192,45 @@ async def dispatch(session, api, interaction, players, members, app, self_id="",
                     code = one
                     code_expires = entry.get("expires", 0)
                     break
-            lines = ["%s **Your server**" % MARK["host"], "",
-                     "Name: **%s**" % host_session.get("name", "?"),
-                     "Address: `%s:%s`" % (host_session.get("address", "?"), host_session.get("port", "?")),
-                     "Fingerprint: `%s`" % host_session.get("fingerprint", "?"),
-                     "Invites: %s" % ("on" if host_session.get("invites") else "off")]
-            if code:
-                lines.append("Join code: `%s` (expires in %s)"
-                             % (code, duration(max(0, code_expires - now))))
-            elif not host_session.get("invites", True):
-                lines.append("Join code: invites are off.")
+            shares = host_state.setdefault("host_shares", {})
+            share_error = ""
+            if share == "on":
+                if not guild_id:
+                    share_error = "Use `/host share: on` in a server channel."
+                elif not host_session.get("invites", True):
+                    share_error = "Invites are off, so there is no join code to share."
+                elif not code or code_expires <= now:
+                    share_error = "The join code expired. Start the server again for a new code."
+                else:
+                    shares[sid] = {"guild_id": guild_id, "owner": owner, "code": code,
+                                   "expires": code_expires}
+            elif share == "off":
+                shares.pop(sid, None)
+            if share_error:
+                text = "%s **Your server**\n\n%s" % (MARK["host"], share_error)
             else:
-                lines.append("Join code: expired. Start the server again for a new code.")
-            text = "\n".join(lines)
+                existing = shares.get(sid)
+                shared_on = (isinstance(existing, dict)
+                             and str(existing.get("guild_id") or "") == guild_id
+                             and bool(code)
+                             and str(existing.get("code") or "") == code)
+                lines = ["%s **Your server**" % MARK["host"], "",
+                         "Name: **%s**" % host_session.get("name", "?"),
+                         "Address: `%s:%s`" % (host_session.get("address", "?"), host_session.get("port", "?")),
+                         "Fingerprint: `%s`" % host_session.get("fingerprint", "?"),
+                         "Invites: %s" % ("on" if host_session.get("invites") else "off")]
+                if code:
+                    lines.append("Join code: `%s` (expires in %s)"
+                                 % (code, duration(max(0, code_expires - now))))
+                elif not host_session.get("invites", True):
+                    lines.append("Join code: invites are off.")
+                else:
+                    lines.append("Join code: expired. Start the server again for a new code.")
+                lines.append("LFG share: %s" % ("on in this server" if shared_on else "off"))
+                if share == "on" and shared_on:
+                    lines.append("The server name and join code show in `/lfg` here. "
+                                 "Use `/host share: off` to stop.")
+                text = "\n".join(lines)
         private = True
     elif name == "join":
         host_cleanup(host_state)
@@ -2186,28 +3248,50 @@ async def dispatch(session, api, interaction, players, members, app, self_id="",
             elif float(entry.get("expires", 0)) <= time.time():
                 text = "%s **Join server**\n\nThat join code has expired." % MARK["join"]
             else:
-                host_session = host_state.get("sessions", {}).get(entry.get("session"))
+                host_session = open_host_session(
+                    host_state, host_state.get("sessions", {}).get(entry.get("session")))
                 if host_session is None:
                     text = "%s **Join server**\n\nThat join code has expired." % MARK["join"]
                 elif not host_session.get("invites", True):
                     text = "%s **Join server**\n\nThe host has invites off." % MARK["join"]
                 else:
-                    guest = host_code(8)
-                    host_state.setdefault("guest_codes", {})[guest] = {
-                        "session": entry.get("session"), "user": who_id,
-                        "expires": time.time() + GUEST_CODE_LIFE, "used": False}
-                    text = ("%s **Join server**\n\nServer: **%s**\nFingerprint: `%s`\nGame code: `%s`\n\n"
-                            "Type this code in the game's Network Settings > Join with bot code. "
-                            "It works once and expires in 2 minutes."
-                            % (MARK["join"], host_session.get("name", "?"),
-                               host_session.get("fingerprint", "?"), guest))
+                    now = time.time()
+                    owner = owner_tag(who_id)
+                    guest = ""
+                    active = 0
+                    for one, held in host_state.get("guest_codes", {}).items():
+                        if (held.get("owner") == owner and not held.get("used") and
+                                float(held.get("expires", 0)) > now):
+                            active += 1
+                            if held.get("session") == entry.get("session"):
+                                guest = one
+                    if not guest and (active >= GUEST_CODES_PER_OWNER or
+                                      len(host_state.get("guest_codes", {})) >= GUEST_CODES_MAX):
+                        text = ("%s **Join server**\n\nYou have too many game codes now. "
+                                "Wait a minute and try again." % MARK["join"])
+                    else:
+                        if not guest:
+                            guest = new_host_code(set(host_state.get("guest_codes", {})) |
+                                                  set(host_state.get("expired_codes", {})), 8)
+                            host_state.setdefault("guest_codes", {})[guest] = {
+                                "session": entry.get("session"), "owner": owner,
+                                "expires": now + GUEST_CODE_LIFE, "used": False}
+                        text = ("%s **Join server**\n\nServer: **%s**\nFingerprint: `%s`\nGame code: `%s`\n\n"
+                                "Type this code in the game's Network Settings > Join with bot code. "
+                                "It works once and expires in 2 minutes."
+                                % (MARK["join"], host_session.get("name", "?"),
+                                   host_session.get("fingerprint", "?"), guest))
         private = True
     elif name == "help":
-        text, private = help_page(option(options, "command", "") or ""), \
-            bool(option(options, "private", False))
+        asked = str(option(options, "command", "") or "")
+        if asked:
+            text, private = help_page(asked), bool(option(options, "private", False))
+        else:
+            text, private = help_text(), True
+            components = help_menu_components()
     else:
         return
-    await answer(session, api, interaction, text, private)
+    await answer(session, api, interaction, text, private, components=components)
 
 def playing_count(players, app=DEFAULT_APP, hidden=None):
     hidden = hidden or set()
@@ -2267,7 +3351,8 @@ def kept_card(activity):
         kept["assets"] = parts
     return kept
 
-def see(players, members, guild_id, presence, app=DEFAULT_APP, ranks=None, state_path="", hidden=None):
+def see(players, members, guild_id, presence, app=DEFAULT_APP, ranks=None, state_path="", hidden=None,
+        storage_key="", sheets=None, sheet_hidden=None):
     presence = as_dict(presence)
     user = as_dict(presence.get("user"))
     user_id = user.get("id")
@@ -2276,7 +3361,7 @@ def see(players, members, guild_id, presence, app=DEFAULT_APP, ranks=None, state
     if hidden and user_id in hidden:
         players.get(guild_id, {}).pop(user_id, None)
         if ranks is not None and forget_ranks(ranks, user_id) and state_path:
-            save_ranks(ranks, state_path)
+            save_ranks(ranks, state_path, storage_key)
         return
     name = (members.get(guild_id) or {}).get(user_id) or display_name({"user": user})
     kept = {"status": presence.get("status") or "",
@@ -2286,13 +3371,15 @@ def see(players, members, guild_id, presence, app=DEFAULT_APP, ranks=None, state
     held[user_id] = (name, kept)
     if ranks is not None:
         card = card_of(kept, app)
-        if card is not None and update_ranks(ranks, user_id, name, card):
+        sheet = (fresh_sheet(sheets, user_id)
+                 if sheets is not None and str(user_id) not in (sheet_hidden or set()) else None)
+        if card is not None and update_ranks(ranks, user_id, name, card, sheet=sheet):
             if state_path:
-                save_ranks(ranks, state_path)
+                save_ranks(ranks, state_path, storage_key)
     if first and kept["activities"]:
         count = len(kept["activities"])
-        print("board: first presence for %s in server %s: %s · %d activit%s · %s"
-              % (name, guild_id, kept["status"], count, "y" if count == 1 else "ies",
+        print("board: first presence in server %s: %s · %d activit%s · %s"
+              % (guild_id, kept["status"], count, "y" if count == 1 else "ies",
                  "card found" if card_of(kept, app) is not None else "no card"), flush=True)
 
 async def keepalive(session, api, token, every, app, players, hidden=None):

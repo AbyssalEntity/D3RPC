@@ -1,8 +1,8 @@
 # D3RPC: these lines go in <data folder>/saves/mods.txt
 # (the installer and the game can make this file; keep any lines already in it).
 # Discord presence, Private presence, Hide in menus, ACT and Rift images, the
-# large picture and the difficulty language can also be changed in the game's
-# Mods > D3RPC page.
+# large picture, the difficulty language, Board sheet, Server invites and Send
+# passcode can also be changed in the game's Mods > D3RPC page.
 # <data folder> is "recompdata" beside the launcher, unless the setup used --data.
 # On/off settings are off for empty, 0, -, off or false (any letter case);
 # any other value is on.
@@ -30,15 +30,22 @@ discord_act_images = 0
 # with X-Sheet-Time and X-Sheet-Signature (HMAC-SHA256).
 #sheet_url = https://<bot-host>/sheet
 #sheet_key = <BOARD_SHEET_KEY>
+# Board sheet is on by default when both lines are set. Set this to 0 to stop
+# sheet posts without removing the address and key.
+#sheet_enabled = 0
 
-# Host join codes for the board bot: the game menu for host join is not in this
-# release yet, so leave host_url and host_key out for now. When the menu is added,
-# host_url is the bot's web address (https://...) and host_key is the same long
-# word as BOARD_HOST_KEY on the bot, not sheet_key. host_invites = 0 keeps the
-# passcode off the bot and refuses guest joins.
+# Host join codes for the board bot: host_url is the bot's web address
+# (https://...) and host_key is the same long word as BOARD_HOST_KEY on the bot,
+# not sheet_key. Host online server uses them to register the server. host_invites
+# = 0 keeps the passcode off the bot and refuses guest joins. host_passcode = 1
+# also sends the server passcode to the bot; it is off by default, so the guest
+# game asks for the passcode. The game sends a hashed owner tag instead of your
+# Discord user id, and sends no router text.
 #host_url = https://<bot-host>
 #host_key = <BOARD_HOST_KEY>
 #host_invites = 1
+#host_passcode = 1
+# Server invites and Send passcode are also on the Mods > D3RPC page.
 
 # Optional buttons on the Discord profile card, at most two. Each line is
 # "Label | https://url": the label is 1 to 32 characters, the URL starts with

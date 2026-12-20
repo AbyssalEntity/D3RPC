@@ -17,10 +17,16 @@ from board import (BUILD, COMMANDS, DEFAULT_APP, HELP, MARK, NAMES, PAGE, RANKS_
                    short_number, site_base, top_text, trim_ranks, update_ranks, who_text,
                    CLASS_ART_REV, CLASS_COLORS, PLAYER_COLOR, _class_art_rev,
                    allow_rate, compare_text, config_keys, dispatch, forget_ranks, gear_text,
-                   load_privacy, privacy_path, save_privacy, sheet_age_text, signature_ok,
-                   sign_sheet, skills_text, _private_member,
-                   HOST_SESSION, HOST_CODE_LIFE, GUEST_CODE_LIFE, host_auth_ok,
-                   host_signature_ok, sign_host, new_host_state, host_cleanup, host_code)
+                   load_privacy, load_privacy_state, privacy_path, save_privacy, sheet_age_text,
+                   signature_ok, sign_sheet, skills_text, _private_member,
+                   component_reply, diagnose_text, help_menu_components, help_back_components,
+                   HELP_MENU_ID, HELP_BACK_ID, HELP_PREFIX, lfg_text, session_text, sessions_path,
+                   load_sessions, save_sessions, note_session_sheet, week_key, update_rank_season,
+                   forget_sessions, clean_lfg, LFG_LIFE,
+                   HOST_SESSION, HOST_SESSION_MIN, HOST_CODE_LIFE, GUEST_CODE_LIFE, host_auth_ok,
+                   host_signature_ok, sign_host, new_host_state, host_cleanup, host_code,
+                   board_data_key, owner_tag, owner_of, open_text, put_host_session,
+                   open_host_session, seal_text, serve_sheets)
 
 APP = DEFAULT_APP
 
@@ -396,8 +402,24 @@ check("privacy: path beside the state file", privacy_path("/tmp/board_state.json
       "/tmp/board_state.privacy.json")
 with tempfile.TemporaryDirectory() as tmp:
     ppath = privacy_path(os.path.join(tmp, "board_state.json"))
-    saved = save_privacy({"2"}, ppath)
-    check("privacy: save and load round trip", [saved, load_privacy(ppath)], [True, {"2"}])
+    check("privacy: save without a key is refused", save_privacy({"2"}, ppath), False)
+    with open(ppath, "w", encoding="utf-8") as f:
+        f.write('{"version":1,"hidden":["2"]}')
+    loaded_privacy = load_privacy(ppath, "state-secret")
+    raw_privacy = open(ppath, encoding="utf-8").read()
+    check("privacy: legacy plaintext loads and becomes encrypted",
+          [loaded_privacy, "\"2\"" in raw_privacy, '"encrypted"' in raw_privacy],
+          [{"2"}, False, True])
+    check("privacy: wrong key does not reveal the hidden list",
+          load_privacy(ppath, "other-secret"), set())
+    check("privacy: wrong key keeps a backup", os.path.isfile(ppath + ".bad"), True)
+check("crypto: seal and open round trip",
+      open_text(seal_text("hello", "key", "label"), "key", "label"), "hello")
+check("crypto: wrong key gives no text",
+      open_text(seal_text("hello", "key", "label"), "other", "label"), None)
+_sealed_hello = seal_text("hello", "key", "label")
+_bad_hello = ("B" if _sealed_hello[0] != "B" else "C") + _sealed_hello[1:]
+check("crypto: a changed byte gives no text", open_text(_bad_hello, "key", "label"), None)
 check("privacy: forget ranks for one user",
       forget_ranks({"2:h": {}, "2:s": {}, "1:s": {}}, "2"), True)
 check("privacy: hidden member text",
@@ -651,7 +673,7 @@ soft = card("New Tristram · Act 1", "Necro · LVL 61")
 check("ranks: a card is saved", update_ranks(ranks, "2", "Tide", hard, now=100), True)
 check("ranks: fields are minimal", ranks["2:h"],
       {"name": "Tide", "class": "Barbarian", "level": 70, "paragon": 812,
-       "hardcore": True, "last_seen": 100})
+       "hardcore": True, "last_seen": 100, "rift_best": 87, "rift_last": 87})
 check("ranks: same card at the same time does not rewrite",
       update_ranks(ranks, "2", "Tide", hard, now=100), False)
 check("ranks: a quick refresh does not rewrite",
@@ -666,7 +688,7 @@ hard_ranks = ranks_text(ranks, True)
 check("ranks: hardcore title", hard_ranks.splitlines()[0],
       "🏅 **Diablo III — Hardcore ranks**")
 check("ranks: hardcore row", hard_ranks.splitlines()[2],
-      "🏅 1. **Tide** — Barbarian · LVL 70 · Paragon 812")
+      "🏅 1. **Tide** — Barbarian · LVL 70 · Paragon 812 · GR 87")
 check("ranks: hardcore excludes softcore", "Arno" in hard_ranks, False)
 soft_ranks = ranks_text(ranks, False)
 check("ranks: softcore sorted by Paragon then level",
@@ -717,12 +739,33 @@ check("state: default file is beside board.py",
 with tempfile.TemporaryDirectory(prefix="d3rpc-ranks-") as folder:
     state = os.path.join(folder, "board_state.json")
     check("ranks: missing file loads empty", load_ranks(state), {})
-    check("ranks: save succeeds", save_ranks(ranks, state), True)
-    check("ranks: save and load round trip", load_ranks(state), ranks)
+    check("ranks: save without a key is refused", save_ranks(ranks, state), False)
+    with open(state, "w", encoding="utf-8") as f:
+        json.dump({"version": 1, "players": ranks}, f)
+    check("ranks: legacy plaintext loads and becomes encrypted",
+          [load_ranks(state, "state-secret"), "Tide" in open(state, encoding="utf-8").read(),
+           '"encrypted"' in open(state, encoding="utf-8").read()], [ranks, False, True])
+    check("ranks: encrypted save and load round trip",
+          load_ranks(state, "state-secret"), ranks)
     raw_state = open(state, encoding="utf-8").read()
     check("ranks: store has only minor stats",
           all(part not in raw_state for part in ("Kadala", "Mask of the Searing Sky",
                                                    "Old Ruins", "Second Server", "sheet_key")), True)
+    enc_state = os.path.join(folder, "enc_ranks.json")
+    check("ranks: encrypted save succeeds", save_ranks(ranks, enc_state, "state-secret"), True)
+    raw_enc = open(enc_state, encoding="utf-8").read()
+    check("ranks: encrypted file hides names and ids",
+          ["Tide" in raw_enc, "Arno" in raw_enc, '"2:h"' in raw_enc,
+           '"encrypted"' in raw_enc], [False, False, False, True])
+    check("ranks: encrypted save and load round trip",
+          load_ranks(enc_state, "state-secret"), ranks)
+    check("ranks: wrong key loads empty", load_ranks(enc_state, "other-secret"), {})
+    check("ranks: wrong key keeps a backup", os.path.isfile(enc_state + ".bad"), True)
+    check("data key: explicit key wins", board_data_key({"data_key": "a", "token": "t"}), "a")
+    check("data key: bot token is the fallback",
+          board_data_key({"host_key": "b", "sheet_key": "c", "token": "t"}), "t")
+    check("data key: shared host and sheet keys are never used",
+          board_data_key({"host_key": "b", "sheet_key": "c"}), "")
     with open(state, "w", encoding="utf-8") as f:
         f.write("{broken")
     check("ranks: corrupt file starts empty", load_ranks(state), {})
@@ -739,6 +782,9 @@ with tempfile.TemporaryDirectory(prefix="d3rpc-ranks-") as folder:
                 '"4":{"name":"Good","class":"Monk","level":70,"paragon":2,"hardcore":false,"last_seen":2}}}')
     check("ranks: non-finite numbers are dropped safely", sorted(load_ranks(state)), ["4:s"])
     with open(state, "w", encoding="utf-8") as f:
+        f.write("[" * 5000)
+    check("ranks: deeply nested JSON does not crash", load_ranks(state, "state-secret"), {})
+    with open(state, "w", encoding="utf-8") as f:
         f.write('{"version":1,"players":{'
                 '"6":{"name":"Odd","class":5,"level":70,"paragon":2,"hardcore":false,"last_seen":2},'
                 '"7":{"name":"Good","class":"Monk","level":70,"paragon":2,"hardcore":false,"last_seen":2}}}')
@@ -749,19 +795,21 @@ with tempfile.TemporaryDirectory(prefix="d3rpc-ranks-") as folder:
     saved = {}
     kept_players, kept_members = {}, {"10": {"2": "Tide"}}
     see_path = os.path.join(folder, "seen.json")
-    see(kept_players, kept_members, "10", presence("2", "tide", [hard]), APP, saved, see_path)
+    see(kept_players, kept_members, "10", presence("2", "tide", [hard]), APP, saved, see_path,
+        storage_key="state-secret")
     check("ranks: see saves a valid card", sorted(saved), ["2:h"])
-    check("ranks: see writes the state file", load_ranks(see_path), saved)
+    check("ranks: see writes the state file", load_ranks(see_path, "state-secret"), saved)
     seen_card = card("Greater Rift 87", "Barb · LVL 70 · Paragon 900 · HC")
     see(kept_players, kept_members, "20", presence("2", "tide", [seen_card]),
-        APP, saved, see_path)
+        APP, saved, see_path, storage_key="state-secret")
     check("ranks: another server updates one record",
           [len(saved), saved["2:h"]["paragon"]], [1, 900])
-    check("ranks: updated record is saved", load_ranks(see_path)["2:h"]["paragon"], 900)
+    check("ranks: updated record is saved", load_ranks(see_path, "state-secret")["2:h"]["paragon"], 900)
     saved["2:h"]["last_seen"] = 1
     see(kept_players, kept_members, "20", presence("2", "tide", [seen_card]),
-        APP, saved, see_path)
-    check("ranks: refreshed last seen is saved", load_ranks(see_path)["2:h"]["last_seen"] > 1, True)
+        APP, saved, see_path, storage_key="state-secret")
+    check("ranks: refreshed last seen is saved",
+          load_ranks(see_path, "state-secret")["2:h"]["last_seen"] > 1, True)
     cfg_path = os.path.join(folder, "bot.txt")
     with open(cfg_path, "w", encoding="utf-8") as f:
         f.write("state_file = saved-ranks.json\n")
@@ -807,8 +855,9 @@ check("invite: the link has both scopes",
 check("invite: no id yet", invite_text("").startswith("🔗 **Add the bot**"), True)
 check("help: one page", help_page("top").startswith("%s **D3RPC — /top**" % PAGE), True)
 check("commands: the full set", NAMES,
-      ["board", "online", "presence", "who", "player", "gear", "skills", "compare",
-       "privacy", "forget-me", "me", "top", "ranks", "ping", "invite", "host", "join", "help"])
+      ["board", "online", "presence", "diagnose", "who", "player", "session", "gear", "skills",
+       "compare", "privacy", "forget-me", "me", "top", "ranks", "lfg", "ping", "invite",
+       "host", "join", "help"])
 check("help: a page for every command, and no other",
       sorted(HELP) == sorted(NAMES) == sorted(c["name"] for c in COMMANDS), True)
 check("help: one table holds the short text, the options and the page",
@@ -952,6 +1001,24 @@ async def endpoint_checks():
 
 asyncio.run(endpoint_checks())
 
+async def sheet_endpoint_failure_check():
+    import socket
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    sock.listen(1)
+    port = sock.getsockname()[1]
+    try:
+        service = {"sheet": True, "host": False, "encrypted": False}
+        cfg = {"sheet_port": str(port), "sheet_host": "127.0.0.1"}
+        await serve_sheets(cfg, {}, service=service)
+        diag = diagnose_text({}, {}, "10", "2", APP, service=service)
+        check("diagnose: a sheet endpoint that cannot start is off",
+              [service.get("sheet"), "Sheet endpoint: off" in diag], [False, True])
+    finally:
+        sock.close()
+
+asyncio.run(sheet_endpoint_failure_check())
+
 async def host_checks():
     from aiohttp.test_utils import TestClient, TestServer
 
@@ -990,10 +1057,22 @@ async def host_checks():
           host_auth_ok("hostsecret", {"X-Host-Key": "sheetsecret", "X-Host-Time": str(ts),
                                       "X-Host-Signature": sig}, body.encode(), now=ts), False)
 
-    start_body = {"user": "123456789012345678", "name": "My Server", "address": "203.0.113.7",
+    user_id = "123456789012345678"
+    owner = owner_tag(user_id)
+    check("owner: tag matches the mod",
+          owner, "747d5579a928083686f1c5d68eda317c80ae0cfb9a6c1c82ae77c07326328c10")
+    check("owner: legacy numeric id gives the same tag", owner_of({"user": user_id}), owner)
+    check("owner: new owner tag is accepted", owner_of({"owner": owner}), owner)
+    check("owner: a bad owner gives no tag", owner_of({"owner": "x", "user": "bad"}), "")
+    check("owner: non-ASCII digits give no tag", owner_tag("٢"), "")
+    check("sheet: non-ASCII digits are refused", sheet_of({"v": 1, "user": "٢"}), None)
+
+    check("host session: low timeout uses the minimum",
+          number({"host_session": "2"}, "host_session", HOST_SESSION, HOST_SESSION_MIN),
+          float(HOST_SESSION_MIN))
+    start_body = {"owner": owner, "name": "My Server", "address": "203.0.113.7",
                   "port": 41750, "key": "A" * 64, "fingerprint": "AAAA-BBBB-CCCC-DDDD",
-                  "upnp": "opened TCP 41750 and UDP 41758", "invites": True,
-                  "passcode": "PASS-SECRET-123"}
+                  "invites": True, "passcode": "PASS-SECRET-123"}
     state = new_host_state(host_key="hostsecret", invites=True)
     async with TestClient(TestServer(sheet_app({}, "sheetsecret", host_state=state))) as client:
         raw, headers = signed(start_body)
@@ -1004,8 +1083,16 @@ async def host_checks():
               [data.get("ok"), isinstance(data.get("session"), str), len(data.get("code", "")),
                data.get("code_expires", 0) > time.time()], [True, True, 6, True])
         sid, code = data["session"], data["code"]
-        check("host start: passcode kept in memory only", state["sessions"][sid]["passcode"],
-              "PASS-SECRET-123")
+        stored_json = json.dumps(state["sessions"], sort_keys=True)
+        check("host start: session details are sealed",
+              ["sealed" in state["sessions"][sid],
+               all(part not in stored_json for part in (user_id, owner, "My Server", "203.0.113.7",
+                                                        "PASS-SECRET-123", "A" * 64,
+                                                        "AAAA-BBBB-CCCC-DDDD", "upnp"))],
+              [True, True])
+        stored = open_host_session(state, state["sessions"][sid])
+        check("host start: default keeps passcode off the bot",
+              [stored.get("passcode"), stored.get("invites"), "upnp" in stored], ["", True, False])
         raw, headers = signed(start_body, key="wrong")
         reply = await client.post("/host/start", data=raw, headers=headers)
         check("host start: wrong host key 403", reply.status, 403)
@@ -1018,13 +1105,28 @@ async def host_checks():
         reply = await client.post("/sheet", json=json.loads(MOD_SHEET),
                                   headers={"X-Sheet-Key": "hostsecret"})
         check("sheet: host_key refused", reply.status, 403)
-        raw, headers = signed({"session": sid, "user": "123456789012345678", "upnp": "ok"})
+        raw, headers = signed(dict(start_body, invites="false"))
+        reply = await client.post("/host/start", data=raw, headers=headers)
+        check("host start: non-boolean invites refused", reply.status, 400)
+        raw, headers = signed(dict(start_body, key="A" * 65))
+        reply = await client.post("/host/start", data=raw, headers=headers)
+        check("host start: overlong key refused", reply.status, 400)
+        raw, headers = signed(dict(start_body, fingerprint="A" * 24))
+        reply = await client.post("/host/start", data=raw, headers=headers)
+        check("host start: overlong fingerprint refused", reply.status, 400)
+        raw, headers = signed(dict(start_body, key="A" * 63 + "#"))
+        reply = await client.post("/host/start", data=raw, headers=headers)
+        check("host start: bad key character refused", reply.status, 400)
+        raw, headers = signed(dict(start_body, address="203.0.113.7#x"))
+        reply = await client.post("/host/start", data=raw, headers=headers)
+        check("host start: bad address character refused", reply.status, 400)
+        raw, headers = signed({"session": sid, "owner": owner})
         reply = await client.post("/host/heartbeat", data=raw, headers=headers)
         check("host heartbeat: 200", reply.status, 200)
-        raw, headers = signed({"session": sid, "user": "999"})
+        raw, headers = signed({"session": sid, "owner": owner_tag("999")})
         reply = await client.post("/host/heartbeat", data=raw, headers=headers)
         check("host heartbeat: wrong owner 404", reply.status, 404)
-        raw, headers = signed({"session": "nope", "user": "123456789012345678"})
+        raw, headers = signed({"session": "nope", "owner": owner})
         reply = await client.post("/host/heartbeat", data=raw, headers=headers)
         check("host heartbeat: unknown 404", reply.status, 404)
         raw, headers = signed(start_body)
@@ -1037,12 +1139,12 @@ async def host_checks():
         raw, headers = signed({"session": sid, "user": "123456789012345678"})
         reply = await client.post("/host/heartbeat", data=raw, headers=headers)
         check("host heartbeat: replaced session 404", reply.status, 404)
-        raw, headers = signed({"session": sid2, "user": "123456789012345678"})
+        raw, headers = signed({"session": sid2, "owner": owner})
         reply = await client.post("/host/stop", data=raw, headers=headers)
         check("host stop: 200", reply.status, 200)
         reply = await client.post("/host/stop", data=raw, headers=headers)
         check("host stop: repeat 200", reply.status, 200)
-        raw, headers = signed({"session": sid2, "user": "123456789012345678"})
+        raw, headers = signed({"session": sid2, "owner": owner})
         reply = await client.post("/host/heartbeat", data=raw, headers=headers)
         check("host heartbeat: stopped session 404", reply.status, 404)
         raw, headers = signed(start_body)
@@ -1050,7 +1152,7 @@ async def host_checks():
         data3 = await reply.json()
         sid3 = data3["session"]
         state["sessions"][sid3]["last"] = time.time() - HOST_SESSION - 1
-        raw, headers = signed({"session": sid3, "user": "123456789012345678"})
+        raw, headers = signed({"session": sid3, "owner": owner})
         reply = await client.post("/host/heartbeat", data=raw, headers=headers)
         check("host heartbeat: expired session 404", reply.status, 404)
         check("host cleanup: expired session removed", sid3 in state["sessions"], False)
@@ -1059,21 +1161,44 @@ async def host_checks():
         raw, headers = signed(start_body)
         reply = await off_client.post("/host/start", data=raw, headers=headers)
         data4 = await reply.json()
+        off_session = open_host_session(off_state, off_state["sessions"][data4["session"]])
         check("host start: invites off stores no passcode",
-              [reply.status, off_state["sessions"][data4["session"]]["invites"],
-               off_state["sessions"][data4["session"]]["passcode"]], [200, False, ""])
+              [reply.status, off_session["invites"], off_session["passcode"]], [200, False, ""])
         check("host start: invites off makes no join code",
               [data4.get("code"), len(off_state["host_codes"]), data4.get("code_expires")], ["", 0, 0])
-        raw, headers = signed({"code": "ABC123", "user": "123456789012345678"})
+        raw, headers = signed({"code": "ABC123", "owner": owner})
         reply = await off_client.post("/host/join", data=raw, headers={"Content-Type": "application/json"})
         check("host join: invites off 403", reply.status, 403)
 
+    pass_state = new_host_state(host_key="hostsecret", invites=True, passcode=True)
+    async with TestClient(TestServer(sheet_app({}, "sheetsecret", host_state=pass_state))) as pass_client:
+        raw, headers = signed(dict(start_body, passcode=["x"]))
+        reply = await pass_client.post("/host/start", data=raw, headers=headers)
+        check("host start: non-string passcode refused", reply.status, 400)
+        raw, headers = signed(start_body)
+        reply = await pass_client.post("/host/start", data=raw, headers=headers)
+        data5 = await reply.json()
+        pass_session = open_host_session(pass_state, pass_state["sessions"][data5["session"]])
+        stored_pass = json.dumps(pass_state["sessions"], sort_keys=True)
+        check("host start: passcode on stores the passcode only sealed",
+              [reply.status, pass_session["passcode"], "PASS-SECRET-123" in stored_pass],
+              [200, "PASS-SECRET-123", False])
+        pass_state["guest_codes"]["PASS99"] = {"session": data5["session"],
+                                                "owner": owner_tag("2"),
+                                                "expires": time.time() + GUEST_CODE_LIFE,
+                                                "used": False}
+        raw, headers = signed({"code": "PASS99", "owner": owner_tag("2")})
+        reply = await pass_client.post("/host/join", data=raw, headers={"Content-Type": "application/json"})
+        body5 = await reply.json()
+        check("host join: passcode on returns the passcode",
+              [reply.status, body5.get("passcode")], [200, "PASS-SECRET-123"])
+
     state = new_host_state(host_key="hostsecret", invites=True)
-    state["sessions"]["s1"] = {"user": "123456789012345678", "name": "My Server",
-                                "address": "203.0.113.7", "port": 41750, "key": "A" * 64,
-                                "fingerprint": "AAAA-BBBB-CCCC-DDDD", "upnp": "", "invites": True,
-                                "passcode": "PASS-SECRET-123", "started": time.time(),
-                                "last": time.time()}
+    put_host_session(state, "s1", {"owner": owner, "name": "My Server",
+                                    "address": "203.0.113.7", "port": 41750, "key": "A" * 64,
+                                    "fingerprint": "AAAA-BBBB-CCCC-DDDD", "invites": True,
+                                    "passcode": "", "started": time.time(), "last": time.time()})
+    check("host state: put seals the session", "sealed" in state["sessions"]["s1"], True)
     state["host_codes"]["K7M2Q9"] = {"session": "s1", "expires": time.time() + HOST_CODE_LIFE}
 
     class Reply:
@@ -1110,7 +1235,7 @@ async def host_checks():
     check("join command: shows server and fingerprint",
           ["My Server" in content, "AAAA-BBBB-CCCC-DDDD" in content], [True, True])
     check("join command: hides passcode", "PASS-SECRET-123" in content, False)
-    guest_codes = [c for c, e in state["guest_codes"].items() if e["user"] == "2"]
+    guest_codes = [c for c, e in state["guest_codes"].items() if e["owner"] == owner_tag("2")]
     check("join command: creates one guest code", len(guest_codes), 1)
     guest = guest_codes[0]
     check("join command: guest code in reply", guest in content, True)
@@ -1125,31 +1250,35 @@ async def host_checks():
 
     async with TestClient(TestServer(sheet_app({}, "sheetsecret", host_state=state,
                                                host_join_rate=100, host_join_user_rate=5))) as client:
-        raw, headers = signed({"code": guest, "user": "999"})
+        raw, headers = signed({"code": guest, "owner": owner_tag("999")})
         reply = await client.post("/host/join", data=raw, headers={"Content-Type": "application/json"})
         check("host join: wrong owner 403", reply.status, 403)
-        raw, headers = signed({"code": guest, "user": "2"})
+        raw, headers = signed({"code": guest, "owner": owner_tag("2")})
         reply = await client.post("/host/join", data=raw, headers={"Content-Type": "application/json"})
         data = await reply.json()
         check("host join: valid 200", reply.status, 200)
-        check("host join: returns connection details",
+        check("host join: returns connection details without passcode",
               [data.get("name"), data.get("address"), data.get("port"), data.get("key"),
-               data.get("fingerprint"), data.get("passcode")],
-              ["My Server", "203.0.113.7", 41750, "A" * 64, "AAAA-BBBB-CCCC-DDDD",
-               "PASS-SECRET-123"])
-        raw, headers = signed({"code": guest, "user": "2"})
+               data.get("fingerprint"), data.get("passcode"), "passcode" in data],
+              ["My Server", "203.0.113.7", 41750, "A" * 64, "AAAA-BBBB-CCCC-DDDD", None, False])
+        state["guest_codes"]["LEGACY"] = {"session": "s1", "owner": owner_tag("2"),
+                                           "expires": time.time() + GUEST_CODE_LIFE, "used": False}
+        raw, headers = signed({"code": "LEGACY", "user": "2"})
+        reply = await client.post("/host/join", data=raw, headers={"Content-Type": "application/json"})
+        check("host join: old numeric user field still works", reply.status, 200)
+        raw, headers = signed({"code": guest, "owner": owner_tag("2")})
         reply = await client.post("/host/join", data=raw, headers={"Content-Type": "application/json"})
         check("host join: used code 410", reply.status, 410)
-        raw, headers = signed({"code": "NOPE99", "user": "2"})
+        raw, headers = signed({"code": "NOPE99", "owner": owner_tag("2")})
         reply = await client.post("/host/join", data=raw, headers={"Content-Type": "application/json"})
         check("host join: unknown code 404", reply.status, 404)
-        state["guest_codes"]["EXP123"] = {"session": "s1", "user": "2",
+        state["guest_codes"]["EXP123"] = {"session": "s1", "owner": owner_tag("2"),
                                            "expires": time.time() - 1, "used": False}
-        raw, headers = signed({"code": "EXP123", "user": "2"})
+        raw, headers = signed({"code": "EXP123", "owner": owner_tag("2")})
         reply = await client.post("/host/join", data=raw, headers={"Content-Type": "application/json"})
         check("host join: expired code 410", reply.status, 410)
         for _ in range(6):
-            raw, headers = signed({"code": "NOPE99", "user": "2"})
+            raw, headers = signed({"code": "NOPE99", "owner": owner_tag("2")})
             reply = await client.post("/host/join", data=raw, headers={"Content-Type": "application/json"})
         check("host join: rate limit 429", reply.status, 429)
 
@@ -1160,7 +1289,7 @@ async def host_checks():
     check("join command: expired code message",
           "expired" in session3.posts[-1]["data"]["content"].lower(), True)
     state["host_codes"]["GONE12"] = {"session": "s1", "expires": time.time() - 1}
-    state["guest_codes"]["GONE34"] = {"session": "s1", "user": "2",
+    state["guest_codes"]["GONE34"] = {"session": "s1", "owner": owner_tag("2"),
                                        "expires": time.time() - 1, "used": False}
     host_cleanup(state)
     check("host cleanup: expired codes removed",
@@ -1234,11 +1363,362 @@ async def privacy_checks():
         await dispatch(Session(), "", interaction("forget-me", []),
                        live, {}, APP, ws=ws, sheets=live_sheets, ranks=live_ranks,
                        state_path=state_path, hidden=hidden, status=status)
-        check("privacy: forget-me drops data and hides again",
+        check("privacy: forget-me without confirm changes nothing",
+              ["2" in live["10"], "2" in live_sheets, "2:h" in live_ranks,
+               "2" in hidden, status["count"]], [True, True, True, False, -1])
+        await dispatch(Session(), "", interaction("forget-me", [{"name": "confirm", "value": True}]),
+                       live, {}, APP, ws=ws, sheets=live_sheets, ranks=live_ranks,
+                       state_path=state_path, hidden=hidden, status=status)
+        check("privacy: forget-me with confirm drops data and hides again",
               ["2" in live["10"], "2" in live_sheets, "2:h" in live_ranks,
                "2" in hidden, status["count"]], [False, False, False, True, 1])
 
+async def feature_checks():
+    from aiohttp.test_utils import TestClient, TestServer
+
+    class Reply:
+        status = 204
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def text(self):
+            return ""
+
+    class Session:
+        def __init__(self):
+            self.posts = []
+
+        def post(self, url, json=None):
+            self.posts.append(json)
+            return Reply()
+
+    class WS:
+        def __init__(self):
+            self.frames = []
+
+        async def send_json(self, frame):
+            self.frames.append(frame)
+
+    def interaction(name, options, user="2"):
+        return {"id": "1", "token": "t", "type": 2, "guild_id": "10",
+                "data": {"name": name, "options": options},
+                "member": {"user": {"id": user, "username": "tide", "global_name": "Tide"}}}
+
+    def component(custom_id, values=None):
+        data = {"custom_id": custom_id}
+        if values is not None:
+            data["values"] = values
+        return {"id": "2", "token": "t", "type": 3, "guild_id": "10",
+                "data": data, "member": {"user": {"id": "2", "username": "tide"}}}
+
+    with tempfile.TemporaryDirectory() as tmp:
+        state_path = os.path.join(tmp, "board_state.json")
+        live = {"10": {"1": players["1"], "2": players["2"]}}
+        sheet2 = dict(sheet_of(json.loads(MOD_SHEET2)), user="2")
+        live_sheets = {"2": (time.time(), sheet2)}
+        live_ranks = {}
+        hidden, sheet_hidden = set(), set()
+        live_sessions = {"2": {"started_at": time.time() - 65,
+                                "sheet_at": time.time(), "counts": {"monsters": 100}}}
+        weekly = {"2": {"week": week_key(), "monsters": 100, "elites": 5,
+                         "gold": 50000, "last_seen": int(time.time())}}
+        status = {"count": -1, "at": 0.0}
+        ws = WS()
+        host_state = new_host_state(host_key="hostsecret", invites=True)
+        put_host_session(host_state, "s1", {
+            "owner": owner_tag("123456789012345678"), "name": "My Server",
+            "address": "203.0.113.7", "port": 41750, "key": "A" * 64,
+            "fingerprint": "AAAA-BBBB-CCCC-DDDD", "invites": True,
+            "passcode": "PASS-SECRET-123", "started": time.time(), "last": time.time()})
+        host_state["host_codes"]["K7M2Q9"] = {"session": "s1",
+                                                "expires": time.time() + HOST_CODE_LIFE}
+
+        async def send(inter, host=None, hidden_set=None, sheet_set=None, weekly_set=None):
+            sess = Session()
+            await dispatch(sess, "", inter, live, {}, APP, ws=ws, sheets=live_sheets,
+                           ranks=live_ranks, state_path=state_path,
+                           hidden=hidden if hidden_set is None else hidden_set,
+                           status=status, host_state=host_state if host is None else host,
+                           storage_key="state-secret",
+                           sheet_hidden=sheet_hidden if sheet_set is None else sheet_set,
+                           sessions_live=live_sessions,
+                           sessions_week=weekly if weekly_set is None else weekly_set,
+                           service={"sheet": True, "host": True, "encrypted": True})
+            return sess.posts[-1] if sess.posts else None
+
+        reply = await send(interaction("privacy", [{"name": "action", "value": "hide"},
+                                                   {"name": "scope", "value": "sheet"}]))
+        check("privacy sheet: hides sheet only and keeps card",
+              ["2" in sheet_hidden, "2" in hidden, "2" in live["10"], "2" in live_sheets,
+               reply["data"].get("flags"), "sheet data is hidden" in reply["data"]["content"]],
+              [True, False, True, False, 64, True])
+        reply = await send(interaction("board", []))
+        check("privacy sheet: card stays on the board", "Tide" in reply["data"]["content"], True)
+        reply = await send(interaction("gear", [{"name": "member", "value": "2"}]))
+        check("privacy sheet: gear says private", "keeps sheet data private" in reply["data"]["content"],
+              True)
+        reply = await send(interaction("session", [{"name": "member", "value": "2"}]))
+        check("privacy sheet: session says private",
+              "keeps sheet data private" in reply["data"]["content"] and
+              reply["data"].get("flags") == 64, True)
+        blocked_sheets, blocked_live, blocked_week = {}, {}, {}
+        async with TestClient(TestServer(sheet_app(
+                blocked_sheets, "secret", hidden=hidden, host_state=host_state,
+                sheet_hidden={"123456789012345678"}, sessions_live=blocked_live,
+                sessions_week=blocked_week))) as client:
+            reply = await client.post("/sheet", json=json.loads(MOD_SHEET2),
+                                      headers={"X-Sheet-Key": "secret"})
+            check("privacy sheet: sheet route ignores the post",
+                  [reply.status, blocked_sheets, blocked_live, blocked_week], [200, {}, {}, {}])
+        reply = await send(interaction("privacy", [{"name": "action", "value": "show"},
+                                                   {"name": "scope", "value": "sheet"}]))
+        check("privacy sheet: show scope sheet returns sheet visibility",
+              ["2" in sheet_hidden, "2" in hidden,
+               "sheet data is visible" in reply["data"]["content"]], [False, False, True])
+        hidden.add("2")
+        reply = await send(interaction("privacy", [{"name": "action", "value": "show"},
+                                                   {"name": "scope", "value": "sheet"}]))
+        check("privacy sheet: show sheet while full hidden says still hidden",
+              ["2" in hidden, "still fully hidden" in reply["data"]["content"]], [True, True])
+        hidden.discard("2")
+        live_sheets["2"] = (time.time(), sheet2)
+        reply = await send(interaction("session", [{"name": "member", "value": "2"}]))
+        check("session command: shows sheet session data and week",
+              ["Tide (Kadala) — session" in reply["data"]["content"],
+               "Hero play time" in reply["data"]["content"],
+               "This week" in reply["data"]["content"], reply["data"].get("flags")], [True, True, True, 64])
+        reply = await send(interaction("diagnose", []))
+        check("diagnose command: private and complete",
+              [reply["data"].get("flags"), "D3RPC diagnosis" in reply["data"]["content"],
+               "Build" in reply["data"]["content"], "Sheet endpoint: on" in reply["data"]["content"],
+               "state-secret" in reply["data"]["content"]], [64, True, True, True, False])
+        reply = await send(interaction("help", []))
+        menu = reply["data"].get("components") or []
+        check("help menu: private select and every command",
+              [reply["data"].get("flags"),
+               menu[0]["components"][0]["custom_id"] if menu else "",
+               len(menu[0]["components"][0]["options"]) if menu else 0],
+              [64, HELP_MENU_ID, len(NAMES)])
+        reply = await send(component(HELP_MENU_ID, ["ranks"]))
+        check("help menu: select updates the page with a back button",
+              [reply["type"], "**D3RPC — /ranks**" in reply["data"]["content"],
+               reply["data"]["components"][0]["components"][0]["custom_id"]],
+              [7, True, HELP_BACK_ID])
+        reply = await send(component(HELP_BACK_ID))
+        check("help menu: back returns to the list",
+              [reply["type"], reply["data"]["content"] == help_text(),
+               reply["data"]["components"][0]["components"][0]["custom_id"]],
+              [7, True, HELP_MENU_ID])
+        check("help menu: unknown help component is acknowledged",
+              (await send(component(HELP_PREFIX + "nope"))) == {"type": 6}, True)
+        check("help menu: other components are acknowledged safely",
+              (await send(component("other:thing"))) == {"type": 6}, True)
+
+        reply = await send(interaction("host", [], user="123456789012345678"))
+        check("host: view reports LFG share off",
+              ["LFG share: off" in reply["data"]["content"], reply["data"].get("flags")], [True, 64])
+        reply = await send(interaction("host", [{"name": "share", "value": "on"}],
+                                       user="123456789012345678"))
+        check("host: share on is private and names the server only for lfg",
+              ["LFG share: on in this server" in reply["data"]["content"],
+               "PASS-SECRET-123" in reply["data"]["content"], reply["data"].get("flags")],
+              [True, False, 64])
+        reply = await send(interaction("lfg", [{"name": "action", "value": "open"},
+                                               {"name": "class", "value": "Barbarian"},
+                                               {"name": "mode", "value": "hardcore"},
+                                               {"name": "tier", "value": 90},
+                                               {"name": "note", "value": "Push"}]))
+        content = reply["data"]["content"]
+        check("lfg open: public request and shared host without private details",
+              ["Tide" in content, "Barbarian" in content, "hardcore" in content, "GR 90" in content,
+               "Push" in content, "My Server" in content, "K7M2Q9" in content,
+               "203.0.113.7" in content, "AAAA-BBBB-CCCC-DDDD" in content,
+               "PASS-SECRET-123" in content, reply["data"].get("flags")],
+              [True, True, True, True, True, True, True, False, False, False, None])
+        reply = await send(interaction("lfg", [{"name": "action", "value": "list"},
+                                               {"name": "class", "value": "Wizard"}]))
+        check("lfg list: class filter excludes other requests",
+              ["Tide" in reply["data"]["content"], "My Server" in reply["data"]["content"]],
+              [False, True])
+        reply = await send(interaction("lfg", [{"name": "action", "value": "list"},
+                                               {"name": "tier", "value": 100}]))
+        check("lfg list: tier minimum filters requests", "Tide" in reply["data"]["content"], False)
+        reply = await send(interaction("lfg", [{"name": "action", "value": "close"}]))
+        check("lfg close: removes the caller request and stays private",
+              ["closed" in reply["data"]["content"].lower(), reply["data"].get("flags")], [True, 64])
+        other = new_host_state(host_key="hostsecret", invites=True)
+        other["lfg"]["10"] = {"2": {"name": "Tide", "class": "Barbarian", "mode": "",
+                                          "tier": 0, "note": "", "expires": time.time() + LFG_LIFE}}
+        reply = await send(interaction("lfg", [{"name": "action", "value": "list"}]),
+                           hidden_set={"2"})
+        check("lfg: hidden member is left out of the list", "Tide" in reply["data"]["content"], False)
+        reply = await send(interaction("lfg", [{"name": "action", "value": "open"}]),
+                           hidden_set={"2"})
+        check("lfg: hidden member cannot open a request",
+              ["Your data is hidden" in reply["data"]["content"], reply["data"].get("flags")],
+              [True, 64])
+        reply = await send(interaction("host", [{"name": "share", "value": "off"}],
+                                       user="123456789012345678"))
+        check("host: share off hides the server from lfg",
+              ["LFG share: off" in reply["data"]["content"],
+               "My Server" in lfg_text(host_state, "10")], [True, False])
+        host_state["host_shares"]["old"] = {"guild_id": "10", "owner": owner_tag("9"),
+                                               "code": "OLD999", "expires": time.time() - 1}
+        clean_lfg(host_state)
+        check("lfg: cleanup drops expired shared hosts", "old" in host_state["host_shares"], False)
+        host_state["lfg"]["10"] = {"2": {"name": "Tide", "class": "", "mode": "", "tier": 0,
+                                          "note": "", "expires": time.time() + LFG_LIFE}}
+        hidden.add("2")
+        reply = await send(interaction("privacy", [{"name": "action", "value": "hide"}]))
+        check("privacy hide all: clears weekly totals and lfg entries",
+              ["2" in hidden, "2" in weekly, "2" in host_state["lfg"].get("10", {})],
+              [True, False, False])
+
 asyncio.run(privacy_checks())
+asyncio.run(feature_checks())
+
+# New feature checks.
+with tempfile.TemporaryDirectory() as tmp:
+    ppath = os.path.join(tmp, "board_state.privacy.json")
+    check("privacy state: save hidden and sheet hidden",
+          save_privacy({"1"}, ppath, "state-secret", {"2"}), True)
+    check("privacy state: both lists load back",
+          load_privacy_state(ppath, "state-secret"), ({"1"}, {"2"}))
+    check("privacy state: old loader still returns full hidden",
+          load_privacy(ppath, "state-secret"), {"1"})
+    check("privacy state: wrong key gives empty lists",
+          load_privacy_state(ppath, "wrong-secret"), (set(), set()))
+    legacy = os.path.join(tmp, "legacy.privacy.json")
+    with open(legacy, "w", encoding="utf-8") as f:
+        json.dump({"version": 1, "hidden": ["3"]}, f)
+    check("privacy state: legacy file has no sheet hidden",
+          load_privacy_state(legacy, "state-secret"), ({"3"}, set()))
+
+rr = {}
+made = card("Greater Rift 120", "Barb · LVL 70 · Paragon 900 · HC")
+check("ranks v2: season and rift saved",
+      update_ranks(rr, "2", "Tide", made, now=100,
+                   sheet={"v": 2, "season": 34, "hardcore": True}), True)
+check("ranks v2: fields",
+      [rr["2:h"].get("season"), rr["2:h"].get("rift_best"), rr["2:h"].get("rift_last")],
+      [34, 120, 120])
+update_ranks(rr, "2", "Tide", card("Greater Rift 90", "Barb · LVL 70 · Paragon 900 · HC"),
+             now=400, sheet={"v": 2, "season": 35, "hardcore": True})
+check("ranks v2: best rift never falls, last follows card, season updates",
+      [rr["2:h"].get("season"), rr["2:h"].get("rift_best"), rr["2:h"].get("rift_last")],
+      [35, 120, 90])
+update_ranks(rr, "2", "Tide", card("New Tristram · Act 1", "Barb · LVL 70 · Paragon 900 · HC"),
+             now=700)
+check("ranks v2: a card with no rift keeps saved rift values",
+      [rr["2:h"].get("rift_best"), rr["2:h"].get("rift_last")], [120, 90])
+check("ranks v2: season helper needs an existing record",
+      update_rank_season(rr, "9", {"v": 2, "season": 36, "hardcore": False}), False)
+check("ranks v2: season helper updates existing softcore record",
+      update_rank_season({"3:s": {"name": "Arno", "season": 1}},
+                         "3", {"v": 2, "season": 34, "hardcore": False}), True)
+rr2 = {
+    "a:h": {"name": "Zed", "class": "Monk", "level": 70, "paragon": 100, "hardcore": True,
+            "last_seen": 1, "season": 34, "rift_best": 110},
+    "b:h": {"name": "Amy", "class": "Monk", "level": 70, "paragon": 900, "hardcore": True,
+            "last_seen": 2, "season": 34, "rift_best": 120},
+    "c:h": {"name": "Bob", "class": "Monk", "level": 70, "paragon": 999, "hardcore": True,
+            "last_seen": 3, "season": 33, "rift_best": 130},
+}
+rift_board = ranks_text(rr2, True, sort="rift")
+check("ranks v2: rift sort title and order",
+      [rift_board.splitlines()[0], [line.split("**")[1] for line in rift_board.splitlines()[2:5]]],
+      ["🏅 **Diablo III — Hardcore ranks · by Greater Rift**", ["Bob", "Amy", "Zed"]])
+season_board = ranks_text(rr2, True, season=34)
+check("ranks v2: season filter and rows",
+      ["Season 34" in season_board.splitlines()[0], "Bob" in season_board, "S34" in season_board,
+       "GR 120" in season_board], [True, False, True, True])
+with tempfile.TemporaryDirectory() as tmp:
+    rpath = os.path.join(tmp, "ranks.json")
+    check("ranks v2: save with optional fields", save_ranks(rr, rpath, "state-secret"), True)
+    check("ranks v2: round trip keeps optional fields", load_ranks(rpath, "state-secret"), rr)
+
+sh = sheet_of(json.loads(MOD_SHEET2))
+sh = dict(sh, user="2")
+live, weekly = {}, {}
+check("session: first sheet starts watch and weekly totals",
+      note_session_sheet(sh, live, weekly, now=1000), True)
+check("session: live and weekly first values",
+      [live["2"]["started_at"], weekly["2"]["monsters"], weekly["2"]["elites"],
+       weekly["2"]["gold"]], [1000, 100, 5, 50000])
+sh2 = dict(sh, session={"monsters": 120, "elites": 7, "gold": 60000})
+note_session_sheet(sh2, live, weekly, now=1060)
+check("session: deltas add once and watch start stays",
+      [weekly["2"]["monsters"], weekly["2"]["elites"], weekly["2"]["gold"],
+       live["2"]["started_at"]], [120, 7, 60000, 1000])
+sh_empty = {key: value for key, value in sh.items() if key != "session"}
+note_session_sheet(sh_empty, live, weekly, now=1090)
+check("session: sheet with no counts keeps the last counts",
+      [weekly["2"]["monsters"], live["2"]["counts"].get("monsters"),
+       live["2"]["started_at"]], [120, 120, 1000])
+sh3 = dict(sh, session={"monsters": 3, "elites": 1, "gold": 500})
+note_session_sheet(sh3, live, weekly, now=1120)
+check("session: count drop starts a new session",
+      [weekly["2"]["monsters"], weekly["2"]["elites"], weekly["2"]["gold"],
+       live["2"]["started_at"]], [123, 8, 60500, 1120])
+stext = session_text({"10": players}, {}, "10", "2", APP, sh,
+                     live={"2": {"started_at": 1000}}, weekly=weekly, now=1120)
+check("session text: hero, counts, currency, hero time and week",
+      ["Diablo III — Tide (Kadala) — session" in stext, "100 monsters" in stext,
+       "Blood shards" in stext, "Hero play time" in stext,
+       "Watched this session" in stext, "This week" in stext,
+       "Party names are never kept" in stext], [True] * 7)
+check("session text: no sheet",
+      "no fresh sheet" in session_text({"10": players}, {}, "10", "2", APP, None),
+      True)
+check("session text: member not in server",
+      ["is not in this server" in session_text({"10": players}, {}, "10", "999", APP, sh),
+       "Kadala" not in session_text({"10": players}, {}, "10", "999", APP, sh)], [True, True])
+check("session text: sheet private",
+      "keeps sheet data private" in session_text({"10": players}, {}, "10", "2", APP, sh,
+                                                  sheet_hidden={"2"}), True)
+check("session text: hidden member",
+      "private" in session_text({"10": players}, {}, "10", "2", APP, sh, hidden={"2"}), True)
+check("session text: week rollover resets weekly values",
+      note_session_sheet(sh, live, weekly, now=1000 + 8 * 86400) and
+      weekly["2"]["monsters"] == 100, True)
+with tempfile.TemporaryDirectory() as tmp:
+    spath = sessions_path(os.path.join(tmp, "board_state.json"))
+    check("sessions: path beside state", spath.endswith("board_state.sessions.json"), True)
+    check("sessions: save encrypted", save_sessions({"2": weekly["2"]}, spath, "state-secret"), True)
+    raw_s = open(spath, encoding="utf-8").read()
+    check("sessions: no plaintext id or data", ["\"2\"" in raw_s, '"encrypted"' in raw_s],
+          [False, True])
+    check("sessions: round trip", load_sessions(spath, "state-secret"), {"2": weekly["2"]})
+    check("sessions: wrong key empty", load_sessions(spath, "wrong-secret"), {})
+    check("sessions: forget removes one user", forget_sessions(weekly, "2") and "2" not in weekly,
+          True)
+check("help menu: has one select menu for every command",
+      [len(help_menu_components()[0]["components"][0]["options"]),
+       help_menu_components()[0]["components"][0]["custom_id"]],
+      [len(NAMES), HELP_MENU_ID])
+check("help menu: back button id", help_back_components()[0]["components"][0]["custom_id"],
+      HELP_BACK_ID)
+check("component reply: update type 7",
+      component_reply("page", help_back_components(), update=True)["type"], 7)
+check("component reply: normal private type 4",
+      component_reply("list", help_menu_components(), private=True)["data"].get("flags"), 64)
+diag = diagnose_text({"10": players}, {}, "10", "2", APP, sheets={"2": (time.time(), sh)},
+                     service={"sheet": True, "host": True, "encrypted": True}, storage_key="SECRET-X")
+check("diagnose: build, card, sheet and services without secrets",
+      ["Build" in diag, "Card: seen" in diag, "Sheet: fresh" in diag,
+       "Sheet endpoint: on" in diag, "Host routes: on" in diag,
+       "Saved data encryption: on" in diag, "SECRET-X" in diag],
+      [True, True, True, True, True, True, False])
+check("diagnose: no card advice",
+      "Discord presence is on" in diagnose_text({"10": {"4": players["4"]}}, {}, "10", "4", APP),
+      True)
+check("diagnose: sheet private state",
+      "scope: sheet" in diagnose_text({"10": players}, {}, "10", "2", APP, sheets={"2": (time.time(), sh)},
+                                      sheet_hidden={"2"}), True)
 
 reply = command_reply(board)
 check("the command answers with a message", reply["type"], 4)

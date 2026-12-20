@@ -101,7 +101,7 @@ want_notice = read(os.path.join(root, "NOTICE.txt"))
 want_settings = read(os.path.join(root, "settings", "mods.txt"))
 want_tool = read(os.path.join(root, "tools", "d3rpc.py"))
 want_data = read(os.path.join(root, "tools", "d3_data.py"))
-win_only = ["check.cmd", "doctor.cmd", "d3rpc.cmd", "find-data.cmd", "settings.cmd", "install.ps1"]
+win_only = ["check.cmd", "doctor.cmd", "d3rpc.cmd", "find-data.cmd", "settings.cmd", "install.ps1", "install.cmd"]
 want_install_sh = read(os.path.join(root, "tools", "install.sh"))
 want_install_ps1 = read(os.path.join(root, "tools", "install.ps1"))
 want_overlay = read(os.path.join(root, "tools", "overlay.py"))
@@ -177,7 +177,8 @@ for name, system, discord_source in (
             if entry not in held:
                 problems.append("%s lacks tools/%s" % (name, cmd))
             else:
-                src = (os.path.join(root, "tools", "windows", cmd) if cmd.endswith(".cmd")
+                src = (os.path.join(root, "tools", "install.cmd") if cmd == "install.cmd"
+                       else os.path.join(root, "tools", "windows", cmd) if cmd.endswith(".cmd")
                        else os.path.join(root, "tools", cmd))
                 if held[entry] != read(src):
                     problems.append("%s has the wrong tools/%s" % (name, cmd))

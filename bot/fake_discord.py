@@ -42,6 +42,16 @@ USE_PRIVACY_HIDE = "583"
 USE_BOARD_HIDDEN = "584"
 USE_PRIVACY_SHOW = "585"
 USE_FORGET = "586"
+USE_SESSION = "587"
+USE_DIAGNOSE = "588"
+USE_LFG_OPEN = "589"
+USE_LFG_LIST = "590"
+USE_LFG_CLOSE = "591"
+USE_HELP_MENU = "592"
+USE_PRIVACY_HIDE_SHEET = "594"
+USE_BOARD_SHEET_HIDDEN = "595"
+USE_PRIVACY_SHOW_SHEET = "596"
+USE_FORGET_CONFIRM = "598"
 
 connections = 0
 
@@ -68,6 +78,17 @@ def use(interaction_id, command="board", options=None):
         "d": {"id": interaction_id, "token": "tok", "type": 2, "channel_id": "1",
               "guild_id": GUILD,
               "data": {"name": command, "options": options or []},
+              "member": {"user": {"id": "2", "username": "tide", "global_name": "Tide"}}},
+    })
+
+def use_component(interaction_id, custom_id, values=None):
+    data = {"custom_id": custom_id}
+    if values is not None:
+        data["values"] = values
+    return json.dumps({
+        "op": 0, "t": "INTERACTION_CREATE", "s": 9,
+        "d": {"id": interaction_id, "token": "tok", "type": 3, "channel_id": "1",
+              "guild_id": GUILD, "data": data,
               "member": {"user": {"id": "2", "username": "tide", "global_name": "Tide"}}},
     })
 
@@ -196,12 +217,31 @@ async def gateway(websocket):
             (USE_COMPARE, "compare", [{"name": "member", "value": "2"},
                                         {"name": "other", "value": "1"}]),
             (USE_BOARD_COMPACT, "board", [{"name": "compact", "value": True}]),
+            (USE_SESSION, "session", [{"name": "member", "value": "2"}]),
+            (USE_DIAGNOSE, "diagnose", []),
+            (USE_LFG_OPEN, "lfg", [{"name": "action", "value": "open"},
+                                    {"name": "class", "value": "Barbarian"},
+                                    {"name": "mode", "value": "hardcore"},
+                                    {"name": "tier", "value": 90},
+                                    {"name": "note", "value": "Push"}]),
+            (USE_LFG_LIST, "lfg", [{"name": "action", "value": "list"}]),
+            (USE_LFG_CLOSE, "lfg", [{"name": "action", "value": "close"}]),
+            (USE_HELP_MENU, "help", []),
+            (USE_PRIVACY_HIDE_SHEET, "privacy", [{"name": "action", "value": "hide"},
+                                                   {"name": "scope", "value": "sheet"}]),
+            (USE_BOARD_SHEET_HIDDEN, "board", []),
+            (USE_PRIVACY_SHOW_SHEET, "privacy", [{"name": "action", "value": "show"},
+                                                   {"name": "scope", "value": "sheet"}]),
             (USE_PRIVACY_HIDE, "privacy", [{"name": "action", "value": "hide"}]),
             (USE_BOARD_HIDDEN, "board", []),
             (USE_PRIVACY_SHOW, "privacy", [{"name": "action", "value": "show"}]),
-            (USE_FORGET, "forget-me", [])):
+            (USE_FORGET, "forget-me", []),
+            (USE_FORGET_CONFIRM, "forget-me", [{"name": "confirm", "value": True}])):
         await websocket.send(use(interaction_id, name, options))
         await asyncio.sleep(0.3)
+    await websocket.send(use_component("593", "d3rpc:help:menu", ["ranks"]))
+    await asyncio.sleep(0.3)
+    await websocket.send(use_component("597", "d3rpc:help:list"))
     await asyncio.sleep(0.4)
     await websocket.send(json.dumps({"op": 0, "t": "GUILD_DELETE", "s": 10,
                                      "d": {"id": GUILD}}))
@@ -226,6 +266,12 @@ async def callback(request):
     print("CALLBACK %s type=%s flags=%s allowed=%s %s" % (
         request.match_info.get("id"), body.get("type"), flags, allowed,
         content.replace("\n", " | ")), flush=True)
+    custom_ids = []
+    for row in (body.get("data") or {}).get("components") or []:
+        for comp in row.get("components") or []:
+            custom_ids.append(str(comp.get("custom_id") or ""))
+    if custom_ids:
+        print("COMPONENTS %s %s" % (request.match_info.get("id"), ",".join(custom_ids)), flush=True)
     def flat(text):
         return str(text or "").replace("\n", " / ")
 

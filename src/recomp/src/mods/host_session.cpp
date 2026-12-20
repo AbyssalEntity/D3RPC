@@ -35,7 +35,7 @@ extern "C" int d3_host_session_start(const struct D3HostSessionStart *, struct D
 }
 
 extern "C" void d3_host_session_stop(void) {}
-extern "C" int d3_host_session_heartbeat(const char *) { return 0; }
+extern "C" int d3_host_session_heartbeat(void) { return 0; }
 
 extern "C" int d3_host_session_join(const char *, const char *, struct D3HostJoin * ptJoin)
 {
@@ -47,6 +47,7 @@ extern "C" int d3_host_session_join(const char *, const char *, struct D3HostJoi
     return 0;
 }
 
+extern "C" int d3_host_session_configured(void) { return 0; }
 extern "C" int d3_host_session_active(void) { return 0; }
 extern "C" void d3_host_session_poll(void) {}
 
@@ -310,6 +311,34 @@ bool InvitesOn()
     return d3_mod_on("host_invites") != 0;
 }
 
+bool PasscodeOn()
+{
+    const char * szValue = d3_mod_str("host_passcode");
+    if (!szValue || !*szValue)
+    {
+        return false;
+    }
+    return d3_mod_on("host_passcode") != 0;
+}
+
+bool Configured()
+{
+    const char * szHostUrl = d3_mod_str("host_url");
+    const char * szHostKey = d3_mod_str("host_key");
+    return szHostUrl && *szHostUrl && szHostKey && *szHostKey;
+}
+
+std::string OwnerTag(const char * szUser)
+{
+    const std::string sInput = std::string("d3rpc-owner-v1:") + (szUser ? szUser : "");
+    d3_sheet_host::Sha256 hash;
+    hash.Init();
+    hash.Update(sInput.data(), sInput.size());
+    unsigned char digest[32];
+    hash.Final(digest);
+    return d3_sheet_host::Hex32(digest);
+}
+
 int PostHost(const char * szRoute, const std::string & sBody, std::string & sResponse, char * szWhy, size_t cbWhy, bool bSign)
 {
     const char * szHostUrl = d3_mod_str("host_url");
@@ -357,6 +386,7 @@ int PostHost(const char * szRoute, const std::string & sBody, std::string & sRes
     return d3_sheet_host::HttpPostRaw(tUrl, sHeaders, sBody.data(), sBody.size(), &sResponse, szWhy, cbWhy);
 }
 
+std::mutex g_lifecycle;
 std::mutex g_lock;
 std::condition_variable g_wake;
 std::thread g_thread;
@@ -364,8 +394,7 @@ bool g_active = false;
 bool g_stop = false;
 bool g_toldHeartbeatFail = false;
 std::string g_session;
-std::string g_user;
-std::string g_upnp;
+std::string g_owner;
 
 void StartHeartbeatThread()
 {
@@ -379,9 +408,8 @@ void StartHeartbeatThread()
             {
                 break;
             }
-            const std::string sUpnp = g_upnp;
             lock.unlock();
-            d3_host_session_heartbeat(sUpnp.c_str());
+            d3_host_session_heartbeat();
             lock.lock();
             if (g_stop)
             {
@@ -391,6 +419,49 @@ void StartHeartbeatThread()
     });
 }
 
+// Caller holds g_lifecycle, so start and stop never race on g_thread.
+void StopSession()
+{
+    std::string sSession, sOwner;
+    {
+        std::lock_guard<std::mutex> lock(g_lock);
+        g_stop = true;
+        sSession = g_session;
+        sOwner = g_owner;
+    }
+    g_wake.notify_all();
+    if (g_thread.joinable())
+    {
+        g_thread.join();
+    }
+    if (!sSession.empty())
+    {
+        const std::string sBody = "{\"session\":\"" + JsonEscape(sSession.c_str()) + "\",\"owner\":\"" + sOwner + "\"}";
+        std::string sResponse;
+        char szWhy[160] = "";
+        const int nStatus = PostHost("/host/stop", sBody, sResponse, szWhy, sizeof szWhy, true);
+        if (nStatus == 200 && JsonOk(sResponse))
+        {
+            Log("stopped the host session");
+        }
+        else
+        {
+            Log("stop notice failed (HTTP %d)", nStatus);
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_lock);
+        g_active = false;
+        g_session.clear();
+        g_owner.clear();
+    }
+}
+
+}
+
+extern "C" int d3_host_session_configured(void)
+{
+    return Configured() ? 1 : 0;
 }
 
 extern "C" int d3_host_session_start(const struct D3HostSessionStart * ptStart, struct D3HostSessionInfo * ptInfo)
@@ -403,7 +474,8 @@ extern "C" int d3_host_session_start(const struct D3HostSessionStart * ptStart, 
     {
         return 0;
     }
-    d3_host_session_stop();
+    std::lock_guard<std::mutex> lifecycle(g_lifecycle);
+    StopSession();
     char szUser[24] = "";
     if (!ReadDiscordUser(szUser, sizeof szUser))
     {
@@ -411,17 +483,17 @@ extern "C" int d3_host_session_start(const struct D3HostSessionStart * ptStart, 
         Log("cannot register: Discord is not running");
         return 0;
     }
+    const std::string sOwner = OwnerTag(szUser);
     const bool bInvites = InvitesOn();
     std::string sBody = "{";
-    sBody += "\"user\":\"" + JsonEscape(szUser) + "\"";
+    sBody += "\"owner\":\"" + sOwner + "\"";
     sBody += ",\"name\":\"" + JsonEscape(ptStart->szName) + "\"";
     sBody += ",\"address\":\"" + JsonEscape(ptStart->szAddress) + "\"";
     sBody += ",\"port\":" + std::to_string(ptStart->nPort);
     sBody += ",\"key\":\"" + JsonEscape(ptStart->szKey) + "\"";
     sBody += ",\"fingerprint\":\"" + JsonEscape(ptStart->szFingerprint) + "\"";
-    sBody += ",\"upnp\":\"" + JsonEscape(ptStart->szUpnp) + "\"";
     sBody += std::string(",\"invites\":") + (bInvites ? "true" : "false");
-    if (bInvites && ptStart->szPasscode && *ptStart->szPasscode)
+    if (bInvites && PasscodeOn() && ptStart->szPasscode && *ptStart->szPasscode)
     {
         sBody += ",\"passcode\":\"" + JsonEscape(ptStart->szPasscode) + "\"";
     }
@@ -461,8 +533,7 @@ extern "C" int d3_host_session_start(const struct D3HostSessionStart * ptStart, 
         std::lock_guard<std::mutex> lock(g_lock);
         g_active = true;
         g_session = sSession;
-        g_user = szUser;
-        g_upnp = ptStart->szUpnp ? ptStart->szUpnp : "";
+        g_owner = sOwner;
         g_toldHeartbeatFail = false;
     }
     StartHeartbeatThread();
@@ -472,45 +543,13 @@ extern "C" int d3_host_session_start(const struct D3HostSessionStart * ptStart, 
 
 extern "C" void d3_host_session_stop(void)
 {
-    std::string sSession, sUser;
-    {
-        std::lock_guard<std::mutex> lock(g_lock);
-        g_stop = true;
-        sSession = g_session;
-        sUser = g_user;
-    }
-    g_wake.notify_all();
-    if (g_thread.joinable())
-    {
-        g_thread.join();
-    }
-    if (!sSession.empty())
-    {
-        const std::string sBody = "{\"session\":\"" + JsonEscape(sSession.c_str()) + "\",\"user\":\"" + JsonEscape(sUser.c_str()) + "\"}";
-        std::string sResponse;
-        char szWhy[160] = "";
-        const int nStatus = PostHost("/host/stop", sBody, sResponse, szWhy, sizeof szWhy, true);
-        if (nStatus == 200 && JsonOk(sResponse))
-        {
-            Log("stopped the host session");
-        }
-        else
-        {
-            Log("stop notice failed (HTTP %d)", nStatus);
-        }
-    }
-    {
-        std::lock_guard<std::mutex> lock(g_lock);
-        g_active = false;
-        g_session.clear();
-        g_user.clear();
-        g_upnp.clear();
-    }
+    std::lock_guard<std::mutex> lifecycle(g_lifecycle);
+    StopSession();
 }
 
-extern "C" int d3_host_session_heartbeat(const char * szUpnp)
+extern "C" int d3_host_session_heartbeat(void)
 {
-    std::string sSession, sUser, sUpnp;
+    std::string sSession, sOwner;
     {
         std::lock_guard<std::mutex> lock(g_lock);
         if (!g_active || g_session.empty())
@@ -518,20 +557,9 @@ extern "C" int d3_host_session_heartbeat(const char * szUpnp)
             return 0;
         }
         sSession = g_session;
-        sUser = g_user;
-        if (szUpnp)
-        {
-            g_upnp = szUpnp;
-        }
-        sUpnp = g_upnp;
+        sOwner = g_owner;
     }
-    char szCurrent[24] = "";
-    if (ReadDiscordUser(szCurrent, sizeof szCurrent))
-    {
-        sUser = szCurrent;
-    }
-    const std::string sBody = "{\"session\":\"" + JsonEscape(sSession.c_str()) + "\",\"user\":\"" + JsonEscape(sUser.c_str()) +
-                              "\",\"upnp\":\"" + JsonEscape(sUpnp.c_str()) + "\"}";
+    const std::string sBody = "{\"session\":\"" + JsonEscape(sSession.c_str()) + "\",\"owner\":\"" + sOwner + "\"}";
     std::string sResponse;
     char szWhy[160] = "";
     const int nStatus = PostHost("/host/heartbeat", sBody, sResponse, szWhy, sizeof szWhy, true);
@@ -542,6 +570,16 @@ extern "C" int d3_host_session_heartbeat(const char * szUpnp)
         return 1;
     }
     std::lock_guard<std::mutex> lock(g_lock);
+    if (nStatus == 401 || nStatus == 403 || nStatus == 404 || nStatus == 410)
+    {
+        if (g_session == sSession)
+        {
+            g_active = false;
+            g_stop = true;
+            g_session.clear();
+            g_owner.clear();
+        }
+    }
     if (!g_toldHeartbeatFail)
     {
         g_toldHeartbeatFail = true;
@@ -583,7 +621,7 @@ extern "C" int d3_host_session_join(const char * szCode, const char * szUser, st
         Log("cannot join: Discord is not running");
         return 0;
     }
-    const std::string sBody = "{\"code\":\"" + JsonEscape(szCode) + "\",\"user\":\"" + JsonEscape(szUserNow) + "\"}";
+    const std::string sBody = "{\"code\":\"" + JsonEscape(szCode) + "\",\"owner\":\"" + OwnerTag(szUserNow) + "\"}";
     std::string sResponse;
     char szWhy[160] = "";
     const int nStatus = PostHost("/host/join", sBody, sResponse, szWhy, sizeof szWhy, false);
@@ -592,16 +630,39 @@ extern "C" int d3_host_session_join(const char * szCode, const char * szUser, st
         std::string sName, sAddress, sKey, sFingerprint, sPasscode;
         long long nPort = 0;
         if (!JsonString(sResponse, "address", &sAddress) || !JsonString(sResponse, "key", &sKey) ||
+            !JsonString(sResponse, "fingerprint", &sFingerprint) ||
             !JsonNumber(sResponse, "port", &nPort) || nPort <= 0 || nPort > 65535)
         {
-            snprintf(ptJoin->szError, sizeof ptJoin->szError, "the bot's answer is missing the server address or key");
+            snprintf(ptJoin->szError, sizeof ptJoin->szError, "the bot's answer is missing the server address, key or fingerprint");
             Log("join failed: %s", ptJoin->szError);
             return 0;
         }
         JsonString(sResponse, "name", &sName);
-        JsonString(sResponse, "fingerprint", &sFingerprint);
         JsonString(sResponse, "passcode", &sPasscode);
-        snprintf(ptJoin->szName, sizeof ptJoin->szName, "%s", sName.c_str());
+        auto has_control = [](const std::string & s)
+        {
+            for (unsigned char c : s)
+            {
+                if (c < 0x20 || c == 0x7f)
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+        if (sAddress.empty() || sKey.empty() || sFingerprint.empty() ||
+            sAddress.size() >= sizeof ptJoin->szAddress || sKey.size() >= sizeof ptJoin->szKey ||
+            sFingerprint.size() >= sizeof ptJoin->szFingerprint || sPasscode.size() >= sizeof ptJoin->szPasscode ||
+            has_control(sName) || has_control(sAddress) || has_control(sKey) ||
+            has_control(sFingerprint) || has_control(sPasscode) ||
+            sKey.find(' ') != std::string::npos || sKey.find('#') != std::string::npos ||
+            sAddress.find('#') != std::string::npos)
+        {
+            snprintf(ptJoin->szError, sizeof ptJoin->szError, "the bot's answer has bad server details");
+            Log("join failed: %s", ptJoin->szError);
+            return 0;
+        }
+        snprintf(ptJoin->szName, sizeof ptJoin->szName, "%.63s", sName.c_str());
         snprintf(ptJoin->szAddress, sizeof ptJoin->szAddress, "%s", sAddress.c_str());
         ptJoin->nPort = static_cast<int>(nPort);
         snprintf(ptJoin->szKey, sizeof ptJoin->szKey, "%s", sKey.c_str());
@@ -613,7 +674,15 @@ extern "C" int d3_host_session_join(const char * szCode, const char * szUser, st
     std::string sBotWhy;
     JsonString(sResponse, "why", &sBotWhy);
     const char * szReason = "";
-    if (nStatus == 403)
+    if (nStatus == 403 && sBotWhy == "invites")
+    {
+        szReason = "the host has invites off";
+    }
+    else if (nStatus == 403 && sBotWhy == "owner")
+    {
+        szReason = "this code belongs to another user";
+    }
+    else if (nStatus == 403)
     {
         szReason = "wrong key or owner";
     }
@@ -629,7 +698,11 @@ extern "C" int d3_host_session_join(const char * szCode, const char * szUser, st
     {
         szReason = "too many tries; wait a minute";
     }
-    if (nStatus)
+    if (nStatus == 403 && (sBotWhy == "invites" || sBotWhy == "owner"))
+    {
+        snprintf(ptJoin->szError, sizeof ptJoin->szError, "%s", szReason);
+    }
+    else if (nStatus)
     {
         snprintf(ptJoin->szError, sizeof ptJoin->szError, "%s%s%s", szReason[0] ? szReason : "the bot refused the code",
                  sBotWhy.empty() ? "" : ": ", sBotWhy.c_str());

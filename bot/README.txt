@@ -26,11 +26,13 @@ Where the code and the deploy zip live
   version 2 layout, so a D3RPC mod update does not need a new bot.
 
 What the commands show, and who sees it
-  The full list is below, next to the host steps: eighteen commands, and every
-  one has a page in /help. /presence, /privacy and /forget-me are always quiet;
-  the two boards and /help show in the channel unless private:true is added,
-  and the other commands are quiet unless public:true is added. "Quiet" means
-  only the member who asked sees it.
+  The full list is below, next to the host steps: twenty-one commands, and every
+  one has a page in /help. /presence, /diagnose, /privacy and /forget-me are
+  always quiet; the boards, /lfg and /help show in the channel unless
+  private:true is added (except /help with no option, which is always private), and
+  the other commands are quiet unless public:true is added. "Quiet" means only
+  the member who asked sees it. /help with no option is a private select menu;
+  pick a command to open its page, and use the Back to list button to return.
 
   The bot's own Discord status shows the count, for example "3 playing D3RPC",
   so a member sees it in the member list without asking anything. A member in
@@ -47,13 +49,18 @@ When people leave
   cleared (see below), or until the member uses /privacy action: hide or
   /forget-me. Those two commands add the member to a small privacy file beside
   the state file. A hidden member is left out of /board, /online, /top, /ranks,
-  /who, /player, /gear, /skills, /compare and the bot's count; their live cards
-  are dropped, the count updates, and their fresh sheet and saved rank records
-  are deleted. Sheet posts from a hidden member are accepted but not kept, so a
-  deleted sheet cannot come back. /privacy action: hide hides you,
-  /privacy action: show makes you visible again, and /privacy action: status
-  checks. /forget-me also deletes your fresh sheet and saved ranks, then hides
-  you. Both commands answer only to you.
+  /who, /player, /session, /gear, /skills, /compare, /lfg and the bot's count;
+  their live cards are dropped, the count updates, and their fresh sheet, weekly
+  session totals and saved rank records are deleted. Sheet posts from a hidden
+  member are accepted but not kept, so a deleted sheet cannot come back.
+  /privacy action: hide scope: sheet hides sheet data only: the Discord card and
+  saved ranks stay visible, while /player, /gear, /skills, /compare, /session and
+  /diagnose stop showing sheet data and new sheets are ignored. Use
+  /privacy action: show scope: sheet to return, or scope: all for everything.
+  /privacy action: status checks both states. /forget-me without confirm: true
+  only warns and changes nothing; with confirm: true it deletes your fresh
+  sheet, weekly session totals and saved ranks, then hides you. All of these
+  answers are only to you.
 
   The offline case is covered too. After a reconnect the bot builds each server
   again from the member list Discord sends, so a member who left while the bot
@@ -84,22 +91,25 @@ Add it to a server and use it
 Commands
   /board            who is playing in this server (in the channel; private:true keeps it; compact:true is one short line per player)
   /online           who is playing in every server, no server names (same switch)
+  /diagnose         check your card, sheet, privacy, build and endpoint status (always quiet)
   /who member:@x    one member's card (quiet; public:true shows it)
   /player member:@x that member's player information (quiet; public:true shows it)
+  /session [member] current session counts and weekly totals (quiet; public:true shows it)
   /gear member:@x   one member's gear list from the sheet (quiet; public:true shows it)
   /skills member:@x one member's active skills and passives (quiet; public:true shows it)
   /compare member:@a other:@b  compare two members (quiet; public:true shows it)
-  /privacy [action] hide, show or check your privacy (always quiet; action: hide, show or status)
-  /forget-me       delete your fresh sheet and saved ranks, then hide you (always quiet)
+  /privacy [action] [scope] hide, show or check privacy; scope all or sheet (always quiet)
+  /forget-me [confirm] warn, or with confirm: true delete your sheet, session totals and ranks (always quiet)
   /me               your own card (always quiet)
   /top              current players, filtered and sorted (quiet; public:true shows it)
-  /ranks mode:x     saved hardcore or softcore ranks across servers (quiet; public:true shows it)
+  /ranks mode:x     saved ranks across servers; class, season and sort paragon/rift (quiet; public:true shows it)
+  /lfg [action]     list, open or close a looking-for-group request; class, mode, tier, note (in the channel; private:true keeps it)
   /ping             the build stamp, up time and Discord's answer time (quiet; public:true shows it)
   /invite           the link that adds the bot to another server (always quiet)
-  /host [action]    show whether your online server session is live (always quiet)
+  /host [share]     show your online server session; share: on/off shows its name and join code to /lfg here (always quiet)
   /join code:x      get a one-time game code for a host's server (always quiet)
   /presence         what the bot and sheet endpoint see (always quiet)
-  /help [command]   the list, or one full page (in the channel; private:true keeps it)
+  /help [command]   the list with a command menu (private), or one full page
 
   /top replaces the old separate filter commands. It takes `sort` (paragon,
   level, name, damage, toughness, playtime or rift), `class`, `mode` (hardcore
@@ -108,11 +118,12 @@ Commands
   `/top class: Necromancer mode: hardcore paragon: 800`. Sheet sorts read the
   newest fresh sheet; a member with no sheet sorts as 0.
 
-  /ranks also takes `class` to filter the saved board.
+  /ranks also takes `class`, `season` and `sort` (`paragon` or `rift`).
 
-  "quiet" means only the member who asked sees the answer. The two boards show
-  in the channel, because a board is worth sharing; add private:true to keep one
-  to yourself. Not one command posts a message on its own.
+  "quiet" means only the member who asked sees the answer. The boards and /lfg
+  show in the channel, because they are worth sharing; add private:true to keep
+  one to yourself (except /help with no option, which is always private). Not
+  one command posts a message on its own.
 
   Most commands read this server only. /online and /ranks also use every server
   the bot is in, and they never show a server name. No answer leaves the server
@@ -130,10 +141,11 @@ Commands
 
   A one-line answer keeps the character too. Each command has its own character,
   so the answer names itself before you read a word (🎲 the board, 🌐 every
-  server, 🔍 /presence, 🏆 top, 🏅 ranks, 👤 /who, 📋 /player, 🛡️ /gear,
-  ✨ /skills, ⚖️ /compare, 🔒 /privacy, 🧹 /forget-me, 🪪 /me, 📡 /ping,
-  🔗 /invite, 🖥️ /host, 🎟️ /join, 🧾 /help, 📖 one help page). /help shows every character next to
-  its command, so the list is easy to scan.
+  server, 🔍 /presence, 🩺 /diagnose, 🏆 top, 🏅 ranks, 🤝 /lfg, 👤 /who,
+  📋 /player, ⏱️ /session, 🛡️ /gear, ✨ /skills, ⚖️ /compare, 🔒 /privacy,
+  🧹 /forget-me, 🪪 /me, 📡 /ping, 🔗 /invite, 🖥️ /host, 🎟️ /join, 🧾 /help,
+  📖 one help page). /help shows every character next to its command, so the
+  list is easy to scan.
 
   The filters read line 2 of the card: the class (full or short name), LVL 70,
   Paragon 812, HC for hardcore. A card with an unusual second line is still on
@@ -195,21 +207,57 @@ Commands
 
   Saved ranks across servers: /ranks
     /ranks mode:softcore (the default) and /ranks mode:hardcore show saved
-    Paragon ranks from every server the bot is in, with no server names. The
-    bot keeps one small record per Discord user id and mode: display name,
-    class, level, Paragon, hardcore flag and last-seen time, all read from line
-    2 of the card. It stores no hero name, gear, sheet stats, server name or
-    key. A saved record updates whenever a valid card is seen in any server,
-    and offline players stay on the saved board. If a member plays both hardcore
-    and softcore, each board keeps its own last card.
+    ranks from every server the bot is in, with no server names. The bot keeps
+    one small record per Discord user id and mode: display name, class, level,
+    Paragon, hardcore flag, last-seen time, and optional season, best Greater
+    Rift tier and last Greater Rift tier. Rift tiers come from the card; season
+    comes from the newest sheet. Best never falls; last follows the newest card
+    with a tier. Add `class` to filter, `season` for one season, and `sort`
+    (`paragon`, the default, or `rift`). It stores no hero name, gear, sheet
+    stats, server name or key. A saved record updates whenever a valid card is
+    seen in any server, and offline players stay on the saved board. If a member
+    plays both hardcore and softcore, each board keeps its own last card.
+
+    /session [member] shows the newest fresh sheet's session counts (monsters,
+    elites, gold), currency, hero play time and hero details, plus the time the
+    bot has watched this session. The bot adds positive count deltas to a small
+    weekly total per member, starts a new session when counts drop, the hero
+    changes or a sheet expires and returns, and resets the weekly total Monday
+    00:00 UTC. Party names are never kept. A separate encrypted file at
+    board_state.sessions.json sits beside the state file, with the same data key
+    and at most 2000 records. /privacy action: hide and /forget-me delete it;
+    scope: sheet stops new updates.
+
+  Looking for group: /lfg
+    /lfg action: open adds or replaces your request in this server for 30
+    minutes (class, mode, Greater Rift target, short note). /lfg action: list
+    (the default) shows open requests and hosts that shared their join code,
+    with optional class, mode and minimum tier filters. /lfg action: close
+    removes your request. Requests are kept in memory only and clear on a
+    restart. A host adds `share: on` to /host to show the server name and join
+    code in /lfg for the same server until the code or session ends; `share:
+    off` stops it. The host address, fingerprint and passcode never show in
+    /lfg; /join still gives the address and one-time game code only to the
+    guest. The bot never posts on its own.
 
     The state is a small JSON file at board_state.json beside board.py by
-    default. Set state_file in bot.txt or BOARD_STATE_FILE on the host to use
-    another path. It is written with an atomic replace when a record or its
-    last-seen time changes, loads safely after a missing or broken file, and
-    keeps at most 2000 records (the oldest last-seen records are dropped first).
-    Delete the state file and restart the bot to clear all saved ranks. A host
-    redeploy can also clear it if the host does not keep files between deploys.
+    default. It is encrypted with ChaCha20-Poly1305, and the bot never writes
+    plaintext state. Set state_file in bot.txt or BOARD_STATE_FILE on the host
+    to use another path. The data key comes from BOARD_DATA_KEY (data_key in
+    bot.txt), else the bot token. Keep that key stable: a different key makes
+    the old file unreadable; the bot keeps it as .bad and starts with empty
+    ranks. Old version 1 plaintext and encrypted state files still load, and
+    the next load or save writes version 2 encrypted. It is written with an
+    atomic replace when a record or its last-seen time changes, loads safely
+    after a missing or broken file, and keeps at most 2000 records (the oldest
+    last-seen records are dropped first). Delete the state file and restart the
+    bot to clear all saved ranks. A host redeploy can also clear it if the host
+    does not keep files between deploys.
+
+    The privacy file beside it (board_state.privacy.json) has two encrypted
+    lists: hidden and sheet_hidden. /diagnose reports your own card state,
+    sheet age and version, privacy, build and which endpoints are configured,
+    without keys, tokens or another member's data.
 
     /presence also shows this member's sheet status: item count and age, or
     "sheet: none". It never shows the sheet key.
@@ -279,17 +327,17 @@ Commands
     thing to check when a card does not show.
 
   Host join codes: /host and /join
-    Host join codes are not available in the game yet: this release has no
-    in-game menu to start a session or enter a code (see INSTALL.md). The bot
-    routes below are ready for a future menu. Leave host_url and host_key out
-    of mods.txt for now.
-    When the menu is added, the game will register its online server with the
-    bot when host_url and host_key are set in mods.txt. host_key is the same long word as
+    Host join codes use Host online server and Join with bot code in the game
+    menu. The game registers its online server with the bot when host_url and
+    host_key are set in mods.txt. host_key is the same long word as
     BOARD_HOST_KEY on the bot; it is not sheet_key. The bot keeps host sessions
-    and codes in memory only, never in board_state.json. A session ends after
-    120 seconds without a heartbeat (host_session in bot.txt or BOARD_HOST_SESSION
-    on the host). A host join code lasts 300 seconds. A guest game code lasts
-    120 seconds and works once.
+    and codes in memory only, never in board_state.json; each session is sealed
+    there. A session ends after 120 seconds without a heartbeat (host_session in
+    bot.txt or BOARD_HOST_SESSION on the host; the minimum is 90 seconds). A host join code lasts 300
+    seconds. A guest game code lasts 120 seconds and works once. The game sends
+    owner = SHA-256 of "d3rpc-owner-v1:<discord user id>" instead of the raw
+    user id, and sends no router or UPnP text. The bot also accepts the old
+    numeric user field and maps it to the same owner tag.
 
     The game signs each host request with X-Host-Key, X-Host-Time and
     X-Host-Signature (lowercase hex HMAC-SHA256 with host_key over
@@ -305,10 +353,14 @@ Commands
     /join code:<host code> answers only to the person who asked. It creates a
     one-time game code bound to that Discord user and shows the server name,
     fingerprint and game code. It never shows the passcode in Discord and never
-    posts in a channel or sends a DM. The game gets the passcode from
-    /host/join. With host_invites = 0, the server sends no passcode and guest
-    join is refused. The bot logs session start, stop and expiry by id, name and
-    user id only; it never logs passcodes, host_key, sheet_key or tokens.
+    posts in a channel or sends a DM. With host_invites = 0, the server sends
+    no passcode and guest join is refused. With host_passcode left out (mod
+    default) or BOARD_HOST_PASSCODE off (bot default), the bot stores no
+    passcode and leaves it out of the /host/join reply; the guest game then asks
+    for the passcode. Set both host_passcode = 1 and BOARD_HOST_PASSCODE = 1 to
+    send and return it. The bot logs host sessions by id and action only; it
+    never logs names, owner tags, raw user ids, passcodes, host_key, sheet_key
+    or tokens.
 
 Run it on this computer
   1  Applications -> your app -> Bot -> Reset Token -> Copy. Keep it private.
@@ -321,7 +373,7 @@ Run it on this computer
 
     board: build <12 hex characters>
     board: connected as <name>
-    board: 18 commands are ready in server <server id>
+    board: 21 commands are ready in server <server id>
 
   Type /board in that server. Discord shows the command at once.
   The bot needs the Python module aiohttp.
@@ -337,14 +389,14 @@ Check it without Discord
                                checks the bot against the mod's exact sheet JSON
 
 What the log prints
-  At startup it prints the build stamp: a short SHA-256 of board.py. The host
-  log then shows which code is live:
+  At startup it prints the build stamp: a short SHA-256 of the board.py in the
+  zip. The host log then shows which code is live:
 
     board: build <12 hex characters>
 
   One line for the first presence of each member who has an activity:
 
-    board: first presence for Arno in server 854388388370710549: online · 1 activity · card found
+    board: first presence in server 854388388370710549: online · 1 activity · card found
 
   That line is a summary: a presence arrived, it has this many activities, and
   whether one of them is the mod's card. For the fields themselves, run
@@ -433,7 +485,11 @@ On a bot host
      limits. A hidden member's sheet POST returns 200 but is not stored; a clear
      request is still accepted. For host join codes set BOARD_HOST_KEY to a
      different long word from BOARD_SHEET_KEY; optionally set BOARD_HOST_SESSION
-     (default 120 seconds) and BOARD_HOST_INVITES (0 refuses guest joins).
+     (default 120 seconds, minimum 90), BOARD_HOST_INVITES (0 refuses guest joins) and
+     BOARD_HOST_PASSCODE = 1 (default off: keep the passcode off the bot).
+     BOARD_DATA_KEY sets the encryption key for saved ranks and privacy files;
+     without it the bot uses the token. Saved files are always encrypted, and
+     old plaintext files become encrypted on load or save.
 
   4  Start command: python bot.py (leave it empty if the host uses that default).
   The bot answers when asked, keeps its status, and reads its profile once in
@@ -451,8 +507,9 @@ Deploy checklist
     1  ./build.sh                 runs both tests and rebuilds d3rpc-board.zip.
        It passes only when the tests pass, the seven class pictures are there,
        and the zip holds exactly bot.py, board.py, requirements.txt, LICENSE,
-       NOTICE.txt and 7 classes/*.png files. It prints the build stamp and the
-       zip SHA-256.
+       NOTICE.txt and 7 classes/*.png files. The zip copies of bot.py and board.py
+       have comments and blank lines removed; the source files keep them. It prints
+       the build stamp and the zip SHA-256.
     2  d3rpc-board.zip never holds bot.txt, tests or extra files.
 
   Upload
@@ -462,11 +519,11 @@ Deploy checklist
   The first minutes in the log
     4  board: build <12 hex characters>   (must match the build stamp)
    4b  board: connected as <name>
-    5  board: 18 commands are ready in server <server id>   (one line per server)
+    5  board: 21 commands are ready in server <server id>   (one line per server)
     6  board: keepalive, up 10m 0s, N playing in M server(s)   (after 10 minutes)
    6b  board: sheet endpoint on 0.0.0.0:<port>   (only with the web address on;
        it must not end "no sheet_key: every POST is refused")
-   6c  board: the first sheet for <user id>: <hero>, N items   (once per player)
+   6c  board: the first sheet: N items   (once per player)
    6d  On each player's computer, when the web address is on: in mods.txt, set
        sheet_url to https://<bot-host>/sheet and sheet_key to the same
        word as BOARD_SHEET_KEY. The game log must say
@@ -478,7 +535,7 @@ Deploy checklist
     start command (empty), and the host's own start log.
 
   In Discord, in this order
-    7  /help                  must list 18 commands
+    7  /help                  must list 21 commands with a command menu
     8  /presence              must show "✔ card" and the real line 2 of a player;
        write that line down. With a sheet it also shows "sheet: N items · ... old"
     9  /who member:@that      must show that player's card
@@ -492,8 +549,11 @@ Deploy checklist
    10  /top                   the numbered list; try class, mode, paragon,
        rift:true and sort; public:true shows it in the channel
    10b /gear, /skills, /compare  gear, skills and a two-member comparison
-   10c /privacy action:status  visible or hidden; try hide and show
-   10d /forget-me             deletes your sheet and saved ranks, then hides you
+   10c /privacy action:status  card and sheet states; try hide/show and scope: sheet
+   10d /forget-me             warns; confirm: true deletes your sheet, session totals and ranks, then hides you
+   10e /session member:@that  current session counts, currency, play time and weekly total
+   10f /diagnose              build, card, sheet, privacy and endpoint states, only to you
+   10g /lfg                   action: open/list/close; /host share: on and off
    11  /ping                  build stamp, up time, and Discord's answer time
    12  /me                    your own card, only to you
    13  /board                 the list; private:true keeps it to you

@@ -15,28 +15,58 @@ The optional board bot is run by the person who hosts it. It stores:
   season, played time, currency, session counts, stats, skills, gear names, and
   item quality marks. A sheet expires after 5 minutes.
 - Small saved rank records: display name, class, level, Paragon, Hardcore mark,
-  and last-seen time. These are stored in `board_state.json` on the bot host.
-- If you use `/privacy`, one opt-out record so the bot hides you.
+  last-seen time, and optional season, best Greater Rift tier and last Greater
+  Rift tier. These are stored encrypted in `board_state.json` on the bot host.
+- Small weekly session totals: Discord user id, week start date, monsters,
+  elites, gold and last-seen time. These are stored encrypted in
+  `board_state.sessions.json` on the bot host and reset each Monday 00:00 UTC.
+- If you use `/privacy`, one encrypted record with hidden members and members who
+  hid sheet data only (`sheet_hidden`), so the bot knows what to hide.
+- Looking-for-group requests while they are live, in memory only: server id,
+  Discord user id, display name, class, mode, Greater Rift target, note and expiry.
+- Host join sessions while they are live, sealed in memory only: server name,
+  address, port, public key, fingerprint, invite flag, and a hashed owner tag
+  instead of the Discord user id. The passcode is kept only if the host turns on
+  `host_passcode` and the bot allows it; both are off by default. The host sends
+  no router text. The bot logs only the session id and action.
+- If a host runs `/host share: on`, the server name and join code are shown in
+  `/lfg` in that same Discord server until the join code or session ends. The
+  address and fingerprint are not shown there. `/host share: off` stops it.
 - Basic request counters for rate limits and error logs. The bot does not store
-  the `sheet_key` in logs.
+  the `sheet_key`, `host_key`, passcode or token in logs.
 
 The bot does not read message content. It does not sell data. It does not post
-to channels on its own.
+to channels on its own. Bot logs do not show Discord user ids, display names,
+hero names or host details.
 
 ## Control your data
 
-- Use `/privacy action: hide` to hide your card and sheet from bot answers and
-  the bot's count. This lasts until you use `/privacy action: show`.
+- Use `/privacy action: hide` to hide your card, sheet, saved ranks and weekly
+  session totals from bot answers and the bot's count. This lasts until you use
+  `/privacy action: show`.
+- Use `/privacy action: hide scope: sheet` to hide sheet data only. Your card
+  and saved ranks stay visible, and `/player`, `/gear`, `/skills`, `/compare`,
+  `/session` and `/diagnose` stop showing sheet data. Use `/privacy action: show
+  scope: sheet` to return.
 - Use `/privacy action: show` to be visible in bot answers again.
 - Use `/privacy action: status` to check whether you are hidden or visible.
-- Use `/forget-me` to delete your saved rank records and sheet, and to hide you.
-- Sheet posts from a hidden member are accepted but not kept, so a hidden
-  member's sheet stays deleted.
+- Use `/forget-me` to see what will be deleted. Add `confirm: true` to delete
+  your saved rank records, fresh sheet and weekly session totals, close your
+  `/lfg` request and host share, and hide you.
+- Sheet posts from a hidden member are accepted but not kept, and sheet posts
+  from a sheet-hidden member are ignored, so hidden sheet data stays deleted.
 - Removing the bot from a server removes that server's live cards from memory.
 
 Server owners can delete `board_state.json` on the bot host to clear saved
-ranks, and `board_state.privacy.json` beside it to clear opt-out records.
-Restart the bot after deleting those files. Deleting both resets all bot data.
+ranks, `board_state.sessions.json` to clear weekly session totals, and
+`board_state.privacy.json` beside them to clear opt-out records. Restart the bot
+after deleting those files. Deleting all three resets all saved bot data.
+
+Saved bot files are encrypted with ChaCha20-Poly1305 (key from `BOARD_DATA_KEY`,
+else the bot token). The bot never writes plaintext state files. Old plaintext files
+are still read, and the next load or save rewrites them encrypted. Keep that key
+stable: a different key makes the old files unreadable, so the bot keeps the old
+file as `.bad` and starts with empty state for that data.
 
 ## Who can see a sheet
 

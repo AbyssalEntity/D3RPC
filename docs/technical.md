@@ -25,10 +25,10 @@ mod's edit conflict with an anchor or a recorded hash, it stops and changes no f
 | `src/host/presence_activity.h` | the text rules, the difficulty names and their keys, the mission-name guard |
 | `src/host/sheet_json.h` | the sheet the bot's endpoint takes: v1 fields plus optional v2 fields (stats, skills, progress, item quality), with its own test |
 | `src/host/sheet_post.h` | the sheet's send: Discord's user id, the newest sheet, the HTTPS POST with the key |
-| `src/mods/d3rpc_options.h` | the four rows on the in-game Mods > D3RPC page |
+| `src/mods/d3rpc_options.h` | the rows on the in-game Mods > D3RPC page |
 | `src/mods/d3rpc_presence.inc` | reads the area, act, class, level, Paragon, experience, party and difficulty from the game; builds the sheet |
-| `src/mods/host_session.h` | the host-session client API: start, stop, heartbeat, join, active and poll |
-| `src/mods/host_session.cpp` | the host-session client: signs host routes with `host_key` and posts them through `sheet_post.h`; no game menu calls it yet |
+| `src/mods/host_session.h` | the host-session client API: start, stop, heartbeat, join, configured, active and poll |
+| `src/mods/host_session.cpp` | the host-session client: signs host routes with `host_key` and posts them through `sheet_post.h`; the server host and online menu call it |
 
 | Shared file | Marked blocks |
 | --- | --- |
@@ -66,9 +66,12 @@ listed files and marked blocks, and it does not read or change a save file.
 
 The optional board bot source is in `bot/`. Its local deploy zip is built by
 `bot/package.py` or `bot/build.sh` with fixed entry order, timestamps and modes,
-so the same bot files and Python/zlib build give the same bytes. It is not part
-of the release files. The updater expects the four release files above and
-verifies them with `SHA256SUMS.txt`.
+so the same bot files and Python/zlib build give the same bytes. The zip copies of
+`bot.py` and `board.py` have comments and blank lines removed; the source files keep
+them. PNG files are stored without deflate. It is not part of the release files. The updater expects the four release files above and verifies them with
+`SHA256SUMS.txt`. Release notes list the one-line installer as the recommended
+install, mark the manual files as a fallback and mark `D3RPC-assets.zip` as
+optional, because GitHub release assets have no category feature.
 
 ## What goes to Discord
 
@@ -155,6 +158,13 @@ version with extra fields is read as v2; `tests/bot_test.sh` runs it with the
 bot's own tests on every release check. A mod change that breaks the bot's parser
 fails before a release is published, and a future sheet version needs no new bot.
 
+`sheet_enabled` defaults to on when left out. Setting `sheet_enabled = 0` stops
+new sheet posts without removing `sheet_url` and `sheet_key`, and writes one log
+line: `sheet: sheet is off (sheet_enabled is 0 in mods.txt)`. The
+in-game Mods > D3RPC page has rows for Board sheet, Server invites and Send
+passcode; Private presence hides only the Discord card, while the sheet is
+separate.
+
 The host thread posts the JSON when it changes, and again every 60 to 90 seconds so the
 bot, which keeps a sheet for five minutes, still has a live one. The request is
 `POST <sheet_url>` with `X-Sheet-Key`, `X-Sheet-Time`, `X-Sheet-Signature` and
@@ -195,19 +205,19 @@ to a guest. Deploy the bot before the mod that uses host join codes, and rebuild
 
 The bot routes and the mod's host-session client (`src/mods/host_session.cpp`) are
 ready and have tests (`bot/bot_wire_test.sh` and `tests/host_session_test.sh`).
-`D3ModPresenceUpdate` calls `d3_host_session_poll()`. This release has no game menu
-that calls `d3_host_session_start` or `d3_host_session_join`, so host join codes are
-not available in gameplay yet. See
-[INSTALL.md](../INSTALL.md#host-join-codes) for the player status. The rest of this
-section is the protocol for that future menu.
+`D3ModPresenceUpdate` calls `d3_host_session_poll()`. The game server host and online
+menu call `d3_host_session_start` and `d3_host_session_join`. See
+[INSTALL.md](../INSTALL.md#host-join-codes) for the player steps. The rest of this
+section is the protocol.
 
 The optional host join path is designed to let the game register its online server
 with the board bot and let guests get a one-time game code with `/join`. It is off unless `host_url` and
 `host_key` are set in `mods.txt`. `host_key` is a separate secret from `sheet_key`; the
 bot reads it from `BOARD_HOST_KEY` (or `host_key` in `bot.txt`). The bot keeps host
-sessions and codes in memory only, never in `board_state.json`. A session ends after
-`host_session` seconds without a heartbeat (default 120). A host join code lasts 300
-seconds. A guest game code lasts 120 seconds and works once.
+sessions and codes in memory only, never in `board_state.json`; each session is sealed
+with ChaCha20-Poly1305 under `host_key`. A session ends after `host_session` seconds
+without a heartbeat (default 120, minimum 90). A host join code lasts 300 seconds. A guest game
+code lasts 120 seconds and works once.
 
 The game signs each host request with `X-Host-Key`, `X-Host-Time` and
 `X-Host-Signature`. `X-Host-Time` is Unix seconds and `X-Host-Signature` is lowercase
@@ -216,12 +226,29 @@ clock skew over 300 seconds. It never accepts `X-Sheet-Key` or `sheet_key` on a 
 route, and never accepts `host_key` on `/sheet`. The routes are `POST /host/start`,
 `POST /host/heartbeat`, `POST /host/stop` and `POST /host/join`. The first three need
 the host key and signature. `/host/join` is the guest redeem route and needs no host
-key; it is rate-limited by IP and user id. A guest code is bound to the Discord user
-who ran `/join` and is marked used on the first redeem. Errors are 403 for a wrong key
-or owner, 404 for an unknown session or code, 410 for an expired or used code, and 429
-for a rate limit. The bot logs session start, stop and expiry by id, name and user id
-only; it never logs passcodes, `host_key`, `sheet_key` or tokens. With
-`host_invites = 0`, the server sends no passcode and guest join is refused.
+key; it is rate-limited by IP and owner tag. The mod sends `owner` = lowercase hex
+SHA-256 of `d3rpc-owner-v1:<discord user id>` instead of the raw user id. The bot also
+accepts the old numeric `user` field and maps it to the same tag, so an old mod still
+works. It stores the owner tag only, never the raw id. Start and heartbeat send no
+router or UPnP text. A guest code is bound to the owner tag of the Discord user who
+ran `/join` and is marked used on the first redeem. Errors are 403 for a wrong key or
+owner, 404 for an unknown session or code, 410 for an expired or used code, and 429 for
+a rate limit. The bot logs host sessions by id and action only; it never logs names,
+owner tags, raw user ids, passcodes, `host_key`, `sheet_key` or tokens.
+
+The passcode is off in both layers by default. With `host_invites = 0`, the server
+sends no passcode and guest join is refused. With `host_passcode` left out (mod
+default) or `BOARD_HOST_PASSCODE` off (bot default), the bot stores no passcode and
+omits it from the `/host/join` reply. If a passcode is in the reply, the guest game
+uses it. If it is absent, the guest menu asks for it. Set both `host_passcode = 1` and
+`BOARD_HOST_PASSCODE = 1` to send and return the passcode.
+
+Saved bot files (`board_state.json` and `board_state.privacy.json`) are encrypted with
+ChaCha20-Poly1305 and HKDF-SHA256 using a stdlib-only implementation. The data key comes
+from `BOARD_DATA_KEY` (`data_key` in `bot.txt`), else the bot token. The bot never
+writes plaintext state files. Old plaintext files still load; the next load or save
+rewrites them encrypted. A missing or wrong key leaves the file unreadable; the bot
+keeps it as `.bad` and starts empty for that data.
 
 ## The mission-name guard
 
@@ -346,9 +373,12 @@ next run publishes those files again. The GitHub checks do not build a full game
 (that needs the player's own game files); they check that the mod works against the
 public source and headers and with a working NSD3Recomp install.
 
-Each new release is titled `D3RPC for NSD3Recomp <upstream tag>`. Its notes give the
-D3RPC build version, the changes (including any mod changes), and a link to
-[INSTALL.md](../INSTALL.md). Older releases keep their old titles.
+Each new release is titled `D3RPC for NSD3Recomp <upstream tag>`. GitHub release
+assets do not have categories, so the notes put the one-line installer first as
+the recommended install, then the changes (including any mod changes), then the
+manual download files as the fallback. `D3RPC-assets.zip` is marked optional
+because it is needed only for your own Discord application. The notes end with a
+link to [INSTALL.md](../INSTALL.md). Older releases keep their old titles.
 
 Run the same steps yourself. First prepare clean NSD3Recomp and game decomp source
 folders in `upstream/` and `decomp/`:
@@ -441,14 +471,19 @@ settings with `sheet_key` hidden, recent log lines, the Discord socket state, th
 log's last `discord:` state with a `Fix:` line when connecting failed, and the drop
 file hashes. It only reads files and never changes them. `find-data` prints the data
 folder it found, so `check` and `settings` work with no path. `settings` changes the
-settings from a terminal and keeps every other line of `mods.txt` as it is.
+settings from a terminal, can switch the in-game menu items (Board sheet, Server
+invites, Send passcode), and keeps every other line of `mods.txt` as it is.
+`settings check` validates known keys, on/off values, pairs and paths, hides
+secrets, ignores other mods' keys, prints warnings and errors with line numbers,
+and exits 0 for warnings only or 1 for errors.
 
 `tests/tools_test.sh` checks the shared helper tool through the Linux wrappers:
-find-data, check, settings list/get/set/unset/menu, CRLF and duplicate keys, hidden
-`sheet_key`/token values, and that only the temporary copy of `mods.txt` changes.
+find-data, check, settings list/get/set/unset/menu/check, menu switches, CRLF and
+duplicate keys, hidden `sheet_key`/token values, and that only the temporary copy
+of `mods.txt` changes.
 
-`tools/install.sh` (Linux) and `tools/install.ps1` (Windows) install the drop from a
-release zip: they check `SHA256SUMS.txt` and `MANIFEST.txt` (no unlisted files or
+`tools/install.sh` (Linux), `tools/install.ps1` (Windows) and the
+`tools/install.cmd` wrapper download and install the drop from a release zip: they check `SHA256SUMS.txt` and `MANIFEST.txt` (no unlisted files or
 malformed lines), compare the drop `VERSION` base with `<recomp>/release.txt`, then
 run `tools/overlay.py apply`. They prefer `<recomp>/toolchain` Python and CMake,
 verify the zip with the system hash tool when `d3_data.py` is not beside the
@@ -486,7 +521,7 @@ game accepts a save folder that holds only settings files before its first start
 the overlay and the incremental build can run before the first start on both copies.
 
 Both release zips carry `tools/install.sh`; the Windows zip also carries
-`tools/install.ps1`. `tests/install_test.sh` runs install, idempotent re-run, upgrade,
+`tools/install.ps1` and `tools/install.cmd`. `tests/install_test.sh` runs install, idempotent re-run, upgrade,
 repair, uninstall, wrong version, bad checksum, missing paths, `--zip`, piped
 uninstall, `--system windows`, broken manifests, a missing NSD3Recomp folder on
 uninstall, local mod lines kept, a missing anchor stopping before any file change,

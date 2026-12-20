@@ -237,4 +237,25 @@ if [ -s "$work/log3" ]; then
 fi
 check_sheet_off "$work/client3.log" "no sheet_url"
 
-echo "sheet send test: ok, nothing is sent without the address and the key, and the log says the sheet is off"
+start_server "$work/port5" "$work/log5"
+port=$(cat "$work/port5")
+TEST_SHEET_URL="https://localhost:$port/sheet" TEST_SHEET_KEY="test-key-123" \
+    TEST_SHEET_ENABLED=0 TEST_SHEET_WAIT=2 SSL_CERT_FILE="$work/cert.pem" \
+    "$work/sheet_send_test" 2> "$work/client5.log"
+stop_server
+if [ -s "$work/log5" ]; then
+    echo "FAIL: a request went out with sheet_enabled = 0"
+    exit 1
+fi
+if ! grep -Fqx "sheet: sheet is off (sheet_enabled is 0 in mods.txt)" "$work/client5.log"; then
+    echo "FAIL: no sheet_enabled off log line"
+    sed -n '1,5p' "$work/client5.log"
+    exit 1
+fi
+if [ "$(grep -c 'sheet is off' "$work/client5.log" || true)" -ne 1 ]; then
+    echo "FAIL: the sheet_enabled off log line repeats"
+    sed -n '1,5p' "$work/client5.log"
+    exit 1
+fi
+
+echo "sheet send test: ok, nothing is sent without the address and the key or with sheet_enabled = 0, and the log says the sheet is off"

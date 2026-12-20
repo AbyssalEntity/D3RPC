@@ -21,6 +21,10 @@ extern "C" const char * d3_mod_str(const char * name)
     {
         return getenv("TEST_SHEET_KEY") ? getenv("TEST_SHEET_KEY") : "";
     }
+    if (strcmp(name, "sheet_enabled") == 0)
+    {
+        return getenv("TEST_SHEET_ENABLED") ? getenv("TEST_SHEET_ENABLED") : "";
+    }
     return "";
 }
 

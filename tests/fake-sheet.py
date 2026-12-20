@@ -56,6 +56,17 @@ def host_answer(request, starts):
         if body.get("code") == "GOOD":
             return 200, {"ok": True, "name": "Hosty", "address": "192.0.2.10", "port": 6112,
                          "key": "join-key", "fingerprint": "fp123", "passcode": "join-pw"}
+        if body.get("code") == "NOPW":
+            return 200, {"ok": True, "name": "Hosty", "address": "192.0.2.10", "port": 6112,
+                         "key": "join-key", "fingerprint": "fp123"}
+        if body.get("code") == "BAD":
+            return 200, {"ok": True, "name": "Bad\nName", "address": "192.0.2.10", "port": 6112,
+                         "key": "join-key", "fingerprint": "fp123"}
+        if body.get("code") == "NOFP":
+            return 200, {"ok": True, "name": "Hosty", "address": "192.0.2.10", "port": 6112,
+                         "key": "join-key"}
+        if body.get("code") == "OFF":
+            return 403, {"ok": False, "why": "invites"}
         return 404, {"ok": False, "why": "unknown code"}
     return 404, {"ok": False, "why": "unknown route"}
 

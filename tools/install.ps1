@@ -22,6 +22,11 @@ $script:DataModule = ""
 $script:DataModuleTemp = ""
 $script:ZipSumVerified = $false
 
+trap {
+    [Console]::Error.WriteLine("${Prog}: $($_.Exception.Message)")
+    exit 1
+}
+
 function Fail([string]$Message) {
     [Console]::Error.WriteLine("${Prog}: $Message")
     exit 1
@@ -45,38 +50,182 @@ function Test-RecompFolder([string]$Dir) {
             (Test-Path -LiteralPath (Join-Path $Dir "src\recomp\src\mods\dev.cpp")))
 }
 
+function Test-RecompRelease([string]$Dir) {
+    $rel = Join-Path $Dir "release.txt"
+    if (-not (Test-Path -LiteralPath $rel -PathType Leaf)) { return $false }
+    $first = Get-Content -LiteralPath $rel -TotalCount 1 -ErrorAction SilentlyContinue
+    return ($first -match '^NSD3Recomp\s')
+}
+
+function Add-SearchRoot {
+    param(
+        [System.Collections.Generic.List[object]]$Roots,
+        [System.Collections.Generic.List[string]]$Seen,
+        [string]$Dir,
+        [int]$Depth
+    )
+    if (-not $Dir) { return }
+    if (-not (Test-Path -LiteralPath $Dir -PathType Container)) { return }
+    $abs = $Dir
+    try { $abs = (Resolve-Path -LiteralPath $Dir).Path } catch { return }
+    $key = $abs.ToLowerInvariant()
+    if ($Seen.Contains($key)) { return }
+    [void]$Seen.Add($key)
+    [void]$Roots.Add(@{ Path = $abs; Depth = $Depth })
+}
+
+function Add-RecompResult {
+    param(
+        [System.Collections.Generic.List[string]]$Found,
+        [hashtable]$Seen,
+        [string]$Dir
+    )
+    if (-not $Dir) { return }
+    if (-not (Test-Path -LiteralPath $Dir -PathType Container)) { return }
+    if (-not (Test-RecompFolder $Dir)) { return }
+    if (-not (Test-RecompRelease $Dir)) { return }
+    $abs = (Resolve-Path -LiteralPath $Dir).Path
+    $key = $abs.ToLowerInvariant()
+    if (-not $Seen.ContainsKey($key)) {
+        $Seen[$key] = $true
+        [void]$Found.Add($abs)
+    }
+}
+
+function Get-SteamCommonRoots {
+    $common = New-Object System.Collections.Generic.List[string]
+    $seen = New-Object System.Collections.Generic.List[string]
+    $bases = New-Object System.Collections.Generic.List[string]
+    foreach ($key in @("HKCU:\Software\Valve\Steam", "HKLM:\SOFTWARE\WOW6432Node\Valve\Steam", "HKLM:\SOFTWARE\Valve\Steam")) {
+        $item = $null
+        try { $item = Get-ItemProperty -Path $key -ErrorAction SilentlyContinue } catch { $item = $null }
+        if ($item) {
+            foreach ($name in @("SteamPath", "InstallPath")) {
+                $value = $item.$name
+                if ($value) {
+                    $text = [string]$value
+                    if (-not $seen.Contains($text.ToLowerInvariant())) {
+                        [void]$seen.Add($text.ToLowerInvariant())
+                        [void]$bases.Add($text)
+                    }
+                }
+            }
+        }
+    }
+    foreach ($base in @("C:\Program Files (x86)\Steam", "C:\Program Files\Steam")) {
+        if (-not $seen.Contains($base.ToLowerInvariant())) {
+            [void]$seen.Add($base.ToLowerInvariant())
+            [void]$bases.Add($base)
+        }
+    }
+    $seenLib = @{}
+    foreach ($base in $bases) {
+        if (-not $base) { continue }
+        $folders = @($base)
+        $vdf = Join-Path $base "steamapps\libraryfolders.vdf"
+        if (Test-Path -LiteralPath $vdf -PathType Leaf) {
+            try {
+                foreach ($line in @(Get-Content -LiteralPath $vdf -ErrorAction SilentlyContinue)) {
+                    if ($line -match '^\s*"path"\s+"([^"]+)"') {
+                        $lib = $Matches[1].Replace('\\', '\')
+                        if ($lib) { $folders += $lib }
+                    }
+                }
+            } catch { }
+        }
+        foreach ($folder in $folders) {
+            $dir = Join-Path $folder "steamapps\common"
+            if (-not $dir) { continue }
+            $key = $dir.ToLowerInvariant()
+            if (-not $seenLib.ContainsKey($key)) {
+                $seenLib[$key] = $true
+                [void]$common.Add($dir)
+            }
+        }
+    }
+    return @($common)
+}
+
 function Find-Recomp {
     if ($Recomp) {
-        if (-not (Test-Path -LiteralPath $Recomp -PathType Container)) { Fail "NSD3Recomp folder not found: $Recomp" }
+        if (-not (Test-Path -LiteralPath $Recomp -PathType Container)) { Fail "NSD3Recomp folder not found: $Recomp`nGive the folder that holds release.txt and src\recomp, for example -Recomp 'C:\path\to\NSD3Recomp'." }
         $script:Recomp = (Resolve-Path -LiteralPath $Recomp).Path
         if (-not (Test-RecompFolder $script:Recomp)) {
-            Fail "not an NSD3Recomp folder (no src\recomp\CMakeLists.txt): $($script:Recomp)"
+            Fail "not an NSD3Recomp folder (no src\recomp\CMakeLists.txt): $($script:Recomp)`nGive the direct NSD3Recomp folder with -Recomp 'C:\path\to\NSD3Recomp'."
         }
+        Say "Using NSD3Recomp: $($script:Recomp)"
         return
     }
-    $roots = @()
-    if ($PWD) { $roots += $PWD.Path }
-    $roots += (Join-Path $HOME "Games")
-    $roots += (Join-Path $HOME "games")
-    if ($env:LOCALAPPDATA) { $roots += (Join-Path $env:LOCALAPPDATA "NSD3Recomp") }
-    $roots += "C:\Program Files (x86)\Steam\steamapps\common"
-    $roots += "C:\Program Files\Steam\steamapps\common"
-    $found = @()
-    foreach ($root in $roots) {
-        if (-not (Test-Path -LiteralPath $root -PathType Container)) { continue }
-        $files = Get-ChildItem -LiteralPath $root -Filter "release.txt" -Recurse -Depth 5 -File -ErrorAction SilentlyContinue
-        foreach ($f in $files) {
-            $dir = $f.DirectoryName
-            if (-not (Test-RecompFolder $dir)) { continue }
-            $first = (Get-Content -LiteralPath $f.FullName -TotalCount 1 -ErrorAction SilentlyContinue)
-            if ($first -notmatch '^NSD3Recomp\s') { continue }
-            $abs = (Resolve-Path -LiteralPath $dir).Path
-            if ($found -notcontains $abs) { $found += $abs }
+    Say "Finding NSD3Recomp..."
+    $found = New-Object System.Collections.Generic.List[string]
+    $foundSeen = @{}
+    $here = ""
+    if ($PWD) { $here = $PWD.Path }
+
+    # The current folder and each parent: it is one of the likely places.
+    $cur = $here
+    for ($step = 0; $step -lt 12 -and $cur; $step++) {
+        Add-RecompResult $found $foundSeen $cur
+        $child = Join-Path $cur "NSD3Recomp"
+        Add-RecompResult $found $foundSeen $child
+        $parent = Split-Path -Parent $cur
+        if (-not $parent -or $parent -eq $cur) { break }
+        $cur = $parent
+    }
+
+    $roots = New-Object System.Collections.Generic.List[object]
+    $seenRoots = New-Object System.Collections.Generic.List[string]
+    if ($here) {
+        $trimmed = $here.TrimEnd([char[]]@('\', '/'))
+        $homeTrimmed = ""
+        if ($HOME) { $homeTrimmed = ([string]$HOME).TrimEnd([char[]]@('\', '/')) }
+        if ($trimmed -ieq $homeTrimmed) {
+            # Do not scan an entire user profile. Look in likely folders below.
+            Add-SearchRoot $roots $seenRoots $here 1
+        } else {
+            Add-SearchRoot $roots $seenRoots $here 4
         }
     }
-    if ($found.Count -eq 0) { Fail "no NSD3Recomp folder found. Run from the NSD3Recomp folder itself, or give it with -Recomp C:\path\to\NSD3Recomp" }
-    if ($found.Count -gt 1) { Fail ("several NSD3Recomp folders found: " + ($found -join ", ") + ". Choose one with -Recomp") }
+    if ($HOME) {
+        foreach ($name in @("Games", "games", "Desktop", "Documents", "Downloads")) {
+            Add-SearchRoot $roots $seenRoots (Join-Path $HOME $name) 4
+        }
+    }
+    if ($env:USERPROFILE) {
+        foreach ($name in @("Games", "games")) {
+            Add-SearchRoot $roots $seenRoots (Join-Path $env:USERPROFILE $name) 4
+        }
+    }
+    if ($env:LOCALAPPDATA) {
+        Add-SearchRoot $roots $seenRoots (Join-Path $env:LOCALAPPDATA "NSD3Recomp") 2
+    }
+    foreach ($steam in @(Get-SteamCommonRoots)) {
+        Add-SearchRoot $roots $seenRoots $steam 4
+    }
+    foreach ($drive in @(Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue)) {
+        if ($drive.Root) {
+            Add-SearchRoot $roots $seenRoots (Join-Path $drive.Root "Games") 3
+            Add-SearchRoot $roots $seenRoots (Join-Path $drive.Root "NSD3Recomp") 0
+        }
+    }
+
+    foreach ($root in $roots) {
+        try {
+            $files = @(Get-ChildItem -LiteralPath $root.Path -Filter "release.txt" -Recurse -Depth $root.Depth -File -ErrorAction SilentlyContinue)
+        } catch { $files = @() }
+        foreach ($f in $files) {
+            Add-RecompResult $found $foundSeen $f.DirectoryName
+        }
+    }
+    if ($found.Count -eq 0) {
+        Fail ("no NSD3Recomp folder found.`nRun this from the NSD3Recomp folder, or give it with -Recomp 'C:\path\to\NSD3Recomp'.`nLooked in the current folder and its parents, Games folders, Desktop, Documents, Downloads and Steam folders.")
+    }
+    if ($found.Count -gt 1) {
+        $list = ($found -join "`n  ")
+        Fail ("several NSD3Recomp folders found:`n  $list`nChoose one with -Recomp 'C:\path\to\NSD3Recomp'.")
+    }
     $script:Recomp = $found[0]
+    Say "Found NSD3Recomp: $($script:Recomp)"
 }
 
 function Find-Python {
@@ -410,6 +559,7 @@ function Rebuild-AfterChange {
 
 function Apply-Drop([string]$Drop) {
     $stateDir = Join-Path $Data "d3rpc-installer"
+    Say "Checking D3RPC release files..."
     Verify-Manifest $Drop
     $releaseVersion = ([IO.File]::ReadAllText((Join-Path $Drop "VERSION"))).Trim()
     if (-not $releaseVersion) { Fail "release is incomplete: VERSION is empty" }
@@ -424,8 +574,13 @@ function Apply-Drop([string]$Drop) {
         Fail "release is incomplete: tools\d3_data.py is missing"
     }
     $hadSaves = Test-Path -LiteralPath (Join-Path $Data "saves") -PathType Container
+    Say "Applying D3RPC $releaseVersion to $Recomp..."
     Invoke-Overlay $Drop "apply"
-    if ($DryRun) { Say "Dry run: no files were changed."; return }
+    if ($DryRun) {
+        Say "Dry run: no files were changed."
+        Say "Result: dry run complete; no files changed."
+        return
+    }
     if (-not $hadSaves) { Ensure-DataSaves -Report }
     $stateDrop = Join-Path $stateDir "drop"
     if ((Get-Abs $Drop) -ne (Get-Abs $stateDrop)) {
@@ -438,6 +593,7 @@ function Apply-Drop([string]$Drop) {
     Say "  settings file: $(Join-Path $Data 'saves\mods.txt')"
     Rebuild-AfterChange
     Say "To undo: $Prog uninstall -Data `"$Data`""
+    Say "Result: D3RPC $releaseVersion is installed in $Recomp."
 }
 
 function Do-Uninstall {
@@ -462,10 +618,16 @@ function Do-Uninstall {
     }
     $Recomp = $script:Recomp
     $Data = $script:Data
+    Say "Removing D3RPC from $Recomp..."
     Invoke-Overlay (Join-Path $stateDir "drop") "uninstall"
-    if ($DryRun) { Say "Dry run: no files were changed."; return }
+    if ($DryRun) {
+        Say "Dry run: no files were changed."
+        Say "Result: dry run complete; no files changed."
+        return
+    }
     if (Test-Path -LiteralPath $stateDir) { Remove-Item -LiteralPath $stateDir -Recurse -Force }
     Rebuild-AfterChange
+    Say "Result: D3RPC was removed from $Recomp."
 }
 
 $Action = $Action.ToLowerInvariant()
@@ -475,6 +637,7 @@ if ($Action -ne "install" -and $Action -ne "repair" -and $Action -ne "uninstall"
 if (-not $System) { $System = "windows" }
 $System = $System.ToLowerInvariant()
 if ($System -ne "linux" -and $System -ne "windows") { Fail "-System must be linux or windows" }
+Say "D3RPC installer: $Action"
 
 if ($Action -eq "uninstall") {
     if ($Recomp) {
@@ -512,7 +675,9 @@ $tempDir = Join-Path ([IO.Path]::GetTempPath()) ("d3rpc-install-" + [Guid]::NewG
 New-Item -ItemType Directory -Force -Path $tempDir | Out-Null
 try {
     Resolve-Release $tempDir
+    Say "Checking release checksum..."
     Verify-ZipSum $ZipPath $SumsPath
+    Say "Unpacking release files..."
     $unpack = Join-Path $tempDir "unpack"
     Expand-ReleaseZip $ZipPath $unpack
     $drop = Join-Path $unpack "D3RPC"

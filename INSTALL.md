@@ -32,17 +32,21 @@ but no saves folder, so you do not need to create it by hand.
 
 ## Download
 
-Download the files from the
+**Recommended first: use the [one-line installer](#one-line-installer).** It
+downloads the right release for your system, checks it and installs it. Use the
+manual files below only if the one-line installer does not work.
+
+The manual files are on the
 [D3RPC releases page](https://github.com/AbyssalEntity/D3RPC/releases). Pick the
 release titled `D3RPC for NSD3Recomp <version>` for the NSD3Recomp version you have.
 Older releases keep their older titles:
 
-| File | Use |
+| Manual file | Use |
 | --- | --- |
 | `D3RPC-linux.zip` | NSD3Recomp built on Linux |
 | `D3RPC-windows.zip` | NSD3Recomp built on Windows |
-| `D3RPC-assets.zip` | pictures and their notice; needed only for your own Discord application |
-| `SHA256SUMS.txt` | checksums for the other files |
+| `D3RPC-assets.zip` (optional) | pictures and their notice; needed only for your own Discord application |
+| `SHA256SUMS.txt` | checksums for the manual files |
 
 Both drop-in zips also hold `LICENSE`, `NOTICE.txt`, `VERSION` and the add-only
 overlay files; `D3RPC-assets.zip` holds `NOTICE.txt` with the pictures. Check the checksums if
@@ -52,6 +56,9 @@ you want to be sure the download is complete. On Linux, put the release files in
 `SHA256SUMS.txt`.
 
 ## Install
+
+**Recommended:** use the one-line installer below. The manual steps here are the
+fallback if the one-line installer does not work.
 
 D3RPC uses an add-only overlay. It adds new files and adds marked blocks to shared
 files. It does not replace whole existing files, so changes from another mod stay.
@@ -93,9 +100,11 @@ GitHub. They check the release checksums, use the release's own tools, put the n
 files in place, add the marked blocks to your shared files and add the missing
 settings lines to `saves/mods.txt`. They use the Python and CMake from the
 NSD3Recomp folder when those are present, then rebuild the changed files
-automatically, so you do not need to run setup again. Run them from the NSD3Recomp
-folder or from the folder that holds it. If the installer finds several NSD3Recomp
-or data folders, it stops and says which folders it found.
+automatically, so you do not need to run setup again. On Linux, run them from the
+NSD3Recomp folder or from the folder that holds it. On Windows, run them from any
+folder: the installer looks in the current folder, parent folders, common game
+folders and Steam library folders. If it finds zero or several NSD3Recomp or data
+folders, it stops and prints the exact `-Recomp` command to use.
 
 On Linux:
 
@@ -103,47 +112,47 @@ On Linux:
 curl -fsSL https://raw.githubusercontent.com/AbyssalEntity/D3RPC/main/tools/install.sh | bash -s -- install
 ```
 
-On Windows, open PowerShell, move to your **NSD3Recomp folder itself** (the folder
-that holds `src\recomp` and `release.txt`), and run:
+On Windows, open PowerShell in any folder and run:
 
 ```powershell
-Set-Location 'C:\Games\NSD3Recomp'
 irm 'https://raw.githubusercontent.com/AbyssalEntity/D3RPC/main/tools/install.ps1' | iex
 ```
 
-Keep the quotes around the path if it has spaces. The path must be the direct
-NSD3Recomp folder, not `C:\Users\<you>` or another folder. From Command Prompt,
-move to that folder first and run:
+From Command Prompt on Windows 10 or 11, run this in any folder:
 
 ```bat
-cd /d C:\Games\NSD3Recomp
-powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; irm 'https://raw.githubusercontent.com/AbyssalEntity/D3RPC/main/tools/install.ps1' | iex"
+curl.exe -fsSL https://raw.githubusercontent.com/AbyssalEntity/D3RPC/main/tools/install.cmd -o install.cmd && install.cmd
 ```
 
-Add `--recomp /path/to/NSD3Recomp --data /path/to/data` on Linux, or `-Recomp
-C:\path\to\NSD3Recomp -Data C:\path\to\data` on Windows, if the folders are not
-found. Give the direct NSD3Recomp folder to `-Recomp` too. To pass options on
-Windows, download `tools/install.ps1` and run it directly. The installer adds only
-new files and marked blocks, so another mod's changes in shared files stay. If a
-hook point is missing, it stops with an error before changing any file. Use
-`install --dry-run` to see what would change, `--no-build` to skip the rebuild,
-`repair` to put back missing added files and settings from the saved release, and
-`uninstall` to remove the added files and marked blocks. Uninstall removes a file
-or block only when its text still matches what D3RPC added; changed files and
-settings stay. The installer keeps its state and the release files in
+`curl.exe` is built into Windows 10 and 11. If it is not available, use the
+PowerShell command above. Add `--recomp /path/to/NSD3Recomp --data /path/to/data` on
+Linux, or `-Recomp C:\path\to\NSD3Recomp -Data C:\path\to\data` on Windows, if the
+folders are not found. Give the direct NSD3Recomp folder to `-Recomp` too. To pass
+options on Windows, download `tools/install.ps1` and run it directly, or run
+`install.cmd -Recomp ...` after downloading `tools/install.cmd` beside it. The
+installer adds only new files and marked blocks, so another mod's changes in shared
+files stay. If a hook point is missing, it stops with an error before changing any
+file. Use `install --dry-run` to see what would change, `--no-build` to skip the
+rebuild, `repair` to put back missing added files and settings from the saved
+release, and `uninstall` to remove the added files and marked blocks. Uninstall
+removes a file or block only when its text still matches what D3RPC added; changed
+files and settings stay. The installer keeps its state and the release files in
 `<data>/d3rpc-installer/`. It never changes save files. The installer runs the
 `cmake --build` rebuild after it changes files when
 `<data folder>/build/CMakeCache.txt` exists. If you use `--no-build`, rebuild target
 `d3` yourself before you start the game. Both release zips include
-`tools/install.sh`; the Windows zip also includes `tools/install.ps1` with the same
-actions, so repair and uninstall work offline. If a one-line download fails, use the
-release files from Download above with `--release-dir`.
+`tools/install.sh`; the Windows zip also includes `tools/install.ps1` and
+`tools/install.cmd` with the same actions, so repair and uninstall work offline. If
+a one-line download fails, use the manual files from Download above with
+`--release-dir`.
 
 ## Settings
 
 The in-game **Mods > D3RPC** page changes Discord presence, Private presence,
-Hide in menus, ACT and Rift images, Large picture and Difficulty language. The
-sheet, buttons and `discord_app` stay in `saves/mods.txt`.
+Hide in menus, ACT and Rift images, Large picture, Difficulty language, Board
+sheet, Server invites and Send passcode. The sheet address and key, buttons and
+`discord_app` stay in `saves/mods.txt`. Private presence hides only the Discord
+card; the board sheet is separate.
 
 Add or change these lines in `<data folder>/saves/mods.txt`. Keep other lines in that
 file as they are.
@@ -160,9 +169,11 @@ file as they are.
 | `diff_name_torment6 = ...` | One difficulty's name set by hand. It wins over the language. |
 | `sheet_url = https://.../sheet` | The D3RPC board bot's sheet endpoint. Must start with `https://` (`http://` only for localhost). Leave it out to send nothing. |
 | `sheet_key = ...` | The key the bot checks (`BOARD_SHEET_KEY`), used to sign each post. Both sheet lines are needed. |
-| `host_url = https://...` | The board bot's web address for host join codes. The game menu for host join is not in this release yet, so leave it out for now. |
-| `host_key = ...` | The host secret the bot checks (`BOARD_HOST_KEY`). It must be different from `sheet_key`. Leave it out until the game menu is added. |
-| `host_invites = 1` | For the future host join menu: `0` keeps the passcode off the bot and refuses guest joins. |
+| `sheet_enabled = 1` | On by default when `sheet_url` and `sheet_key` are set. Set `0` to stop sheet posts without removing the address and key. |
+| `host_url = https://...` | The board bot's web address for host join codes. Set it with `host_key` to use Host online server and Join with bot code. |
+| `host_key = ...` | The host secret the bot checks (`BOARD_HOST_KEY`). It must be different from `sheet_key`. |
+| `host_invites = 1` | `0` keeps the passcode off the bot and refuses guest joins. |
+| `host_passcode = 0` | `1` also sends the server passcode to the bot. It is off by default; the guest game asks for the passcode. |
 | `discord_button2 = Join \| https://...` | Optional card button: the server invite. This is the useful one. |
 | `discord_button1 = ... \| https://...` | Optional second card button. |
 
@@ -206,8 +217,10 @@ refuses v2; with an old bot, update the bot before this mod. The body is at most
 16 KB. Hero deaths are not sent yet.
 
 `discord_private` changes only the Discord card; the sheet still sends its full
-fields when both sheet lines are set. To stop the sheet, remove those lines or
-use the bot's `/privacy` and `/forget-me` commands.
+fields when both sheet lines are set. To stop the sheet, set `sheet_enabled = 0`,
+remove the two sheet lines, or use the bot's `/privacy` and `/forget-me` commands.
+In the bot, `/privacy action: hide scope: sheet` hides sheet data only while your
+card stays visible.
 
 It posts when the sheet changes and again every 60 to 90 seconds. The game also
 sends a signed clear request when you go to the menus, change hero or lose the
@@ -221,19 +234,22 @@ Windows uses the system HTTP library.
 ### Host join codes
 
 The bot has the host join routes, and the mod has the host-session client
-(`src/mods/host_session.cpp`). This release has no game menu to start a host session
-or to enter a join code, so host join codes do not work in the game yet. Leave
-`host_url` and `host_key` out until a later release adds the menu.
+(`src/mods/host_session.cpp`). The game menu calls it to start a host session and to
+enter a join code.
 
-With `host_url` and `host_key` both set, a future menu will register your online
-server with the board bot. The bot's `/join code:<code>` command will give a guest a
-one-time game code for that menu.
-The bot keeps host sessions and codes in memory only. A session ends after 120 seconds
-without a heartbeat; a host join code lasts 300 seconds; a guest game code lasts 120
-seconds and works once. `host_key` is a separate secret from `sheet_key`; set
-`BOARD_HOST_KEY` on the bot to the same word. With `host_invites = 0`, the server sends
-no passcode and guest join is refused. The bot never shows the passcode in Discord and
-never logs it, `host_key`, `sheet_key` or the token.
+With `host_url` and `host_key` both set, Host online server registers your online
+server with the board bot. The bot's `/join code:<code>` command gives a guest a
+one-time game code for Join with bot code.
+The bot keeps host sessions and codes in memory only. A session is sealed there, and a
+session ends after 120 seconds without a heartbeat; a host join code lasts 300 seconds;
+a guest game code lasts 120 seconds and works once. `host_key` is a separate secret from
+`sheet_key`; set `BOARD_HOST_KEY` on the bot to the same word. With `host_invites = 0`,
+the server sends no passcode and guest join is refused. With `host_passcode` left out
+(the default), the server sends no passcode either, and the guest game asks for it.
+Set `host_passcode = 1` to send it. The bot stores no router text. It sends only a
+hashed owner tag, not your Discord user id. The bot never shows the passcode in Discord
+and never logs it, `host_key`, `sheet_key` or the token. The bot encrypts its saved
+rank and privacy files; see `PRIVACY.md`.
 
 ### Buttons on the card
 
@@ -270,8 +286,10 @@ path if they pick the wrong one.
   any bot token or secret first.
 - **`tools/settings.sh`** (Windows: `tools\settings.cmd`) shows a menu when run
   with no arguments. It also takes
-  `list`, `get <name>`, `set <name>=<value>` and `unset <name>`. It keeps every other
-  line of `mods.txt` as it is.
+  `list`, `get <name>`, `set <name>=<value>`, `unset <name>` and `check`. `check`
+  reports duplicate, unknown or bad values with line numbers, hides `sheet_key` and
+  `host_key`, and leaves other mods' keys alone. It exits 0 for warnings only and 1
+  for errors that stop a feature. It keeps every other line of `mods.txt` as it is.
 - **`tools/find-data.sh`** (Windows: `tools\find-data.cmd`) prints the data
   folder it found and lists the others when there are several.
 
@@ -286,6 +304,7 @@ Examples (Linux):
 ./tools/settings.sh get discord
 ./tools/settings.sh set discord_image=game
 ./tools/settings.sh unset discord_image
+./tools/settings.sh check
 ```
 
 Examples (Windows, in Command Prompt; run from the unpacked D3RPC folder, or
@@ -301,6 +320,7 @@ tools\settings.cmd list
 tools\settings.cmd get discord
 tools\settings.cmd set discord_image=game
 tools\settings.cmd unset discord_image
+tools\settings.cmd check
 ```
 
 If Python is not found, set `D3RPC_PYTHON` to a Python 3 executable, or run
@@ -319,7 +339,7 @@ secret before you post it in an issue.
 | The card stops updating | Discord stayed open but stopped showing the card | Wait up to 15 minutes: the mod rechecks Discord and sends the card again. If it still does not show, check Activity Sharing below. |
 | The Windows zip on Linux | A Windows named pipe cannot reach a Linux Discord socket | Use `D3RPC-linux.zip`. |
 | The build fails | The drop files do not match your NSD3Recomp source | Use the installer with the newest release (or run `repair`), then rebuild only the changed files. |
-| `/player` shows no gear | `sheet_url` or `sheet_key` is missing or wrong, or the mod has no Discord user id | Set both sheet lines in `mods.txt`; `sheet_url` must use `https://` (except localhost). The log says `sheet: sheet is off` when either is missing and `sheet: posted the sheet (HTTP 200)` when it works. HTTP 403 means the key or the signature does not match the bot's `BOARD_SHEET_KEY`. |
+| `/player` shows no gear | `sheet_url` or `sheet_key` is missing or wrong, `sheet_enabled = 0`, or the mod has no Discord user id | Set both sheet lines in `mods.txt` and keep `sheet_enabled` on; `sheet_url` must use `https://` (except localhost). The log says `sheet: sheet is off` when either line is missing, `sheet: sheet is off (sheet_enabled is 0 in mods.txt)` when turned off, and `sheet: posted the sheet (HTTP 200)` when it works. HTTP 403 means the key or the signature does not match the bot's `BOARD_SHEET_KEY`. |
 | The bot cannot see a card | Discord activity sharing is off for the server | In Discord, open User Settings -> Activity Sharing, turn on "Share my activity", and use "Friends & All Servers". In a large server, also check the server's Privacy Settings -> Activity Status. |
 | A button does not show | The line is not `Label \| https://url`, or the URL is not HTTPS | Fix the line in `mods.txt`; a wrong line adds no button and the log says so once. |
 | Need a report for an issue | You need one file with the facts | Run `./tools/doctor.sh` (Windows: `tools\doctor.cmd`; add the data folder and NSD3Recomp folder when it cannot find them) and paste the report. Hide `sheet_key` and any bot token. |

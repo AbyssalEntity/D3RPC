@@ -56,6 +56,7 @@ RELEASE_PATHS = [
     "tools/windows",
     "tools/install.sh",
     "tools/install.ps1",
+    "tools/install.cmd",
     "tools/package.sh",
     "tools/make-zip.py",
     "tools/overlay.py",
@@ -259,6 +260,14 @@ def release_notes(version, upstream_tag, mode, mod_changes):
     lines = [
         "D3RPC build %s for NSD3Recomp version %s." % (version, upstream_tag),
         "",
+        "Recommended install: use the one-line installer first.",
+        "Linux:",
+        "  curl -fsSL https://raw.githubusercontent.com/AbyssalEntity/D3RPC/main/tools/install.sh | bash -s -- install",
+        "Windows PowerShell (any folder):",
+        "  irm 'https://raw.githubusercontent.com/AbyssalEntity/D3RPC/main/tools/install.ps1' | iex",
+        "Windows Command Prompt (any folder):",
+        "  curl.exe -fsSL https://raw.githubusercontent.com/AbyssalEntity/D3RPC/main/tools/install.cmd -o install.cmd && install.cmd",
+        "",
         "Changes:",
     ]
     if mode == "upstream":
@@ -276,6 +285,12 @@ def release_notes(version, upstream_tag, mode, mod_changes):
     elif mode in ("upstream", "mod"):
         lines.append("- No D3RPC mod changes since the previous release.")
     lines += [
+        "",
+        "Manual download files (use only if the one-line installer does not work):",
+        "- D3RPC-linux.zip: manual drop-in zip for Linux",
+        "- D3RPC-windows.zip: manual drop-in zip for Windows",
+        "- D3RPC-assets.zip (optional): pictures for your own Discord application; not needed for a normal install",
+        "- SHA256SUMS.txt: checksums for the manual files",
         "",
         "Install and help: %s" % INSTALL_URL,
     ]

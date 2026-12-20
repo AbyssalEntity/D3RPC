@@ -168,8 +168,103 @@ printf '%s\n' "$out" | grep -Fq "hide in menus is on" || fail "menu did not turn
 [ "$("$root/tools/settings.sh" "$menu" get discord_hide_menus)" = "1" ] || fail "menu hide in menus value wrong"
 ok "settings: menu"
 
+switches="$work/Switch Copy"
+mkdir -p "$switches/saves"
+cat > "$switches/saves/mods.txt" <<'EOF'
+discord = 1
+sheet_url = https://example.invalid/sheet
+sheet_key = SENTINEL_KEY_7f3a9
+EOF
+out=$("$root/tools/settings.sh" "$switches" check)
+printf '%s\n' "$out" | grep -Fq "settings check: ok" || fail "clean settings check did not pass: $out"
+case "$out" in *SENTINEL_KEY_7f3a9*) fail "settings check printed the sheet_key value" ;; esac
+out=$(printf '8\n0\n' | "$root/tools/settings.sh" "$switches")
+printf '%s\n' "$out" | grep -Fq "board sheet is off" || fail "menu did not turn board sheet off"
+[ "$("$root/tools/settings.sh" "$switches" get sheet_enabled)" = "0" ] || fail "menu board sheet value wrong"
+out=$("$root/tools/check.sh" "$switches")
+printf '%s\n' "$out" | grep -Fq "Sheet: off (sheet_enabled is 0 in mods.txt)." || fail "check did not show sheet_enabled off: $out"
+out=$(printf '9\n10\n0\n' | "$root/tools/settings.sh" "$switches")
+printf '%s\n' "$out" | grep -Fq "server invites is off" || fail "menu did not turn server invites off"
+printf '%s\n' "$out" | grep -Fq "send passcode is on" || fail "menu did not turn send passcode on"
+[ "$("$root/tools/settings.sh" "$switches" get host_invites)" = "0" ] || fail "menu server invites value wrong"
+[ "$("$root/tools/settings.sh" "$switches" get host_passcode)" = "1" ] || fail "menu send passcode value wrong"
+printf 'discord_private = no\n' >> "$switches/saves/mods.txt"
+out=$(printf '6\n0\n' | "$root/tools/settings.sh" "$switches")
+printf '%s\n' "$out" | grep -Fq "private presence is off" || fail "menu did not treat no as on: $out"
+[ "$("$root/tools/settings.sh" "$switches" get discord_private)" = "0" ] || fail "menu did not turn no off"
+ok "settings: board sheet, server invites and send passcode switches"
+
+warnfile="$work/Check Warnings"
+mkdir -p "$warnfile/saves"
+cat > "$warnfile/saves/mods.txt" <<'EOF'
+discord = maybe
+discord = 1
+discord_private = no
+= oops
+sheet_enabled = 1
+discord_unknown = x
+discord_language = fr-CA
+discord_image =
+discord_button1 = BadLine
+discord_button2 = Label | http://example.invalid
+host_invites = 1
+host_passcode = 1
+other_mod = whatever
+EOF
+status=0
+out=$("$root/tools/settings.sh" "$warnfile" check 2>&1) || status=$?
+[ "$status" -eq 0 ] || fail "settings check warnings-only exit was $status, wanted 0: $out"
+printf '%s\n' "$out" | grep -Fq "warning(s), 0 error(s)" || fail "settings check warning summary missing: $out"
+printf '%s\n' "$out" | grep -Fq 'duplicate key "discord"' || fail "duplicate key warning missing: $out"
+printf '%s\n' "$out" | grep -Fq 'unknown D3RPC key "discord_unknown"' || fail "unknown key warning missing: $out"
+printf '%s\n' "$out" | grep -Fq "unknown language code" || fail "language warning missing: $out"
+printf '%s\n' "$out" | grep -Fq 'discord_private' || fail "no on/off warning missing: $out"
+printf '%s\n' "$out" | grep -Fq "discord_button1" || fail "button warning missing: $out"
+case "$out" in *"other_mod"*) fail "settings check reported another mod's key: $out" ;; esac
+ok "settings check: warnings only, exit 0 and other mods ignored"
+
+errfile="$work/Check Errors"
+mkdir -p "$errfile/saves"
+cat > "$errfile/saves/mods.txt" <<'EOF'
+discord_app = nope
+sheet_url = http://example.org/wrong
+sheet_key = SECRET_SENTINEL_A
+host_url = https://example.org
+host_key = SECRET_SENTINEL_A
+EOF
+status=0
+out=$("$root/tools/settings.sh" "$errfile" check 2>&1) || status=$?
+[ "$status" -eq 1 ] || fail "settings check errors exit was $status, wanted 1: $out"
+printf '%s\n' "$out" | grep -Fq "error(s)" || fail "settings check error summary missing: $out"
+printf '%s\n' "$out" | grep -Fiq "must use https://" || fail "http host error missing: $out"
+printf '%s\n' "$out" | grep -Fq "discord_app must be a number" || fail "discord_app error missing: $out"
+printf '%s\n' "$out" | grep -Fq "host_key and sheet_key must be different" || fail "same key error missing: $out"
+case "$out" in *SECRET_SENTINEL_A*) fail "settings check printed a secret value: $out" ;; esac
+
+pairfile="$work/Check Pairs"
+mkdir -p "$pairfile/saves"
+printf 'sheet_url = https://example.org/sheet\nhost_key = SECRET_SENTINEL_B\n' > "$pairfile/saves/mods.txt"
+status=0
+out=$("$root/tools/settings.sh" "$pairfile" check 2>&1) || status=$?
+[ "$status" -eq 1 ] || fail "settings check pair exit was $status, wanted 1: $out"
+printf '%s\n' "$out" | grep -Fq "sheet_url is set without sheet_key" || fail "sheet pair error missing: $out"
+printf '%s\n' "$out" | grep -Fq "host_key is set without host_url" || fail "host pair error missing: $out"
+case "$out" in *SECRET_SENTINEL_B*) fail "settings check printed a pair secret: $out" ;; esac
+printf 'sheet_url = https://example.org/wrong\nsheet_key = SECRET_SENTINEL_C\n' > "$pairfile/saves/mods.txt"
+status=0
+out=$("$root/tools/settings.sh" "$pairfile" check 2>&1) || status=$?
+[ "$status" -eq 1 ] || fail "settings check path exit was $status, wanted 1: $out"
+printf '%s\n' "$out" | grep -Fq "must end with /sheet" || fail "sheet_url path error missing: $out"
+case "$out" in *SECRET_SENTINEL_C*) fail "settings check printed a path secret: $out" ;; esac
+ok "settings check: errors, pairs, paths and hidden secrets"
+
 nodata="$work/No Mods Here"
 mkdir -p "$nodata"
+status=0
+out=$("$root/tools/settings.sh" "$nodata" check 2>&1) || status=$?
+[ "$status" -eq 0 ] || fail "settings check missing mods exit was $status, wanted 0: $out"
+case "$out" in *"build defaults"*) ;; *) fail "settings check missing mods message missing: $out" ;; esac
+printf '%s\n' "$out" | grep -Fq "settings check: ok" || fail "settings check missing mods summary missing: $out"
 status=0
 out=$("$root/tools/settings.sh" "$nodata" list 2>&1) || status=$?
 [ "$status" -eq 1 ] || fail "settings missing mods exit was $status, wanted 1"

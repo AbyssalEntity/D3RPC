@@ -20,9 +20,22 @@ extern "C" size_t d3_discord_user_id(char * szOut, size_t cbOut);
 #ifndef D3_SHEET_POST_NO_API
 bool d3_sheet_enabled()
 {
+    const char * szEnabled = d3_mod_str("sheet_enabled");
     const char * szUrl = d3_mod_str("sheet_url");
     const char * szKey = d3_mod_str("sheet_key");
     static bool s_toldOff = false;
+    static bool s_toldDisabled = false;
+    if (szEnabled && *szEnabled && d3_mod_text_on(szEnabled) == 0)
+    {
+        if (!s_toldDisabled)
+        {
+            fputs("sheet: sheet is off (sheet_enabled is 0 in mods.txt)\n", stderr);
+            s_toldDisabled = true;
+        }
+        s_toldOff = false;
+        return false;
+    }
+    s_toldDisabled = false;
     if (!szUrl || !*szUrl || !szKey || !*szKey)
     {
         if (!s_toldOff)
@@ -1381,10 +1394,12 @@ inline void SheetRun()
         const unsigned long long nSeen = SheetVersion();
         std::string sWanted = WantedJson();
         lock.unlock();
+        const char * szEnabled = d3_mod_str("sheet_enabled");
         const char * szUrl = d3_mod_str("sheet_url");
         const char * szKey = d3_mod_str("sheet_key");
+        const bool bSheetOn = !szEnabled || !*szEnabled || d3_mod_text_on(szEnabled) != 0;
         bool bClearing = false;
-        if (!szUrl || !*szUrl || !szKey || !*szKey || (sWanted.empty() && sSent.empty()))
+        if (!bSheetOn || !szUrl || !*szUrl || !szKey || !*szKey || (sWanted.empty() && sSent.empty()))
         {
 
             sSent.clear();
@@ -1430,8 +1445,11 @@ inline void SheetRun()
             {
 
                 std::this_thread::sleep_for(std::chrono::seconds(5));
+                const char * szEnabledNow = d3_mod_str("sheet_enabled");
                 const char * szUrlNow = d3_mod_str("sheet_url");
                 const char * szKeyNow = d3_mod_str("sheet_key");
+                const bool bSheetOnNow = !szEnabledNow || !*szEnabledNow ||
+                                         d3_mod_text_on(szEnabledNow) != 0;
                 std::string sNewest;
                 {
                     std::lock_guard<std::mutex> lock(SheetMutex());
@@ -1439,7 +1457,7 @@ inline void SheetRun()
                 }
                 ParsedUrl tUrlNow = {};
                 char szWhyNow[160] = "";
-                if (!szUrlNow || !*szUrlNow || !szKeyNow || !*szKeyNow || sNewest.empty())
+                if (!bSheetOnNow || !szUrlNow || !*szUrlNow || !szKeyNow || !*szKeyNow || sNewest.empty())
                 {
                     snprintf(szWhy, sizeof szWhy, "the sheet went off during the first try");
                     nStatus = 0;
