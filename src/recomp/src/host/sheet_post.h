@@ -3,6 +3,7 @@
 
 #include "sheet_json.h"
 #include "../compat/d3_mod_settings.h"
+#include "d3rpc_settings.h"
 
 #include <stdint.h>
 #include <stdio.h>
