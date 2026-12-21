@@ -354,7 +354,7 @@ tab. `tools/updater.py` does the work:
 * Only after every check passes does it commit `VERSION` and the drop files and push
   to `main` (only if `main` is still the commit it started from; it never rebases).
   It then creates the lightweight tag at the tested commit, makes a hidden draft
-  release, uploads the five files, and downloads and checks their names, sizes,
+  release, uploads the four files, and downloads and checks their names, sizes,
   SHA-256 values, sums, title and notes. Only then does it make the draft public.
 * A release that fails a check or later verification is marked bad: it becomes a
   hidden draft again, its title starts with `HIDDEN: `, and its notes start with a
@@ -373,12 +373,12 @@ next run publishes those files again. The GitHub checks do not build a full game
 (that needs the player's own game files); they check that the mod works against the
 public source and headers and with a working NSD3Recomp install.
 
-Each new release is titled `D3RPC for NSD3Recomp <upstream tag>`. GitHub release
-assets do not have categories, so the notes put the one-line installer first as
-the recommended install, then the changes (including any mod changes), then the
-manual download files as the fallback. `D3RPC-assets.zip` is marked optional
-because it is needed only for your own Discord application. The notes end with a
-link to [INSTALL.md](../INSTALL.md). Older releases keep their old titles.
+Each new release is titled `D3RPC for NSD3Recomp <upstream tag>`. The notes are
+short: they name the D3RPC build and NSD3Recomp version, list the changes
+(including any mod changes), and end with a link to [INSTALL.md](../INSTALL.md).
+The release assets hold the drop-in zips, the optional assets zip and
+`SHA256SUMS.txt`; [INSTALL.md](../INSTALL.md) explains each file and gives the
+one-line install commands.
 
 Run the same steps yourself. First prepare clean NSD3Recomp and game decomp source
 folders in `upstream/` and `decomp/`:

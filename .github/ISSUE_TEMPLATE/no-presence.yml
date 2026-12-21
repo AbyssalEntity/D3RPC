@@ -27,14 +27,14 @@ body:
     id: nsd3recomp
     attributes:
       label: NSD3Recomp release
-      placeholder: "example: v0.4.65"
+      placeholder: "example: vX.Y.Z"
     validations:
       required: true
   - type: input
     id: d3rpc
     attributes:
       label: D3RPC release
-      placeholder: "example: v0.4.65-1"
+      placeholder: "example: vX.Y.Z-1"
     validations:
       required: true
   - type: textarea

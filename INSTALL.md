@@ -39,7 +39,6 @@ manual files below only if the one-line installer does not work.
 The manual files are on the
 [D3RPC releases page](https://github.com/AbyssalEntity/D3RPC/releases). Pick the
 release titled `D3RPC for NSD3Recomp <version>` for the NSD3Recomp version you have.
-Older releases keep their older titles:
 
 | Manual file | Use |
 | --- | --- |

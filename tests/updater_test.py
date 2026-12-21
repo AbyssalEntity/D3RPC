@@ -211,17 +211,17 @@ class ReleaseTextTests(unittest.TestCase):
         body = updater.release_notes(
             "0.4.67-1", "v0.4.67",
             "upstream", ["Fix buttons", "Update sheet JSON"])
-        self.assertIn("D3RPC build 0.4.67-1 for NSD3Recomp version v0.4.67.", body)
-        self.assertNotIn("releases/tag", body)
-        self.assertIn("Changes made to the D3RPC mod:", body)
-        self.assertIn("  - Fix buttons", body)
-        self.assertNotIn("d3rpc-board.zip", body)
-        self.assertIn(updater.INSTALL_URL, body)
-        self.assertLess(body.index("Recommended install:"), body.index("Manual download files"))
-        self.assertIn("tools/install.sh", body)
-        self.assertIn("tools/install.ps1", body)
-        self.assertIn("tools/install.cmd", body)
-        self.assertIn("D3RPC-assets.zip (optional)", body)
+        self.assertEqual(
+            body,
+            "D3RPC build 0.4.67-1 for NSD3Recomp version v0.4.67.\n"
+            "\n"
+            "Changes:\n"
+            "- Updated the D3RPC drop for NSD3Recomp v0.4.67.\n"
+            "- Changes made to the D3RPC mod:\n"
+            "  - Fix buttons\n"
+            "  - Update sheet JSON\n"
+            "\n"
+            "Install and help: %s\n" % updater.INSTALL_URL)
 
     def test_notes_up_to_date_mod(self):
         body = updater.release_notes("0.4.66-2", "v0.4.66", "mod", [])
