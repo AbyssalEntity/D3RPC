@@ -23,7 +23,6 @@ In short, D3RPC has four parts:
 - [The sheet for the bot](#the-sheet-for-the-bot)
 - [Host join codes](#host-join-codes)
 - [The mission-name guard](#the-mission-name-guard)
-- [The difficulty medallions](#the-difficulty-medallions)
 - [Settings parsing](#settings-parsing)
 - [Never a hang](#never-a-hang)
 - [Pictures for your own Discord application](#pictures-for-your-own-discord-application)
@@ -39,6 +38,8 @@ In this repository, the added source files are under `src/recomp/` and
 checkout directly with `--drop .`. A release zip copies the added files to `files/`
 and has its own `PATCHES.json` that points there. D3RPC adds marked blocks from
 `blocks/` to shared NSD3Recomp files. It does not replace whole existing files.
+It writes only listed files and marked blocks and never reads or changes a save
+file.
 Every block starts with `// D3RPC-BEGIN:<id>` and ends with `// D3RPC-END:<id>`, and
 its SHA-256 is in `PATCHES.json`. The manifest also holds an anchor for each block:
 the lines in the original file that show where the block goes. `tools/overlay.py`
@@ -85,36 +86,13 @@ or block, update `DROP_FILES` and `SHARED_BLOCKS` in `tools/d3rpc.py` too
 manifest when beside it and its built-in lists when copied alone. A new C++ file
 also needs a block in `cmake/DecompSources.cmake`.
 
-### Windows and Linux zips
-
-The Windows zip holds a second copy of the Discord code as
-`files/src/host/d3rpc_discord.inc`: it is `src/windows/host/discord.cpp` in this
-repository, the same protocol with the Windows-only fixes ([docs/windows.md](windows.md)
-explains each one). `tools/package.sh` puts it in place of the Linux file when it
-builds the Windows zip.
-
-### Zip contents
-
-`MANIFEST.txt` in each zip gives every other file's size and SHA-256, and names the
-system the zip is for. Both drop-in zips also hold `LICENSE` and `NOTICE.txt`;
-`D3RPC-assets.zip` holds `NOTICE.txt` with the pictures. The overlay writes only the
-listed files and marked blocks, and it does not read or change a save file.
-
 ### The optional board bot
 
-The optional board bot source is in `bot/`. Its deploy zip is built by
-`bot/package.py` or `bot/build.sh` with fixed entry order, timestamps and modes,
-so the same files and Python/zlib build give the same bytes. Zip copies of
-`bot.py` and `board.py` omit comments and blank lines; source files keep them.
-PNG files are stored without deflate. It is not part of the release files.
-
-### Release files and notes
-
-The updater expects four release files (`D3RPC-linux.zip`, `D3RPC-windows.zip`,
-`D3RPC-assets.zip` and `SHA256SUMS.txt`) and verifies them with the checksums in
-`SHA256SUMS.txt`. Release notes are short: they give the D3RPC version, list the
-changes and link to [install guide](install.md), which explains the four files and
-puts the one-line installer first and the manual files as the fallback.
+The optional board bot is in `bot/`. `bot/package.py` or `bot/build.sh` builds
+`d3rpc-board.zip` reproducibly: fixed entry order, timestamps and modes, so the
+same files and Python/zlib build give the same bytes. Zip copies of `bot.py` and
+`board.py` omit comments and blank lines (sources keep them); PNGs are stored
+without deflate. It is not part of the release files; see the [bot guide](bot.md).
 
 ## What goes to Discord
 
@@ -153,12 +131,11 @@ the two sheet lines, or use the bot's privacy commands, to stop or hide it.
 
 ## Buttons on the card
 
-The host checks each `Label | https://url` setting: the label must be 1 to 32 bytes
-with no control bytes, and the URL must use HTTPS and be 9 to 512 bytes with no spaces,
-control bytes, quotes or backslashes. It escapes both and puts up to two
-`{"label":...,"url":...}` objects in `buttons`. An empty setting adds nothing. A wrong
-setting adds no button and writes one `discord:` line to the log. The buttons are links:
-the card cannot run anything on the computer.
+The host validates `Label | https://url` as in the
+[install guide](install.md#buttons-on-the-card): no control bytes in the label,
+and no spaces, quotes or backslashes in the HTTPS URL. It escapes both and puts
+up to two `{"label":...,"url":...}` objects in `buttons`. A wrong setting adds
+no button and writes one `discord:` line.
 
 ## The sheet for the bot
 
@@ -169,11 +146,9 @@ the D3RPC board bot.
 
 `src/mods/presence.cpp` builds it at most every ten seconds, only while a hero is
 loaded and `sheet_url` and `sheet_key` are set. It holds the Discord user id from
-the READY frame (`sheet_post.h`), hero name (`PlayerGetHeroName`), character
-Damage, Toughness and Healing (`GetDPSValue`, `GetEHPValue`, `GetHealingValue`),
-main attribute, and the 13 equipped items with slots
-(`cgtPlayerInventorySlotsEquippedOnly`, `ACDInventoryGetItemInSlot`,
-`ItemGetDisplayName`). It reads no item stats, affixes, tooltips or save files.
+the READY frame (`sheet_post.h`), hero name, character Damage, Toughness and
+Healing, main attribute, and the 13 equipped items with slots. It reads no item
+stats, affixes, tooltips or save files.
 
 ### Sheet versions and the bot contract
 
@@ -187,43 +162,44 @@ UTF-8 and game-error guard as v1 names. The body limit is 16 KB (`D3_SHEET_MAX`
 16384), matching the bot's cap. All resistance is the average of the six damage
 types. Hero deaths are not sent: `Player.nDeaths` and
 `STAT_COUNTER_PLAYER_DEATHS` count PVP deaths only. A new mod sends v2 and an old
-bot refuses it, so deploy the bot first. A new bot also reads later
+bot refuses it, so deploy the bot first; a new bot also reads later
 2-compatible sheet versions and ignores extra fields. `tests/bot_contract_test.py`
-checks the bot's `sheet_of()` against the JSON fixtures in
-`tests/sheet_json_test.cpp`; a parser break fails before a release is published.
+checks the bot's `sheet_of()` against the fixtures in `tests/sheet_json_test.cpp`
+before release.
 
 ### Settings and privacy
 
 `sheet_enabled` defaults to on when left out. Setting `sheet_enabled = 0` stops
-new sheet posts without removing `sheet_url` and `sheet_key`, and writes one log
-line: `sheet: sheet is off (sheet_enabled is 0 in mods.txt)`. The in-game
-Mods > D3RPC page has rows for Board sheet, Server invites and Send passcode;
-private presence hides only the Discord card.
+posts without removing `sheet_url` or `sheet_key` and logs
+`sheet: sheet is off (sheet_enabled is 0 in mods.txt)`. Private presence hides
+only the Discord card; see the [install guide](install.md#settings) for all
+lines.
 
 ### Posting, retrying and clearing
 
-The host thread posts the JSON when it changes and every 60 to 90 seconds so the
-bot keeps a live sheet. The request is `POST <sheet_url>` with `X-Sheet-Key`,
+The host thread posts the JSON on change and every 60 to 90 seconds so the bot
+keeps a live sheet. The request is `POST <sheet_url>` with `X-Sheet-Key`,
 `X-Sheet-Time`, `X-Sheet-Signature` and `Content-Type: application/json`. Time is
-Unix seconds; signature is lowercase hex HMAC-SHA256 with `sheet_key` over
-`<X-Sheet-Time>\n<raw-body>`. A failure or 5xx gets one more try five seconds
-later (an idle remote host can be slow). The first success and first failure each
-write one `sheet:` log line; repeats stay quiet until it works again.
+Unix seconds; the signature is lowercase hex HMAC-SHA256 with `sheet_key` over
+`<X-Sheet-Time>\n<raw-body>`. A failure or 5xx gets one more try after five
+seconds. The first success and first failure each write one `sheet:` log line;
+repeats stay quiet until it works again.
 
 With no `sheet_url` or `sheet_key`, one `sheet:` line says `sheet: sheet is off
-(needs sheet_url and sheet_key in mods.txt)`, `d3_sheet(NULL)` clears the sheet,
-and nothing is built or sent. With no Discord user id, one line says the sheet
-waits; it needs `discord = 1` and Discord running. Menus, a hero change or a lost
-Discord connection calls `d3_sheet(NULL)`; the host sends a signed
-`{"v":2,"user":"...","clear":true}` request so the bot drops the old sheet at once.
+(needs sheet_url and sheet_key in mods.txt)` and nothing is built or sent. With
+no Discord user id, one line says the sheet waits; it needs `discord = 1` and
+Discord running. Menus, a hero change or a lost Discord connection calls
+`d3_sheet(NULL)`; the host sends a signed
+`{"v":2,"user":"...","clear":true}` request so the bot drops the old sheet at
+once.
 
 ### Network libraries and addresses
 
 The network code adds no link library or build edit. On Linux, `sheet_post.h`
 loads the system TLS library with `dlopen` and checks the certificate and host
-name; a system without it logs one line and sends nothing. On Windows it loads
-the system HTTP library. The address must be `https://`; `http://` is accepted
-only for `localhost` or `127.0.0.1`.
+name; without it one log line appears and nothing is sent. Windows uses the
+system HTTP library. The address must be `https://`, except `http://` for
+`localhost` or `127.0.0.1`.
 
 ## Host join codes
 
@@ -241,26 +217,26 @@ player steps.
 
 This path is off unless `host_url` and `host_key` are set in `mods.txt`.
 `host_key` is a separate secret from `sheet_key`; the bot reads it from
-`BOARD_HOST_KEY` (or `host_key` in `bot.txt`). The bot keeps sessions and codes
-in memory only, never in `board_state.json`; each session is sealed with
-ChaCha20-Poly1305 under `host_key`. A session ends after `host_session` seconds
-without a heartbeat (default 120, minimum 90). A host code lasts 300 seconds; a
-guest code lasts 120 seconds and works once.
+`BOARD_HOST_KEY` (or `host_key` in `bot.txt`). Sessions and codes stay in memory
+only, never in `board_state.json`; each session is sealed with ChaCha20-Poly1305
+under `host_key`. A session ends after `host_session` seconds without a
+heartbeat (default 120, minimum 90). A host code lasts 300 seconds; a guest code
+lasts 120 seconds and works once.
 
 The game signs each request with `X-Host-Key`, `X-Host-Time` and
-`X-Host-Signature`: Unix seconds, and lowercase hex HMAC-SHA256 with `host_key`
-over `<X-Host-Time>\n<raw-body>`. The bot rejects clock skew over 300 seconds,
-and never accepts sheet credentials on host routes or host credentials on
-`/sheet`. Routes are `POST /host/start`, `POST /host/heartbeat`, `POST /host/stop`
-and `POST /host/join`. The first three need the host key and signature;
-`/host/join` is the guest redeem route, rate-limited by IP and owner tag. The mod
-sends `owner` = lowercase hex SHA-256 of `d3rpc-owner-v1:<discord user id>`, not
-the raw id; the bot also maps the old numeric `user` field to that tag. Start and
-heartbeat send no router or UPnP text. A guest code binds to the owner tag of the
-user who ran `/join` and is marked used on the first redeem. Errors are 403
-(wrong key or owner), 404 (unknown session or code), 410 (expired or used code)
-and 429 (rate limit). The bot logs host sessions by id and action only, never
-names, owner tags, raw ids, passcodes, keys or tokens.
+`X-Host-Signature`: Unix seconds and lowercase hex HMAC-SHA256 with `host_key`
+over `<X-Host-Time>\n<raw-body>`. The bot rejects clock skew over 300 seconds and
+never accepts sheet credentials on host routes or host credentials on `/sheet`.
+Routes: `POST /host/start`, `POST /host/heartbeat`, `POST /host/stop` (host key
+and signature) and `POST /host/join` (guest redeem, rate-limited by IP and owner
+tag). The mod sends `owner` = lowercase hex SHA-256 of
+`d3rpc-owner-v1:<discord user id>`, not the raw id; the bot also maps the old
+numeric `user` field to that tag. Start and heartbeat send no router or UPnP
+text. A guest code binds to the owner tag of the user who ran `/join` and is
+marked used on the first redeem. Errors are 403 (wrong key or owner), 404
+(unknown session or code), 410 (expired or used code) and 429 (rate limit). The
+bot logs host sessions by id and action only, never names, owner tags, raw ids,
+passcodes, keys or tokens.
 
 ### Passcode defaults
 
@@ -273,13 +249,11 @@ return it.
 
 ### Saved bot state
 
-Saved bot files (`board_state.json`, `board_state.privacy.json` and
-`board_state.sessions.json`) are encrypted with
-ChaCha20-Poly1305 and HKDF-SHA256 using a stdlib-only implementation. The data key comes
-from `BOARD_DATA_KEY` (`data_key` in `bot.txt`), else the bot token. The bot never
-writes plaintext state files. Old plaintext files still load; the next load or save
-rewrites them encrypted. A missing or wrong key leaves the file unreadable; the bot
-keeps it as `.bad` and starts empty for that data.
+Bot state files (`board_state.*`) are encrypted with ChaCha20-Poly1305 and
+HKDF-SHA256 using a stdlib-only implementation; the bot never writes plaintext.
+The key is `BOARD_DATA_KEY` (`data_key` in `bot.txt`) or the token, and a wrong
+key or broken file is kept as `.bad`. See the [bot guide](bot.md) for file names,
+plaintext migration and operator details.
 
 ## The mission-name guard
 
@@ -288,22 +262,12 @@ string, or one of its own error texts. D3RPC checks the name first and leaves it
 when it is empty, too long, not valid UTF-8, or a known game error text. No error text
 can land on a profile.
 
-## The difficulty medallions
-
-All 20 difficulties have a picture cut from the game's own difficulty screen: the lit
-panel, the skull and the game's own numeral. The picture keys are listed above. The
-release pictures are WebP files in `assets/`; the default Discord application already
-holds them. See [install guide](install.md#pictures-for-your-own-discord-application)
-for the file names and upload steps for your own application.
-
 ## Settings parsing
 
-`mods.txt` is read again within about a second, so no restart is needed. Spaces
-around a value are ignored. For on/off settings, empty, `0`, `-`, `off` and
-`false` mean off in any letter case; any other value means on. Settings writes
-use a temporary file, check each write, and replace the old file in one step; a
-failed write keeps the old settings. See [install guide](install.md#settings) for
-the full settings table and sheet lines.
+`mods.txt` is read again within about a second, so no restart is needed. Settings
+writes use a temporary file, check each write, and replace the old file in one
+step; a failed write keeps the old settings. See
+[install guide](install.md#settings) for value rules and the full settings table.
 
 ## Never a hang
 
@@ -336,10 +300,10 @@ separate build with a 2-second timer checks the 15-minute reconnect path.
 
 ## Pictures for your own Discord application
 
-The release pictures are in `D3RPC-assets.zip` as WebP files, named by their key plus
-`.webp`. You need them only if you make your own application; follow
-[install guide](install.md#pictures-for-your-own-discord-application). The icon beside
-your name in a voice channel is that application's icon; the game cannot change it.
+All 20 difficulty pictures are cut from the game's difficulty screen (lit panel,
+skull and numeral) and keyed as listed above. The release pictures are WebP files
+in `assets/`; see the [install guide](install.md#pictures-for-your-own-discord-application)
+for `D3RPC-assets.zip`, file names and upload steps.
 
 ## Following NSD3Recomp
 
@@ -393,20 +357,18 @@ to `main` that changes release files or the workflow, and by hand from Actions.
 
 The workflow builds zips in a temporary folder and attaches them to the GitHub
 release. It commits only `VERSION` and changed drop files, not zips. Markdown
-docs alone do not start it; `docs/quick-start.md` is packaged as `README.txt`
-and `docs/assets.md` is packaged into the assets zip, so changes to those files
-count as mod changes. After 12 hours they can publish a D3RPC-only release. Use
-`force` to publish without a change. If a run commits files but the release is
-missing or incomplete, the next run publishes them again. GitHub checks do not
-build a full game (that needs game files); they check the mod against public
-source and headers and a working NSD3Recomp install.
+docs alone do not start it; `docs/quick-start.md` (packaged as `README.txt`) and
+`docs/assets.md` (packaged into the assets zip) count as mod changes. If a run
+commits files but the release is missing or incomplete, the next run publishes
+them again. GitHub checks do not build a full game (game files are needed); they
+check the mod against public source and headers and a working NSD3Recomp install.
 
 ### Release title, notes and assets
 
-Each release is titled `D3RPC for NSD3Recomp <upstream tag>`. Notes are short:
-they name the D3RPC build and NSD3Recomp version, list changes (including mod
-changes), and link to [install guide](install.md). Assets hold the drop-in zips,
-optional assets zip and `SHA256SUMS.txt`.
+Each release is titled `D3RPC for NSD3Recomp <upstream tag>`. Short notes give
+the D3RPC build, NSD3Recomp version and changes, and link to
+[install guide](install.md). Assets hold the drop-in zips, optional assets zip
+and `SHA256SUMS.txt`.
 
 ### Run the release checks yourself
 
@@ -442,8 +404,10 @@ run the compatibility check by hand.
 `tools/package.sh` builds the two drop-in zips one at a time. They differ only in
 `files/src/host/d3rpc_discord.inc`: from `src/recomp/src/host/d3rpc_discord.inc`
 for Linux (a socket) and `src/windows/host/discord.cpp` for Windows (named pipe,
-with fixes listed in [docs/windows.md](windows.md)). Each has its own checksum and
-manifest. The workflow attaches files from `dist/` to the GitHub release.
+with fixes listed in [Windows notes](windows.md)). Each has its own checksum and
+`MANIFEST.txt` (size and SHA-256 of every other file, and the target system). Both hold
+`LICENSE` and `NOTICE.txt`; `D3RPC-assets.zip` holds `NOTICE.txt` with the
+pictures. The workflow attaches files from `dist/` to the GitHub release.
 
 ## Tests
 
@@ -452,15 +416,13 @@ listed under [Run the release checks yourself](#run-the-release-checks-yourself)
 
 ### Mod, wire and package tests
 
-- `tests/run.sh` checks presence text rules (line cuts, multi-byte text, mission
-  guard, difficulty names, languages, on/off rule) and sheet JSON (v1/v2,
-  optional fields, decimals, text guards, clamping, 16 KB fit).
-- `tests/sheet_send_test.sh` sends JSON through the host to a local HTTPS server:
-  one keyed v2 request and no request without both lines, plus address parsing,
-  status reading and READY user id. `tests/host_session_test.sh` checks signed
-  host routes, guest join, heartbeat, errors and stop/restart against a stand-in.
-  `tests/wire_test.sh` sends a presence through the host to a stand-in Discord
-  and checks READY user id, buttons and non-HTTPS rejection.
+- `tests/run.sh` checks presence text rules and sheet JSON (v1/v2, optional
+  fields, decimals, text guards, clamping, 16 KB fit).
+- `tests/sheet_send_test.sh` sends a keyed v2 JSON request to a local HTTPS
+  server and checks address parsing, status reading and READY user id.
+  `tests/host_session_test.sh` checks signed host routes, guest join, heartbeat,
+  errors and stop/restart. `tests/wire_test.sh` sends a presence through the host
+  to a stand-in Discord and checks READY user id, buttons and non-HTTPS rejection.
 - `tests/package_test.sh` builds both zips twice, checks they match, and verifies
   files, per-system Discord code, manifest, overlay tool, notices and
   `SHA256SUMS.txt` (`D3RPC_REQUIRE_ASSETS=1` makes missing pictures fail).
@@ -469,31 +431,30 @@ listed under [Run the release checks yourself](#run-the-release-checks-yourself)
 
 - `tests/bot_test.sh` runs `bot/board_test.py`, `bot/bot_wire_test.sh` and
   `tests/bot_contract_test.py` (needs `python3-aiohttp` and
-  `python3-websockets`). The contract test feeds JSON fixtures from
-  `tests/sheet_json_test.cpp` to the bot's `sheet_of()` and checks later
-  2-compatible versions. `tests/sync_test.py`, `updater_test.py`,
-  `updater_e2e_test.py`, `doctor_test.sh` and `socket_fail_test.sh` cover sync,
-  releases, doctor and connect errors. `tests/tools_test.sh` checks the helper
-  tool through Linux wrappers (settings, secrets, CRLF, duplicate keys).
+  `python3-websockets`); the contract test feeds `tests/sheet_json_test.cpp`
+  fixtures to the bot's `sheet_of()` and checks later 2-compatible versions.
+  `tests/sync_test.py`, `updater_test.py`, `updater_e2e_test.py`,
+  `doctor_test.sh` and `socket_fail_test.sh` cover sync, releases, doctor and
+  connect errors. `tests/tools_test.sh` checks helper tools through Linux
+  wrappers (settings, secrets, CRLF, duplicate keys).
 
 ### Installer and overlay behavior
 
 `tools/install.sh` (Linux), `tools/install.ps1` and `tools/install.cmd` (Windows)
 check `SHA256SUMS.txt` and `MANIFEST.txt`, compare the drop `VERSION` base with
-`<recomp>/release.txt`, then run `tools/overlay.py apply`. They prefer
-`<recomp>/toolchain` Python and CMake, verify the zip with the system hash tool when
-`d3_data.py` is absent, and take `tools/d3_data.py` from the verified zip, so a
-piped install needs no checkout. The overlay checks every anchor, block hash and
-conflict before writing, writes with a temp file and rename, records added items
-in `<data>/d3rpc-installer/state.json`, keeps release files under
-`<data>/d3rpc-installer/drop/`, and adds only missing settings lines to
-`saves/mods.txt`. It never replaces a whole shared file. `repair` re-applies the
-saved drop; `uninstall` removes only added files, blocks and settings that still
-match recorded values. `--dry-run` prints the plan and writes nothing; `--no-build`
-skips the rebuild. After install, repair or uninstall, the installer runs
+`<recomp>/release.txt`, then run `tools/overlay.py apply`. They use
+`<recomp>/toolchain` Python and CMake, verify the zip with the system hash tool
+when `d3_data.py` is absent, and take `tools/d3_data.py` from the verified zip,
+so a piped install needs no checkout. The overlay checks every anchor, block
+hash and conflict before writing, writes atomically, records added items in
+`<data>/d3rpc-installer/state.json`, keeps release files under
+`<data>/d3rpc-installer/drop/`, adds only missing settings lines to
+`saves/mods.txt`, and never replaces a whole shared file. `repair` re-applies the
+saved drop; `uninstall` removes only unchanged added files, blocks and settings;
+`--dry-run` writes nothing; `--no-build` skips the rebuild. After install,
+repair or uninstall, the installer runs
 `cmake --build <data>/build --target d3` with the bundled toolchain when
-`<data>/build/CMakeCache.txt` exists, so Ninja compiles changed files and links `d3`.
-The release launchers have no `--rebuild` option.
+`<data>/build/CMakeCache.txt` exists. Release launchers have no `--rebuild` option.
 
 ### Rebuild by hand
 
@@ -505,15 +466,6 @@ On Linux, put `<recomp>/toolchain/cmake/bin`, `<recomp>/toolchain/ninja`,
 use the matching `cmake\bin`, `ninja`, `llvm-mingw\bin` and helper folders under
 `<recomp>\toolchain`, then run
 `<recomp>\toolchain\cmake\bin\cmake.exe --build <data>\build --target d3`.
-
-### Setup build tree and saves folder
-
-D3RPC needs the setup's build tree before it can compile. Setup makes
-`<data>/build` before any play start. A fresh PS4 setup also makes `<data>/saves`
-in its hidden data pass; a Switch setup may not. When `<data>/build/CMakeCache.txt`,
-`<data>/build/d3` or `<data>/build/d3.exe` exists but `<data>/saves` does not, the
-installer makes that folder during a successful install (a dry run writes nothing).
-The game accepts a saves folder with only settings files before its first start.
 
 ### Install tests
 
@@ -534,7 +486,6 @@ pictures in `assets/`. The bot in `bot/` has its own `LICENSE` and `NOTICE.txt`.
 
 ## Windows builds on Linux
 
-The Windows zip cannot connect from a compatibility layer on Linux. The Windows code
-opens `\\.\pipe\discord-ipc-N`, and a Discord program on Linux listens on a socket in
-`/run/user/<uid>`. The two are not joined. On Linux use `D3RPC-linux.zip`, or add a
-bridge between the Windows pipe and the Linux Discord socket.
+The Windows zip cannot connect from a compatibility layer on Linux: the Windows
+code opens `\\.\pipe\discord-ipc-N`, while Linux Discord listens on
+`/run/user/<uid>`. Use `D3RPC-linux.zip`, or bridge the two.

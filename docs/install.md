@@ -43,8 +43,9 @@ Discord closed, the game plays as before.
 
 Finish the NSD3Recomp setup first. You do not need to start the game or load a
 hero. If setup does not work, fix it first; D3RPC cannot make a broken install
-work. The installer makes `<data folder>/saves` when the setup has the build
-tree but no saves folder.
+work. A PS4 setup makes `<data folder>/saves`; a Switch setup may not. The
+installer makes that folder when the build tree exists but saves does not, and
+the game accepts a settings-only saves folder before first start.
 
 ## Install
 
@@ -209,8 +210,7 @@ See [Settings](#settings) for all lines.
 #### Step 6: Start the game
 
 Load a hero, enter a world and pick a difficulty. Wait about 15 seconds, then
-open your own profile in Discord. The mod rechecks Discord every 15 minutes, so
-a card that stops updating comes back by itself.
+open your own profile in Discord.
 
 The Discord application `962491557716566056` already holds every picture. Touch
 the Discord developer page only for your own application.
@@ -265,27 +265,24 @@ to your server with this invite link (you need the Manage Server permission):
 | `sheet_enabled = 1` | On by default when `sheet_url` and `sheet_key` are set. Set `0` to stop sheet posts without removing the address and key. |
 
 With `sheet_url` and `sheet_key` both set, the game posts the loaded hero's
-name, the character screen's Damage, Toughness and Healing, the main stat, the
-13 equipped items and optional sheet v2 data: class, level, Paragon, Hardcore,
-season, play time, currency, session counts, party names (sent, not shown by
-`/player`), stats, six active skills with runes, four passives, and item quality
-marks. It sends `POST <sheet_url>` with `X-Sheet-Key`, `X-Sheet-Time` and
-`X-Sheet-Signature` headers. `/player` then shows the stats, skills, progress
-and gear marks. `sheet_url` must start with `https://`; `http://` is accepted
-only for localhost or 127.0.0.1. The body is at most 16 KB.
+name, Damage, Toughness and Healing, main stat, 13 equipped items, and optional
+sheet v2 data: class, level, Paragon, Hardcore, season, play time, currency,
+session counts, party names (sent, not shown by `/player`), stats, active skills
+and passives, and item quality marks. `/player` shows the stats, skills,
+progress and gear marks. It reads no save file and sends no item stats or
+tooltips. The body is at most 16 KB; `sheet_url` must use `https://` (`http://`
+only for localhost or 127.0.0.1). See
+[technical details](technical.md#the-sheet-for-the-bot) for headers and field
+rules.
 
-The bot reads sheet v1, v2 and newer 2-compatible sheets, so a mod update needs
-no new bot. An old bot refuses v2: update the bot first. `discord_private` hides
-only the Discord card; the sheet still sends its full fields. To stop or hide
-the sheet, set `sheet_enabled = 0`, remove the two lines, or use the bot's
-`/privacy` and `/forget-me` commands.
-
-The game posts when the sheet changes and again every 60 to 90 seconds. A
-signed clear request goes when you enter the menus, change hero or lose Discord,
-so the bot drops the old sheet at once. The bot keeps a sheet for five minutes.
-With either line missing, nothing is sent. The sheet needs `discord = 1` and
-Discord running because it uses your Discord user id. It reads no save file and
-sends no item stats or tooltips.
+The bot reads sheet v1, v2 and newer 2-compatible sheets; an old bot refuses v2,
+so update the bot first. `discord_private` hides only the Discord card; the
+sheet still sends its full fields. To stop or hide it, set `sheet_enabled = 0`,
+remove the two lines, or use the bot's `/privacy` and `/forget-me` commands. The
+game posts on sheet changes and every 60 to 90 seconds, sends a signed clear
+request when you enter menus, change hero or lose Discord, and the bot keeps a
+sheet for five minutes. Missing either line sends nothing. The sheet needs
+`discord = 1` and Discord running because it uses your Discord user id.
 
 ### Host join codes
 
@@ -300,24 +297,24 @@ guest a one-time game code for Join with bot code.
 | `host_invites = 1` | `0` keeps the passcode off the bot and refuses guest joins. |
 | `host_passcode = 0` | `1` also sends the server passcode to the bot. It is off by default; the guest game asks for the passcode. |
 
-The bot keeps host sessions and codes in memory only. A session ends after 120
-seconds without a heartbeat; a host join code lasts 300 seconds; a guest game
-code lasts 120 seconds and works once. Set `BOARD_HOST_KEY` on the bot to the
-same word as `host_key`; it must differ from `sheet_key`. With `host_invites = 0`,
-the bot sends no passcode and refuses guest joins. With `host_passcode` off (the
-default), the guest game asks for the passcode; set `host_passcode = 1` to send it.
+Host sessions and codes stay in memory only. A session ends after 120 seconds
+without a heartbeat; a host code lasts 300 seconds; a guest game code lasts 120
+seconds and works once. Set `BOARD_HOST_KEY` on the bot to the same word as
+`host_key`; it must differ from `sheet_key`. With `host_invites = 0`, the bot
+sends no passcode and refuses guest joins. With `host_passcode` off (default),
+the guest game asks for the passcode; `host_passcode = 1` sends it.
 
 The mod sends a hashed owner tag, not your Discord user id. The bot never shows
-or logs the passcode, keys or token, and encrypts its saved rank and privacy
-files; see the [privacy notice](privacy.md).
+or logs passcodes, keys or tokens, and encrypts saved state; see the
+[privacy notice](privacy.md).
 
 ### Buttons on the card
 
-`discord_button1` and `discord_button2` add up to two buttons under the
-presence. Each line is `Label | https://url`. The label is 1 to 32 bytes.
-The URL must start with `https://` and is 9 to 512 bytes. An empty or
-wrong line adds no button, and the game log says so once. The buttons are links
-only: the card cannot run anything on the computer.
+`discord_button1` and `discord_button2` add up to two buttons:
+`Label | https://url`. The label is 1 to 32 bytes; the URL starts with
+`https://` and is 9 to 512 bytes. An empty or wrong line adds no button and logs
+one message. Buttons are links only: the card cannot run anything on the
+computer.
 
 | Line | Meaning |
 | --- | --- |

@@ -155,23 +155,22 @@ Commands
 
 Saved ranks, sessions and state
   /ranks mode:softcore (default) and mode:hardcore show saved ranks from every
-  server, with no server names. One small record per user id and mode holds
-  display name, class, level, Paragon, hardcore flag, last-seen time, and
-  optional season, best and last Greater Rift tier. Rift tiers come from the
-  card; season comes from the newest sheet. Best never falls; last follows the
-  newest card with a tier. Add class, season and sort. It stores no hero name,
-  gear, sheet stats, server name or key. Offline players stay on the board;
-  hardcore and softcore keep separate last cards.
+  server, with no server names. One record per user id and mode holds display
+  name, class, level, Paragon, hardcore flag, last-seen time, and optional
+  season, best and last Greater Rift tier (best never falls; last follows the
+  newest card with a tier). Rift tiers come from the card; season comes from the
+  newest sheet. It stores no hero name, gear, sheet stats, server name or key.
+  Offline players stay on the board; hardcore and softcore keep separate cards.
 
   /session [member] shows the newest fresh sheet's session counts (monsters,
   elites, gold), currency, hero play time and details, plus how long the bot
-  has watched. Positive deltas add to a weekly total per member. A new session
-  starts when counts drop, the hero changes, or a sheet expires and returns;
-  totals reset Monday 00:00 UTC. Party names are never kept. Totals sit in an
-  encrypted file beside the state file (same data key, at most 2000 records):
-  take the state file's name without extension, add `.sessions`, then the same
-  extension (`.json` if none); the default is board_state.sessions.json.
-  /privacy action: hide and /forget-me delete it; scope: sheet stops updates.
+  has watched. Positive deltas add to a weekly total per member; a new session starts when
+  counts drop, the hero changes, or a sheet expires and returns; totals reset
+  Monday 00:00 UTC. Party names are never kept. Totals sit in an encrypted file
+  beside the state file (same data key, at most 2000 records): state name
+  without extension plus `.sessions` plus the same extension, default
+  board_state.sessions.json. /privacy action: hide and /forget-me delete it;
+  scope: sheet stops updates.
 
   State is board_state.json beside board.py by default, encrypted with
   ChaCha20-Poly1305; the bot never writes plaintext state. Set state_file in
@@ -187,13 +186,12 @@ Saved ranks, sessions and state
 
   /lfg action: open adds or replaces your request in this server for 30
   minutes (class, mode, Greater Rift target, short note). action: list
-  (default) shows open requests and hosts that shared a join code, with
-  optional class, mode and minimum tier filters. action: close removes your
-  request. Requests stay in memory and clear on restart. A host adds share: on
-  to /host to show the server name and join code in /lfg until the code or
-  session ends; share: off stops it. The host address, fingerprint and passcode
-  never show in /lfg; /join gives the address and game code only to the guest.
-  The bot never posts on its own.
+  (default) shows open requests and shared hosts with optional class, mode and
+  minimum tier filters. action: close removes it. Requests stay in memory and
+  clear on restart. A host adds share: on to /host to show the server name and
+  join code in /lfg until the code or session ends; share: off stops it. The
+  host address, fingerprint and passcode never show in /lfg; /join gives the
+  address and game code only to the guest. The bot never posts on its own.
 
   /presence shows your card and sheet status (item count and age, or
   "sheet: none") and never the sheet key. /diagnose reports your own card
@@ -208,72 +206,49 @@ The sheet endpoint: how gear reaches the bot
     X-Sheet-Time: Unix time in seconds
     X-Sheet-Signature: HMAC-SHA256 hex of "<time>\n<exact body>"
     {"v":2,"user":"<discord id>","hero":"Kadala","damage":4270000,
-     "toughness":31000000,"healing":120000,"mainstat":21400,
      "class":"Barbarian","level":70,"paragon":812,"hardcore":true,
-     "season":34,"played_seconds":3661,"deaths":42,
-     "currency":{"gold":123456789,"blood_shards":1200},
-     "session":{"monsters":100,"elites":5,"gold":50000},
-     "stats":{"attack_speed":1.8,"crit_chance":55.0,"crit_damage":480.0,
-              "cooldown_reduction":35.0,"area_damage":80.0,"life":650000,
-              "armor":9000,"all_resist":1200},
-     "skills":{"active":[{"name":"Bone Spear","rune":"Blood Spear"}],
-               "passive":["Stand Alone"]},
      "items":[{"slot":"Head","name":"Mask of the Searing Sky",
                "quality":9,"ancient":true,"primal":false}]}
 
-  The bot accepts v1, v2 and later sheets. Version 1 is unchanged. Version 2
-  adds optional fields: class, level, paragon, hardcore, season, played time,
-  deaths, currency, session counts, stats, skills, and quality/ancient/primal
-  on items. Missing or wrong fields are left out; unknown fields are dropped;
-  text is cut short and numbers are bounded. Party names are not kept because
-  no answer shows them. Later 2-compatible versions keep these names and
-  meanings and add optional fields, which are ignored. An old mod works with
-  the new bot; an old bot refuses v2 (HTTP 400), so update the bot first.
+  The bot accepts v1, v2 and later 2-compatible sheets, ignoring unknown
+  optional fields; see docs/technical.md for the full v1/v2 field list and
+  signing format. Missing or wrong fields are left out; text is cut short and
+  numbers are bounded. Party names are not kept because no answer shows them.
+  An old mod works with the new bot; an old bot refuses v2 (HTTP 400), so update
+  the bot first.
 
-  The bot keeps one sheet per Discord user id for five minutes after it
-  arrives; /player, /gear and /skills show it. A signed clear request drops it
-  at once. With no BOARD_SHEET_KEY set, the endpoint refuses every POST.
-  Signatures are valid within 300 seconds; the bot accepts the old key-only
-  request when neither signature header is present. Bodies over 16 KB are
-  refused. BOARD_SHEET_KEYS rotates keys; BOARD_SHEET_RATE (default 60/min per
-  IP) and BOARD_SHEET_USER_RATE (30/min per user id) limit posts. Answers set
+  The bot keeps one sheet per Discord user id for five minutes; /player, /gear
+  and /skills show it, and a signed clear request drops it at once. With no
+  BOARD_SHEET_KEY set, the endpoint refuses every POST. Signatures are valid
+  within 300 seconds; the old key-only request is accepted only when neither
+  signature header is present. Bodies over 16 KB are refused. BOARD_SHEET_KEYS
+  rotates keys; BOARD_SHEET_RATE (default 60/min per IP) and
+  BOARD_SHEET_USER_RATE (30/min per user id) limit posts. Answers set
   allowed_mentions to an empty list, so no name can ping a member or role.
-  sheet_url is the bot's address with /sheet at the end and must use https://
-  (http:// only for localhost or 127.0.0.1); sheet_key equals BOARD_SHEET_KEY.
-  With either sheet line empty, the mod builds and sends nothing. It also needs
-  discord = 1 and Discord running for the user id. Linux loads the system TLS
-  library at run time; Windows uses the system HTTP library.
+  sheet_url ends in /sheet, must use https:// (http:// only for localhost or
+  127.0.0.1), and sheet_key equals BOARD_SHEET_KEY. With either sheet line
+  empty, the mod builds and sends nothing; it also needs discord = 1 and
+  Discord running for the user id.
 
 Host join codes: /host and /join
   Host join codes use Host online server and Join with bot code. With host_url
   and host_key set in mods.txt, the game registers its online server with the
-  bot; host_key matches BOARD_HOST_KEY and differs from sheet_key. The bot
-  keeps host sessions and codes in memory only, never in board_state.json. A
-  session is sealed there and ends after 120 seconds without a heartbeat
-  (host_session in bot.txt or BOARD_HOST_SESSION on the host; minimum 90). A
-  host join code lasts 300 seconds; a guest game code lasts 120 seconds and
-  works once. The mod sends owner = SHA-256 of "d3rpc-owner-v1:<discord user
-  id>", not the raw id, and no router or UPnP text. The bot also accepts the
-  old numeric user field and maps it to the same tag.
-
-  Requests carry X-Host-Key, X-Host-Time and X-Host-Signature (lowercase hex
-  HMAC-SHA256 with host_key over "<time>\n<exact body>"). The bot rejects
-  clock skew over 300 seconds. It never accepts X-Sheet-Key or sheet_key on
-  host routes, nor host_key on /sheet. Routes:
-
-    POST /host/start      register a server; reply has session, code and code_expires
-    POST /host/heartbeat  keep a session alive; unknown or wrong owner gives 404
-    POST /host/stop       stop a session; safe to repeat
-    POST /host/join       guest redeem with a game code; no host key
+  bot; host_key matches BOARD_HOST_KEY and differs from sheet_key. Sessions
+  and codes stay in memory only, never in board_state.json; each session is
+  sealed with ChaCha20-Poly1305 under host_key. A session ends after 120
+  seconds without a heartbeat (host_session in bot.txt or BOARD_HOST_SESSION
+  on the host; minimum 90). A host join code lasts 300 seconds; a guest game
+  code lasts 120 seconds and works once. See docs/technical.md for owner tags,
+  signing, routes and error codes.
 
   /join code:<host code> is private to the person who asked. It shows the
   server name, fingerprint and one-time game code, never the passcode, and
   never posts in a channel or sends a DM. With host_invites = 0, the server
-  sends no passcode and guest join is refused. With host_passcode off (mod
-  default) or BOARD_HOST_PASSCODE off (bot default), the bot stores no
-  passcode and leaves it out of /host/join; the guest game asks for it. Set
-  both to 1 to send and return it. The bot logs host sessions by id and action
-  only, never names, owner tags, raw ids, passcodes, keys or tokens.
+  sends no passcode and guest join is refused. The passcode is off by default:
+  set both host_passcode = 1 and BOARD_HOST_PASSCODE = 1 to send and return it;
+  otherwise the bot stores none, omits it from /host/join, and the guest game
+  asks for it. The bot logs host sessions by id and action only, never names,
+  owner tags, raw ids, passcodes, keys or tokens.
 
 Run it on this computer
   1  Applications -> your app -> Bot -> Reset Token -> Copy. Keep it private.
@@ -358,8 +333,7 @@ On a bot host
   A bot host runs the program, so your computer can stay off.
 
   1  Run ./build.sh to make d3rpc-board.zip, then upload it. Never put bot.txt
-     in the zip: it holds the token. The zip holds bot.py, board.py,
-     requirements.txt, LICENSE, NOTICE.txt and classes/ (7 png files).
+     in the zip: it holds the token. The checklist below lists the zip files.
   2  Set the bot token as DISCORD_TOKEN. BOARD_KEEPALIVE is optional, in
      seconds. Start command: python bot.py (leave empty if that is the
      default).
@@ -371,32 +345,31 @@ On a bot host
   4  Saved ranks use board_state.json beside board.py; set BOARD_STATE_FILE if
      files must last across deploys. Privacy opt-outs use the matching
      `.privacy` file beside it (state name with `.privacy` before its
-     extension; default board_state.privacy.json). BOARD_SHEET_KEYS rotates keys;
-     BOARD_SHEET_RATE and BOARD_SHEET_USER_RATE set post limits. A hidden
-     member's sheet POST returns 200 but is not stored; a clear request is
-     accepted. For host join codes set BOARD_HOST_KEY to a different long word
-     from BOARD_SHEET_KEY; optional BOARD_HOST_SESSION (120 seconds, minimum
-     90), BOARD_HOST_INVITES (0 refuses guest joins) and BOARD_HOST_PASSCODE
-     (1 sends the passcode; default off).
-  5  BOARD_DATA_KEY sets the encryption key for saved files; without it the
-     bot uses the token. Saved files are always encrypted, and old plaintext
-     files become encrypted on load or save.
+     extension; default board_state.privacy.json). BOARD_DATA_KEY sets the
+     encryption key for saved files; without it the bot uses the token. Saved
+     files are always encrypted, and old plaintext files become encrypted on
+     load or save; a broken or wrong-key file is kept as .bad and starts empty.
+  5  BOARD_SHEET_KEYS rotates keys; BOARD_SHEET_RATE and BOARD_SHEET_USER_RATE
+     set post limits. A hidden member's sheet POST returns 200 but is not
+     stored; a clear request is accepted. For host join codes set
+     BOARD_HOST_KEY to a different long word from BOARD_SHEET_KEY; optional
+     BOARD_HOST_SESSION (120 seconds, minimum 90), BOARD_HOST_INVITES (0
+     refuses guest joins) and BOARD_HOST_PASSCODE (1 sends the passcode;
+     default off).
 
   The bot answers when asked and keeps its status. A redeploy is safe: there
-  is no post to keep. If the host keeps no files, saved ranks and privacy
+  is no post to keep; if the host keeps no files, saved ranks and privacy
   opt-outs reset.
 
 Deploy checklist
-  Upload a new zip only when the bot code changes. The zip is about 0.5 MB;
-  check the host upload limit if a future picture is larger.
+  The zip is about 0.5 MB; check the host upload limit if a future picture is
+  larger.
 
   Before upload
     1  ./build.sh runs both tests and rebuilds d3rpc-board.zip. It passes only
        when the tests pass, the seven class pictures are present, and the zip
-       holds exactly bot.py, board.py, requirements.txt, LICENSE, NOTICE.txt
-       and 7 classes/*.png files. Zip copies of bot.py and board.py drop
-       comments and blank lines; source files keep them. It prints the build
-       stamp and zip SHA-256.
+       holds        exactly bot.py, board.py, requirements.txt, LICENSE, NOTICE.txt
+       and 7 classes/*.png files. It prints the build stamp and zip SHA-256.
     2  d3rpc-board.zip never holds bot.txt, tests or extra files.
 
   Upload and first log lines
