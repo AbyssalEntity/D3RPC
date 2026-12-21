@@ -5,6 +5,7 @@ import base64
 import datetime
 import hashlib
 import hmac
+import ipaddress
 import json
 import math
 import os
@@ -157,6 +158,7 @@ ENV = {
     "BOARD_SHEET_RATE": "sheet_rate",
     "BOARD_SHEET_USER_RATE": "sheet_user_rate",
     "BOARD_PUBLIC_URL": "public_url",
+    "BOARD_TRUST_PROXY": "trusted_proxy",
     "BOARD_STATE_FILE": "state_file",
     "BOARD_HOST_KEY": "host_key",
     "BOARD_HOST_SESSION": "host_session",
@@ -525,11 +527,12 @@ HELP = {
                "**/online** — the same lines, from every server the bot is in, with a member "
                "counted once. No server name is shown: a server may be private.\nAdd "
                "`private: true` to keep it to yourself."),
-    "presence": ("what the bot sees for each member, for a missing card", [],
-                 "**/presence** — what Discord sends the bot for each member here: the status, "
+    "presence": ("your card and sheet status, or one member's", [SESSION_MEMBER_O],
+                 "**/presence [member: @name]** — what Discord sends the bot for you: the status, "
                  "the card it found with its two lines, or every activity it kept when there is "
                  "no card. It also shows whether a sheet is present, with its age and item "
-                 "count. Always only to you. Use it when a card or sheet does not show."),
+                 "count. Add `member` for another member's card and sheet summary only. Always "
+                 "only to you. Use it when a card or sheet does not show."),
     "diagnose": ("check your card, sheet and bot status, only to you", [],
                  "**/diagnose** — check your own D3RPC state: the bot build and uptime, whether "
                  "your Discord card was seen, whether a fresh sheet arrived, your privacy state, "
@@ -2026,7 +2029,7 @@ def help_page(name):
     return help_text()
 
 def presence_text(players, app=DEFAULT_APP, skip_id=None, sheets=None, now=None, hidden=None,
-                  sheet_hidden=None):
+                  sheet_hidden=None, detail=True):
     mark = MARK["presence"]
     hidden = hidden or set()
     lines = []
@@ -2045,6 +2048,10 @@ def presence_text(players, app=DEFAULT_APP, skip_id=None, sheets=None, now=None,
             activities = presence.get("activities") or []
             if not activities:
                 lines.append("%s **%s** — %s · no activity." % (mark, name, status))
+            elif not detail:
+                count = len(activities)
+                lines.append("%s **%s** — %s · no card · %d other activit%s" % (
+                    mark, name, status, count, "y" if count == 1 else "ies"))
             else:
                 lines.append("%s **%s** — %s · no card" % (mark, name, status))
                 for activity in activities[:3]:
@@ -2177,6 +2184,15 @@ def board_data_key(cfg):
     if explicit:
         return explicit
     return setting(cfg, "token", "")
+
+def state_key_warning(cfg):
+    if setting(cfg, "data_key", ""):
+        return ""
+    if not setting(cfg, "token", ""):
+        return ""
+    return ("board: saved files use the Discord token as their key; a token reset makes "
+            "them unreadable. Set BOARD_DATA_KEY (data_key in bot.txt) before the first "
+            "save; a later key change resets saved files.")
 
 def sign_sheet(key, timestamp, body):
     if isinstance(body, str):
@@ -2345,19 +2361,127 @@ def allow_rate(hits, name, limit, window=SHEET_WINDOW, now=None):
                 del hits[key]
     return True
 
+def last_header_value(raw):
+    parts = [part.strip() for part in str(raw or "").split(",") if part.strip()]
+    return parts[-1] if parts else ""
+
 def site_base(proto, host):
-    proto = (proto or "https").split(",")[0].strip().lower()
-    host = (host or "").split(",")[0].strip()
+    proto = last_header_value(proto).lower() or "https"
+    host = last_header_value(host)
     if proto not in ("http", "https") or not host or len(host) > 255:
         return ""
     if not re.fullmatch(r"[A-Za-z0-9.\-:\[\]]+", host):
         return ""
+    if proto == "http" and not host_is_local(host):
+        return ""
     return "%s://%s" % (proto, host.rstrip("/"))
+
+def set_public_url(site, raw):
+    if site is None or site.get("base"):
+        return True
+    raw = (raw or "").strip().rstrip("/")
+    if not raw:
+        return True
+    proto, _, host = raw.partition("://")
+    base = site_base(proto, host)
+    if not base:
+        return False
+    site["base"] = base
+    site["fixed"] = True
+    return True
+
+def host_is_local(host):
+    host = last_header_value(host).lower()
+    if not host:
+        return False
+    if host.startswith("["):
+        host = host[1:].split("]", 1)[0]
+    elif host.count(":") == 1:
+        host = host.split(":", 1)[0]
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+_TRUSTED_PROXY_CACHE = {}
+
+def trusted_proxy_networks(value):
+    raw = str(value or "").strip().lower()
+    if raw in _TRUSTED_PROXY_CACHE:
+        return _TRUSTED_PROXY_CACHE[raw]
+    networks = []
+    if raw and raw not in ("0", "-", "off", "false", "no"):
+        loopback = (ipaddress.ip_network("127.0.0.0/8"), ipaddress.ip_network("::1/128"))
+        for part in raw.replace("\n", ",").split(","):
+            part = part.strip()
+            if not part:
+                continue
+            if part in ("1", "on", "true", "yes", "loopback"):
+                for network in loopback:
+                    if network not in networks:
+                        networks.append(network)
+                continue
+            try:
+                network = ipaddress.ip_network(part, strict=False)
+            except ValueError:
+                continue
+            if network not in networks:
+                networks.append(network)
+    result = tuple(networks)
+    if len(_TRUSTED_PROXY_CACHE) < 32:
+        _TRUSTED_PROXY_CACHE[raw] = result
+    return result
+
+def proxy_peer_trusted(remote, trusted_proxy=""):
+    networks = trusted_proxy_networks(trusted_proxy)
+    if not networks:
+        return False
+    try:
+        peer = ipaddress.ip_address(str(remote or "").strip())
+    except ValueError:
+        return False
+    return any(peer in network for network in networks)
+
+def client_ip(request, trusted_proxy=""):
+    remote = getattr(request, "remote", None) or "local"
+    networks = trusted_proxy_networks(trusted_proxy)
+    if not networks:
+        return remote
+    try:
+        peer = ipaddress.ip_address(str(remote).strip())
+    except ValueError:
+        return remote
+    if not any(peer in network for network in networks):
+        return remote
+    headers = getattr(request, "headers", None) or {}
+    forwarded = str(headers.get("X-Forwarded-For") or "")
+    trusted_left = None
+    for part in reversed(forwarded.split(",")):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            address = ipaddress.ip_address(part)
+        except ValueError:
+            continue
+        if not any(address in network for network in networks):
+            return str(address)
+        trusted_left = str(address)
+    real = str(headers.get("X-Real-IP") or "").strip()
+    if real:
+        try:
+            return str(ipaddress.ip_address(real))
+        except ValueError:
+            pass
+    return trusted_left or remote
 
 def sheet_app(sheets, key="", site=None, keys=None, rate=SHEET_RATE, user_rate=SHEET_USER_RATE,
               hidden=None, host_state=None, host_join_rate=HOST_JOIN_RATE,
               host_join_user_rate=HOST_JOIN_USER_RATE, sheet_hidden=None,
-              sessions_live=None, sessions_week=None, sessions_save=None, on_sheet=None):
+              sessions_live=None, sessions_week=None, sessions_save=None, on_sheet=None,
+              trusted_proxy=""):
     if keys is None:
         keys = [key] if isinstance(key, str) and key else []
     keys = [one for one in keys if isinstance(one, str) and one]
@@ -2386,18 +2510,27 @@ def sheet_app(sheets, key="", site=None, keys=None, rate=SHEET_RATE, user_rate=S
         return web.json_response({"ok": False, "why": reason}, status=status, headers=headers)
 
     def remember(request):
-        if site is not None:
-            host = request.headers.get("X-Forwarded-Host") or request.headers.get("Host")
-            proto = request.headers.get("X-Forwarded-Proto")
-            if not proto:
-                local = (host or "").startswith(("127.0.0.1", "localhost", "[::1]"))
-                proto = request.scheme if local else "https"
-            base = site_base(proto, host)
-            if base:
-                site["base"] = base
+        if site is None or site.get("fixed") or site.get("base"):
+            return
+        headers = request.headers
+        host = headers.get("Host")
+        proto = ""
+        if proxy_peer_trusted(request.remote or "local", trusted_proxy):
+            host = headers.get("X-Forwarded-Host") or host
+            proto = headers.get("X-Forwarded-Proto") or ""
+        if not host:
+            return
+        local = host_is_local(host)
+        if not proto:
+            proto = (request.scheme or "http") if local else "https"
+        base = site_base(proto, host)
+        if not base:
+            return
+        site["base"] = base
+        site["fixed"] = True
 
     async def post(request):
-        remote = request.remote or "local"
+        remote = client_ip(request, trusted_proxy)
         if not allow_rate(ip_hits, "ip:" + remote, rate):
             return refuse("rate", 429, {"Retry-After": str(SHEET_WINDOW)})
         if not key_ok(keys, request.headers.get("X-Sheet-Key")):
@@ -2540,7 +2673,7 @@ def sheet_app(sheets, key="", site=None, keys=None, rate=SHEET_RATE, user_rate=S
         return web.json_response({"ok": True})
 
     async def host_join(request):
-        remote = request.remote or "local"
+        remote = client_ip(request, trusted_proxy)
         if not allow_rate(host_ip_hits, "ip:" + remote, host_join_rate):
             return host_refuse("rate", 429, {"Retry-After": str(SHEET_WINDOW)})
         raw = await request.read()
@@ -2618,22 +2751,18 @@ async def serve_sheets(cfg, sheets, site=None, hidden=None, host_state=None, she
     keys = config_keys(cfg)
     if site is not None and not site.get("base"):
         raw = setting(cfg, "public_url", "").rstrip("/")
-        if raw:
-            proto, _, host = raw.partition("://")
-            base = site_base(proto, host)
-            if base:
-                site["base"] = base
-            else:
-                print("board: public_url = %r must be http(s)://host; "
-                      "class thumbnails use the sheet POST's address" % raw, flush=True)
+        if raw and not set_public_url(site, raw):
+            print("board: public_url = %r must be https://host (http:// only for localhost); "
+                  "class thumbnails use the sheet POST's address" % raw, flush=True)
     host = setting(cfg, "sheet_host", "0.0.0.0" if os.environ.get("PORT") else "127.0.0.1")
     rate = int(number(cfg, "sheet_rate", SHEET_RATE, 1))
     user_rate = int(number(cfg, "sheet_user_rate", SHEET_USER_RATE, 1))
+    trusted_proxy = setting(cfg, "trusted_proxy", "")
     runner = web.AppRunner(sheet_app(sheets, "", site, keys=keys, rate=rate,
                                     user_rate=user_rate, hidden=hidden, host_state=host_state,
                                     sheet_hidden=sheet_hidden, sessions_live=sessions_live,
                                     sessions_week=sessions_week, sessions_save=sessions_save,
-                                    on_sheet=on_sheet))
+                                    on_sheet=on_sheet, trusted_proxy=trusted_proxy))
     try:
         await runner.setup()
         await web.TCPSite(runner, host, port).start()
@@ -2656,6 +2785,9 @@ async def run(cfg):
     sheets = {}
     state_path = setting(cfg, "state_file", default_state_path())
     data_key = board_data_key(cfg)
+    key_warning = state_key_warning(cfg)
+    if key_warning:
+        print(key_warning, flush=True)
     ranks = load_ranks(state_path, data_key)
     hidden, sheet_hidden = load_privacy_state(privacy_path(state_path), data_key)
     sessions_file = sessions_path(state_path)
@@ -2717,6 +2849,8 @@ async def run(cfg):
         asyncio.create_task(host_cleanup_loop(host_state))
         while True:
             beat_task = None
+            delay = wait
+            seq = {"v": None}
             try:
                 async with session.ws_connect(setting(cfg, "gateway", GATEWAY), heartbeat=30) as ws:
                     async for message in ws:
@@ -2731,6 +2865,9 @@ async def run(cfg):
                             continue
                         if not isinstance(frame, dict):
                             continue
+                        seq_no = frame.get("s")
+                        if isinstance(seq_no, int) and not isinstance(seq_no, bool):
+                            seq["v"] = seq_no
                         op = frame.get("op")
                         if op == 10:
                             hello = frame.get("d")
@@ -2739,7 +2876,7 @@ async def run(cfg):
                                 print("board: Discord sent a bad HELLO; reconnecting", flush=True)
                                 break
                             beat_task = asyncio.create_task(
-                                beat(ws, hello["heartbeat_interval"] / 1000.0))
+                                beat(ws, hello["heartbeat_interval"] / 1000.0, seq))
                             await ws.send_json({
                                 "op": 2,
                                 "d": {
@@ -2749,6 +2886,20 @@ async def run(cfg):
                                                    "device": "d3rpc-board"},
                                 },
                             })
+                        elif op == 1:
+                            try:
+                                await ws.send_json({"op": 1, "d": seq["v"]})
+                            except (aiohttp.ClientError, OSError, RuntimeError):
+                                break
+                            continue
+                        elif op == 7:
+                            print("board: Discord asked for a reconnect", flush=True)
+                            delay = min(wait, 1.0)
+                            break
+                        elif op == 9:
+                            print("board: Discord sent an invalid session; reconnecting", flush=True)
+                            delay = min(wait, 1.0)
+                            break
                         elif op != 0:
                             continue
                         kind = frame.get("t")
@@ -2839,13 +2990,13 @@ async def run(cfg):
                                          sheet_hidden=sheet_hidden, sessions_live=live_sessions,
                                          sessions_week=weekly_sessions, service=service)
                 print("board: the connection closed (code %s); trying again in %g seconds"
-                      % (getattr(ws, "close_code", None), wait), flush=True)
+                      % (getattr(ws, "close_code", None), delay), flush=True)
             except (aiohttp.ClientError, asyncio.TimeoutError, OSError, RuntimeError) as error:
                 print("board: the connection failed (%s); trying again in %g seconds"
-                      % (error, wait), flush=True)
+                      % (error, delay), flush=True)
             except Exception as error:
                 print("board: the connection failed (%s); trying again in %g seconds"
-                      % (error, wait), flush=True)
+                      % (error, delay), flush=True)
             finally:
                 if beat_task is not None:
                     beat_task.cancel()
@@ -2855,7 +3006,7 @@ async def run(cfg):
                         pass
                     except Exception as error:
                         print("board: the heartbeat ended (%s)" % error, flush=True)
-            await asyncio.sleep(wait)
+            await asyncio.sleep(delay)
 
 async def handle(session, api, interaction, players, members, app, self_id="",
                  application_id="", ws=None, sheets=None, site=None, ranks=None,
@@ -2925,8 +3076,25 @@ async def dispatch(session, api, interaction, players, members, app, self_id="",
     elif name == "online":
         text, private = online_text(players, app, hidden), bool(option(options, "private", False))
     elif name == "presence":
-        text, private = presence_text(here, app, self_id, sheets, hidden=hidden,
-                                      sheet_hidden=sheet_hidden), True
+        who = str(option(options, "member", "") or "") or who_id
+        if not who:
+            text, private = "%s That member — is not in this server." % MARK["presence"], True
+        elif who in hidden:
+            member_name, _card, _here = member_card(players, members, guild_id, who, app)
+            text, private = _private_member(MARK["presence"], member_name, hidden, who), True
+        elif who not in here:
+            member_name, _card, in_server = member_card(players, members, guild_id, who, app)
+            if in_server:
+                text = ("%s **%s** — no presence seen yet in this server. "
+                        "Try again in a moment." % (MARK["presence"], member_name))
+            elif member_name == "?":
+                text = "%s That member — is not in this server." % MARK["presence"]
+            else:
+                text = "%s **%s** — is not in this server." % (MARK["presence"], member_name)
+            private = True
+        else:
+            text, private = presence_text({who: here[who]}, app, self_id, sheets, hidden=hidden,
+                                          sheet_hidden=sheet_hidden, detail=(who == who_id)), True
     elif name == "diagnose":
         text, private = diagnose_text(players, members, guild_id, who_id, app, sheets,
                                       hidden, sheet_hidden, ranks, service, storage_key), True
@@ -3398,13 +3566,14 @@ async def keepalive(session, api, token, every, app, players, hidden=None):
             print("board: keepalive failed (%s); the next one is in %g seconds" % (error, every),
                   flush=True)
 
-async def beat(ws, every):
+async def beat(ws, every, seq=None):
     while True:
         await asyncio.sleep(every)
         if ws.closed:
             return
         try:
-            await ws.send_json({"op": 1, "d": None})
+            last = seq.get("v") if isinstance(seq, dict) else None
+            await ws.send_json({"op": 1, "d": last})
         except (aiohttp.ClientError, OSError, RuntimeError):
             return
         except Exception as error:

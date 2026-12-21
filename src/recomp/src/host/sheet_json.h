@@ -18,10 +18,8 @@
 #define D3_SHEET_CLASS 24
 #define D3_SHEET_SKILL 64
 #define D3_SHEET_RUNE 64
-#define D3_SHEET_PARTY_NAME 64
 #define D3_SHEET_SKILLS 6
 #define D3_SHEET_PASSIVES 4
-#define D3_SHEET_PARTY 3
 #define D3_SHEET_NUMBER_MAX ((uint64_t)1 << 40)
 #define D3_SHEET_MAX 16384
 
@@ -75,9 +73,6 @@ struct D3Sheet
     uint64_t uSessionMonsters;
     uint64_t uSessionElites;
     uint64_t uSessionGold;
-    bool bHasParty;
-    int nParty;
-    const char * arParty[D3_SHEET_PARTY];
     uint32_t uStats;
     double flAttackSpeed;
     double flCritChance;
@@ -311,35 +306,6 @@ static inline size_t D3SheetBuildJson(char * szOut, size_t cbOut, const D3Sheet 
         Put(tWriter, ",\"gold\":");
         PutNumber(tWriter, NumberInRange(tSheet.uSessionGold));
         Put(tWriter, "}");
-    }
-    if (tSheet.bHasParty)
-    {
-        Put(tWriter, ",\"party\":[");
-        int nParty = tSheet.nParty;
-        if (nParty < 0)
-        {
-            nParty = 0;
-        }
-        if (nParty > D3_SHEET_PARTY)
-        {
-            nParty = D3_SHEET_PARTY;
-        }
-        bool bFirst = true;
-        for (int i = 0; i < nParty; i++)
-        {
-            const char * szName = tSheet.arParty[i];
-            if (!NameFits(szName, D3_SHEET_PARTY_NAME))
-            {
-                continue;
-            }
-            if (!bFirst)
-            {
-                Put(tWriter, ",");
-            }
-            PutText(tWriter, szName);
-            bFirst = false;
-        }
-        Put(tWriter, "]");
     }
     if (tSheet.uStats != 0)
     {

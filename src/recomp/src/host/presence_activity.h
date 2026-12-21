@@ -260,4 +260,41 @@ static inline const char * D3PresenceDifficultyKey(int nHandicap)
     return nHandicap >= 0 && nHandicap < nCount ? kKeys[nHandicap] : "";
 }
 
+static inline D3PresenceActivity D3PresenceBlankActivity()
+{
+    D3PresenceActivity tActivity = {};
+    tActivity.szDetails = "";
+    tActivity.szState = "";
+    tActivity.szLargeImage = "";
+    tActivity.szLargeText = "";
+    tActivity.szSmallImage = "";
+    tActivity.szSmallText = "";
+    return tActivity;
+}
+
+static inline D3PresenceActivity D3PresencePrivateActivity()
+{
+    D3PresenceActivity tActivity = D3PresenceBlankActivity();
+    tActivity.szDetails = "Playing Diablo III";
+    return tActivity;
+}
+
+// Returns false when the card must be cleared. Hide in menus wins over private.
+static inline bool D3PresenceMenusActivity(bool bHideMenus, bool bPrivate, bool bIdle,
+                                           D3PresenceActivity & tOut)
+{
+    if (bHideMenus)
+    {
+        return false;
+    }
+    if (bPrivate)
+    {
+        tOut = D3PresencePrivateActivity();
+        return true;
+    }
+    tOut = D3PresenceBlankActivity();
+    tOut.szDetails = bIdle ? "Idle in the menus" : "In the menus";
+    return true;
+}
+
 #endif

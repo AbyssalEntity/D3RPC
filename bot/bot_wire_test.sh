@@ -169,6 +169,10 @@ grep -q 'SESSION 2' "$work/fake.log" || fail "the bot never reconnected"
 grep -q 'the connection closed (code 1006)' "$work/bot.log" || fail "the aborted connection did not look like a lost network"
 grep -q 'HEARTBEAT session 1' "$work/fake.log" || fail "the bot sent no heartbeat in session 1"
 grep -q 'HEARTBEAT session 2' "$work/fake.log" || fail "the bot sent no heartbeat after the reconnect"
+grep -q 'board: Discord sent an invalid session; reconnecting' "$work/bot.log" || fail "an invalid session did not ask for a reconnect"
+grep -q 'OP1 HEARTBEAT d=7' "$work/fake.log" || fail "the bot did not answer Discord's OP 1 heartbeat with the last sequence number"
+grep -q 'board: Discord asked for a reconnect' "$work/bot.log" || fail "Discord's reconnect request was not logged"
+grep -q 'SESSION 4' "$work/fake.log" || fail "the bot did not reconnect after OP 7"
 
 if grep -qE 'Traceback|Task exception was never retrieved|ClientConnectionResetError' "$work/bot.log"; then
   fail "a closed connection left a heartbeat error in the log"
@@ -201,6 +205,8 @@ must_not 560 'Bot permissions cannot change that' "/help shows internal details 
 must 561 'Tide' "/presence did not list the member"
 must 561 'sheet:' "/presence did not show sheet status"
 must 561 'sheet: 2 items' "/presence did not show the fresh sheet item count"
+must_not 561 'Sam' "/presence showed another member to the caller"
+must_not 561 'Overwatch' "/presence showed another member's game to the caller"
 [ "$(flags 555)" = "0" ] || fail "/board must be visible in the channel"
 [ "$(flags 561)" = "64" ] || fail "/presence must be private"
 
@@ -263,6 +269,11 @@ must 587 'Hero play time' "/session did not show hero play time"
 must 587 'This week' "/session did not show the weekly total"
 must 587 '100 monsters' "/session did not show the session counts"
 [ "$(flags 587)" = "64" ] || fail "/session must be quiet by default"
+must 599 'Sam' "/presence member did not show the member"
+must 599 'no card · 1 other activity' "/presence member did not summarize the other activity"
+must_not 599 'Overwatch' "/presence member showed another member's game name"
+must_not 599 'In a match' "/presence member showed another member's activity details"
+[ "$(flags 599)" = "64" ] || fail "/presence member must be private"
 must 588 'D3RPC diagnosis' "/diagnose did not answer"
 must 588 'Sheet endpoint: on' "/diagnose did not show the sheet endpoint"
 must 588 'Host routes: on' "/diagnose did not show the host routes"
@@ -365,4 +376,4 @@ for secret in hostsecret sheetsecret PASS-SECRET-123; do
   fi
 done
 
-echo "bot wire test: ok, two sessions, forty-plus answers, twenty-one commands, saved cross-server hardcore and softcore ranks, gear, skills, compare, compact board, privacy hide/show and sheet scope, forget-me warning and confirm, session, diagnose, lfg open/list/close, help menu components, sheet status, build stamp, keepalive, heartbeat quiet across a reconnect, silent, private answers private, one bad option survived, leave and removal handled, status set, sheet endpoint keyed and 16 KB capped, host routes signed and keyed, session replace/stop/expiry, host_key and sheet_key kept apart, no secret in logs, player embeds v1 and v2 with class colour, stats, skills, gear marks and progress, no edits"
+echo "bot wire test: ok, four gateway sessions with OP 1/7/9, proxy-aware sheet/public address, presence caller scope and member summary, forty-plus answers, twenty-one commands, saved cross-server hardcore and softcore ranks, gear, skills, compare, compact board, privacy hide/show and sheet scope, forget-me warning and confirm, session, diagnose, lfg open/list/close, help menu components, sheet status, build stamp, keepalive, heartbeat quiet across a reconnect, silent, private answers private, one bad option survived, leave and removal handled, status set, sheet endpoint keyed and 16 KB capped, host routes signed and keyed, session replace/stop/expiry, host_key and sheet_key kept apart, no secret in logs, player embeds v1 and v2 with class colour, stats, skills, gear marks and progress, no edits"

@@ -216,24 +216,6 @@ void sUpdateSheet(ActorCommonData & tACD, const Player * ptPlayer, PlayerClass e
     tSheet.uGold = sSheetCount(tACD.GetCurrencyAmount(CURRENCY_GOLD));
     tSheet.uBloodShards = sSheetCount(tACD.GetCurrencyAmount(CURRENCY_BLOODSHARDS));
 
-    // Party names stay alive until the JSON is built.
-    Console::Online::PartyMember atMembers[4];
-    tSheet.bHasParty = true;
-    {
-        const uint32 uMembers = Console::Online::PartyGetLocalMembers(atMembers, FALSE);
-        for (uint32 i = 0; i < uMembers && i < 4 && tSheet.nParty < D3_SHEET_PARTY; i++)
-        {
-            if (atMembers[i].bIsLocal)
-            {
-                continue;
-            }
-            if (d3_sheet_detail::NameFits(atMembers[i].szName, D3_SHEET_PARTY_NAME))
-            {
-                tSheet.arParty[tSheet.nParty++] = atMembers[i].szName;
-            }
-        }
-    }
-
     double flStat = 0.0;
     if (sSheetStat(tACD.AttributesGetFloat(FastAttribKey(ATTRIBUTE_ATTACKS_PER_SECOND_TOTAL)), flStat))
     {
@@ -419,14 +401,17 @@ void D3ModPresenceUpdate()
             s_flMenusSince = flNow;
         }
         d3_sheet(NULL);
-        if (d3_mod_on("discord_hide_menus"))
+        const bool bIdle = flNow - s_flMenusSince >= 300.0;
+        D3PresenceActivity tMenus = {};
+        if (D3PresenceMenusActivity(d3_mod_on("discord_hide_menus") != 0,
+                                    d3_mod_on("discord_private") != 0, bIdle, tMenus))
+        {
+            d3_presence(&tMenus);
+        }
+        else
         {
             d3_presence(NULL);
-            return;
         }
-        const bool bIdle = flNow - s_flMenusSince >= 300.0;
-        const D3PresenceActivity tMenus = {bIdle ? "Idle in the menus" : "In the menus", "", 0, 0, NULL, NULL, NULL, NULL};
-        d3_presence(&tMenus);
         return;
     }
     s_flMenusSince = 0.0;
@@ -530,7 +515,7 @@ void D3ModPresenceUpdate()
     sUpdateSheet(*ptACD, ptPlayer, eClass, nLevel, nParagon);
     if (d3_mod_on("discord_private"))
     {
-        const D3PresenceActivity tPrivate = {"Playing Diablo III", "", 0, 0, "", "", "", ""};
+        const D3PresenceActivity tPrivate = D3PresencePrivateActivity();
         d3_presence(&tPrivate);
         return;
     }

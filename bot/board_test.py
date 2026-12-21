@@ -7,6 +7,8 @@ import sys
 import tempfile
 import time
 
+from types import SimpleNamespace
+
 from board import (BUILD, COMMANDS, DEFAULT_APP, HELP, MARK, NAMES, PAGE, RANKS_MAX, SHEET_LIFE,
                    SHEET_MAX, as_dict, as_list, board_text, card_of, class_name, command_reply,
                    duration, clean_number, clean_decimal, default_state_path, display_name, facts_of,
@@ -14,7 +16,8 @@ from board import (BUILD, COMMANDS, DEFAULT_APP, HELP, MARK, NAMES, PAGE, RANKS_
                    keep_sheet, kept_card, key_ok, load_ranks, number, online_text,
                    ping_text, playing_count, presence_text, ranks_text, read_config,
                    row_of, save_ranks, see, sheet_app, sheet_of, sheet_gear_name, sheet_rows, sheet_status,
-                   short_number, site_base, top_text, trim_ranks, update_ranks, who_text,
+                   short_number, site_base, set_public_url, top_text, trim_ranks, update_ranks,
+                   who_text, state_key_warning, client_ip, host_is_local,
                    CLASS_ART_REV, CLASS_COLORS, PLAYER_COLOR, _class_art_rev,
                    allow_rate, compare_text, config_keys, dispatch, forget_ranks, gear_text,
                    load_privacy, load_privacy_state, privacy_path, save_privacy, sheet_age_text,
@@ -58,6 +61,7 @@ players = {
     "1": ("Arno", presence("1", "arno", [card("New Tristram · Act 1", "Necro · LVL 61")])),
     "2": ("Tide", presence("2", "tide", [card("Greater Rift 87", "Barb · LVL 70 · Paragon 812 · HC")])),
     "3": ("Sam", presence("3", "sam", [{"name": "Overwatch", "type": 0,
+                                        "details": "In a match",
                                         "application_id": "356875570916753438"}])),
     "4": ("Kit", presence("4", "kit", [])),
 }
@@ -163,6 +167,12 @@ check("presence: a card with the app id alone says there is no text",
           APP), True)
 check("presence: empty", presence_text({}, APP),
       "🔍 **What the bot sees**\n\n🔍 no member data yet. Try again in a moment.")
+check("presence: another member's other activities are summarized only",
+      [part in presence_text({"3": players["3"]}, APP, detail=False)
+       for part in ("no card · 1 other activity", "Overwatch", "In a match", "pictures")],
+      [True, False, False, False])
+check("presence: the caller keeps their own activity details",
+      "Overwatch" in presence_text({"3": players["3"]}, APP), True)
 check("presence help names the sheet status", "sheet" in help_page("presence").lower(), True)
 
 check("presence: the bot itself is left out",
@@ -347,7 +357,6 @@ MOD_SHEET2_CPP = ('{"v":2,"user":"123456789012345678","hero":"Kadala",'
                   '"season":34,"played_seconds":123456,"deaths":42,'
                   '"currency":{"gold":123456789,"blood_shards":1200},'
                   '"session":{"monsters":100,"elites":5,"gold":50000},'
-                  '"party":["Tide","Arno"],'
                   '"stats":{"attack_speed":1.8,"crit_chance":55.0,"crit_damage":480.0,'
                   '"cooldown_reduction":35.0,"area_damage":80.0,"life":650000,'
                   '"armor":9000,"all_resist":1200},'
@@ -361,7 +370,7 @@ check("sheet: the mod's exact v2 JSON is taken",
       [from_cpp["hero"], from_cpp["class"], from_cpp["season"], from_cpp["played_seconds"],
        from_cpp["deaths"], from_cpp["skills"]["active"][1], from_cpp["items"][1]["quality"]],
       ["Kadala", "Barbarian", 34, 123456, 42, {"name": "Whirlwind"}, 9])
-check("sheet: the mod's v2 party names are dropped", "party" in from_cpp, False)
+check("sheet: the mod's v2 JSON carries no party field", "party" in from_cpp, False)
 check("key: no key set refuses every POST", key_ok("", ""), False)
 check("key: no key set refuses a key too", key_ok("", "anything"), False)
 check("key: a missing header is refused", key_ok("secret", None), False)
@@ -645,6 +654,57 @@ check("site: host characters that break a URL are refused",
                                                "bot.example#x", "bot.example\\x", "a/b")],
       ["", "", "", "", ""])
 check("site: only http and https", site_base("ftp", "bot.example"), "")
+
+def fake_request(remote, headers, scheme="http"):
+    return SimpleNamespace(remote=remote, headers=headers, scheme=scheme)
+
+fixed_site = {}
+check("site: an explicit public URL is set", set_public_url(fixed_site, "https://bot.example/"), True)
+check("site: an explicit public URL is fixed",
+      [fixed_site.get("base"), fixed_site.get("fixed")], ["https://bot.example", True])
+check("site: a bad explicit public URL is refused", set_public_url({}, "ftp://bot.example"), False)
+check("site: a public HTTP URL is refused", set_public_url({}, "http://bot.example"), False)
+local_site = {}
+check("site: a local HTTP URL is allowed",
+      [set_public_url(local_site, "http://localhost:8080"), local_site.get("base")],
+      [True, "http://localhost:8080"])
+check("site: site_base refuses public HTTP and allows local HTTP",
+      [site_base("http", "bot.example"), site_base("http", "localhost:8080")],
+      ["", "http://localhost:8080"])
+check("site: forwarded host and proto lists use the rightmost value",
+      [site_base("http, https", "evil.example, bot.example"),
+       site_base("https, http", "bot.example, bot.example")],
+      ["https://bot.example", ""])
+check("site: local hosts are recognised",
+      [host_is_local("bot.example"), host_is_local("localhost:8080"),
+       host_is_local("127.0.0.1"), host_is_local("[::1]:80"), host_is_local("::1")],
+      [False, True, True, True, True])
+check("proxy: off ignores forwarded headers",
+      client_ip(fake_request("127.0.0.1", {"X-Forwarded-For": "198.51.100.7"}), ""), "127.0.0.1")
+check("proxy: loopback trust reads the rightmost forwarded IP",
+      client_ip(fake_request("127.0.0.1", {"X-Forwarded-For": "203.0.113.5, 198.51.100.7"}), "1"),
+      "198.51.100.7")
+check("proxy: an explicit trusted peer reads X-Real-IP without a forwarded list",
+      client_ip(fake_request("10.0.0.2", {"X-Real-IP": "198.51.100.8"}), "10.0.0.2"),
+      "198.51.100.8")
+check("proxy: an untrusted peer ignores forwarded headers",
+      client_ip(fake_request("10.0.0.3", {"X-Forwarded-For": "198.51.100.7"}), "10.0.0.2"),
+      "10.0.0.3")
+check("proxy: IPv6 loopback is trusted",
+      client_ip(fake_request("::1", {"X-Forwarded-For": "2001:db8::5"}), "1"), "2001:db8::5")
+check("proxy: an invalid forwarded value is ignored",
+      client_ip(fake_request("127.0.0.1", {"X-Forwarded-For": "not-an-ip"}), "1"), "127.0.0.1")
+check("proxy: a trusted chain skips trusted proxy hops",
+      client_ip(fake_request("127.0.0.1",
+                             {"X-Forwarded-For": "203.0.113.5, 198.51.100.7, 10.0.0.3"}),
+                "127.0.0.1, 10.0.0.0/8"), "198.51.100.7")
+check("proxy: a proxy list accepts the loopback shorthand",
+      client_ip(fake_request("127.0.0.1",
+                             {"X-Forwarded-For": "203.0.113.5, 198.51.100.7, 10.0.0.3"}),
+                "1, 10.0.0.0/8"), "198.51.100.7")
+check("proxy: a chain of trusted addresses keeps the leftmost client",
+      client_ip(fake_request("127.0.0.1", {"X-Forwarded-For": "10.0.0.4, 10.0.0.3"}),
+                "127.0.0.1, 10.0.0.0/8"), "10.0.0.4")
 check("sheet: an old sheet is not used",
       fresh_sheet(sheets, "2", now=time.time() + SHEET_LIFE + 1), None)
 check("sheet: another member has no sheet", fresh_sheet(sheets, "1"), None)
@@ -766,6 +826,16 @@ with tempfile.TemporaryDirectory(prefix="d3rpc-ranks-") as folder:
           board_data_key({"host_key": "b", "sheet_key": "c", "token": "t"}), "t")
     check("data key: shared host and sheet keys are never used",
           board_data_key({"host_key": "b", "sheet_key": "c"}), "")
+    token_warning = state_key_warning({"token": "SENTINEL_TOKEN_9f2c"})
+    check("state key: the token fallback warns safely about a later key change",
+          ["BOARD_DATA_KEY" in token_warning,
+           "before the first save" in token_warning,
+           "key change resets saved files" in token_warning,
+           "SENTINEL_TOKEN_9f2c" in token_warning],
+          [True, True, True, False])
+    check("state key: an explicit data key has no warning",
+          state_key_warning({"token": "t", "data_key": "k"}), "")
+    check("state key: no token means no warning", state_key_warning({}), "")
     with open(state, "w", encoding="utf-8") as f:
         f.write("{broken")
     check("ranks: corrupt file starts empty", load_ranks(state), {})
@@ -967,11 +1037,47 @@ async def endpoint_checks():
         check("endpoint: a refused POST does not set the public address",
               [reply.status, site], [403, {}])
         reply = await client.post("/sheet", json=json.loads(MOD_SHEET),
-                                  headers={"X-Sheet-Key": "secret",
-                                           "X-Forwarded-Host": "bot.example",
-                                           "X-Forwarded-Proto": "https"})
-        check("endpoint: an accepted POST sets the public address",
+                                  headers={"X-Sheet-Key": "secret", "Host": "bot.example",
+                                           "X-Forwarded-Host": "evil.example",
+                                           "X-Forwarded-Proto": "http"})
+        check("endpoint: an untrusted peer cannot set or downgrade the public address",
+              [reply.status, site.get("base"), site.get("fixed")],
+              [200, "https://bot.example", True])
+        reply = await client.post("/sheet", json=json.loads(MOD_SHEET),
+                                  headers={"X-Sheet-Key": "secret", "Host": "other.example"})
+        check("endpoint: a learned public address is not overwritten",
               [reply.status, site.get("base")], [200, "https://bot.example"])
+    site = {}
+    async with TestClient(TestServer(sheet_app(sheets, "secret", site, trusted_proxy="1"))) as client:
+        reply = await client.post("/sheet", json=json.loads(MOD_SHEET),
+                                  headers={"X-Sheet-Key": "secret", "Host": "internal:8767",
+                                           "X-Forwarded-Host": "evil.example, bot.example",
+                                           "X-Forwarded-Proto": "http, https"})
+        check("endpoint: a trusted proxy sets an HTTPS public address",
+              [reply.status, site.get("base"), site.get("fixed")],
+              [200, "https://bot.example", True])
+        reply = await client.post("/sheet", json=json.loads(MOD_SHEET),
+                                  headers={"X-Sheet-Key": "secret", "Host": "internal:8767",
+                                           "X-Forwarded-Host": "other.example",
+                                           "X-Forwarded-Proto": "https"})
+        check("endpoint: a fixed public address is not overwritten",
+              [reply.status, site.get("base")], [200, "https://bot.example"])
+    plain = {}
+    async with TestClient(TestServer(sheet_app(sheets, "secret", plain, trusted_proxy="1"))) as client:
+        reply = await client.post("/sheet", json=json.loads(MOD_SHEET),
+                                  headers={"X-Sheet-Key": "secret", "Host": "internal:8767",
+                                           "X-Forwarded-Host": "bot.example",
+                                           "X-Forwarded-Proto": "http"})
+        check("endpoint: a public HTTP address is refused", [reply.status, plain], [200, {}])
+    explicit = {}
+    set_public_url(explicit, "https://fixed.example")
+    async with TestClient(TestServer(sheet_app(sheets, "secret", explicit, trusted_proxy="1"))) as client:
+        reply = await client.post("/sheet", json=json.loads(MOD_SHEET),
+                                  headers={"X-Sheet-Key": "secret", "Host": "internal:8767",
+                                           "X-Forwarded-Host": "other.example",
+                                           "X-Forwarded-Proto": "https"})
+        check("endpoint: an explicit public URL survives POST",
+              [reply.status, explicit.get("base")], [200, "https://fixed.example"])
     async with TestClient(TestServer(sheet_app(sheets, keys=["new", "old"], rate=2, user_rate=10))) as client:
         reply = await client.post("/sheet", json=json.loads(MOD_SHEET),
                                   headers={"X-Sheet-Key": "old"})
@@ -982,6 +1088,26 @@ async def endpoint_checks():
         reply = await client.post("/sheet", json=json.loads(MOD_SHEET),
                                   headers={"X-Sheet-Key": "new"})
         check("endpoint: over the rate limit is refused", reply.status, 429)
+    async with TestClient(TestServer(sheet_app(sheets, "secret", rate=2, user_rate=10,
+                                               trusted_proxy="1"))) as client:
+        def forwarded(ip):
+            return {"X-Sheet-Key": "secret", "X-Forwarded-For": ip}
+        first = await client.post("/sheet", json=json.loads(MOD_SHEET), headers=forwarded("198.51.100.1"))
+        second = await client.post("/sheet", json=json.loads(MOD_SHEET), headers=forwarded("198.51.100.1"))
+        third = await client.post("/sheet", json=json.loads(MOD_SHEET), headers=forwarded("198.51.100.1"))
+        other = await client.post("/sheet", json=json.loads(MOD_SHEET), headers=forwarded("198.51.100.2"))
+        check("endpoint: a trusted proxy gives each client its own IP limit",
+              [first.status, second.status, third.status, other.status], [200, 200, 429, 200])
+    async with TestClient(TestServer(sheet_app(sheets, "secret", rate=2, user_rate=10,
+                                               trusted_proxy="203.0.113.9"))) as client:
+        first = await client.post("/sheet", json=json.loads(MOD_SHEET),
+                                  headers=forwarded("198.51.100.1"))
+        second = await client.post("/sheet", json=json.loads(MOD_SHEET),
+                                   headers=forwarded("198.51.100.1"))
+        third = await client.post("/sheet", json=json.loads(MOD_SHEET),
+                                  headers=forwarded("198.51.100.2"))
+        check("endpoint: an untrusted peer cannot spoof the client IP",
+              [first.status, second.status, third.status], [200, 200, 429])
     async with TestClient(TestServer(sheet_app(sheets, "secret"))) as client:
         reply = await client.post("/sheet", json={"v": 2, "user": "123456789012345678", "clear": True},
                                   headers={"X-Sheet-Key": "secret"})
@@ -1419,7 +1545,7 @@ async def feature_checks():
 
     with tempfile.TemporaryDirectory() as tmp:
         state_path = os.path.join(tmp, "board_state.json")
-        live = {"10": {"1": players["1"], "2": players["2"]}}
+        live = {"10": {"1": players["1"], "2": players["2"], "3": players["3"]}}
         sheet2 = dict(sheet_of(json.loads(MOD_SHEET2)), user="2")
         live_sheets = {"2": (time.time(), sheet2)}
         live_ranks = {}
@@ -1430,6 +1556,7 @@ async def feature_checks():
                          "gold": 50000, "last_seen": int(time.time())}}
         status = {"count": -1, "at": 0.0}
         ws = WS()
+        guild_members = {"10": {"1": "Arno", "2": "Tide", "3": "Sam", "4": "Kit"}}
         host_state = new_host_state(host_key="hostsecret", invites=True)
         put_host_session(host_state, "s1", {
             "owner": owner_tag("123456789012345678"), "name": "My Server",
@@ -1439,9 +1566,12 @@ async def feature_checks():
         host_state["host_codes"]["K7M2Q9"] = {"session": "s1",
                                                 "expires": time.time() + HOST_CODE_LIFE}
 
-        async def send(inter, host=None, hidden_set=None, sheet_set=None, weekly_set=None):
+        async def send(inter, host=None, hidden_set=None, sheet_set=None, weekly_set=None,
+                       members_map=None):
             sess = Session()
-            await dispatch(sess, "", inter, live, {}, APP, ws=ws, sheets=live_sheets,
+            await dispatch(sess, "", inter, live,
+                           guild_members if members_map is None else members_map, APP,
+                           ws=ws, sheets=live_sheets,
                            ranks=live_ranks, state_path=state_path,
                            hidden=hidden if hidden_set is None else hidden_set,
                            status=status, host_state=host_state if host is None else host,
@@ -1519,6 +1649,40 @@ async def feature_checks():
               (await send(component(HELP_PREFIX + "nope"))) == {"type": 6}, True)
         check("help menu: other components are acknowledged safely",
               (await send(component("other:thing"))) == {"type": 6}, True)
+
+        reply = await send(interaction("presence", []))
+        content = reply["data"]["content"]
+        check("presence scope: caller sees own card and sheet, not others",
+              ["Tide" in content, "✔ card" in content, "sheet: 2 items" in content,
+               "Sam" in content, "Overwatch" in content], [True, True, True, False, False])
+        check("presence scope: caller answer is private", reply["data"].get("flags"), 64)
+        reply = await send(interaction("presence", [{"name": "member", "value": "3"}]))
+        content = reply["data"]["content"]
+        check("presence scope: another member gets card and sheet summary only",
+              ["Sam" in content, "no card · 1 other activity" in content, "Overwatch" in content,
+               "In a match" in content, "pictures" in content, "sheet: none" in content],
+              [True, True, False, False, False, True])
+        check("presence scope: another member answer is private", reply["data"].get("flags"), 64)
+        reply = await send(interaction("presence", [], user="3"))
+        content = reply["data"]["content"]
+        check("presence scope: the caller keeps their own activity details",
+              ["Sam" in content, "Overwatch" in content, "In a match" in content,
+               "Tide" in content, reply["data"].get("flags")], [True, True, True, False, 64])
+        reply = await send(interaction("presence", [{"name": "member", "value": "3"}]),
+                           hidden_set={"3"})
+        check("presence scope: a hidden member stays private",
+              ["keeps player data private" in reply["data"]["content"],
+               "Overwatch" in reply["data"]["content"], reply["data"].get("flags")], [True, False, 64])
+        reply = await send(interaction("presence", [{"name": "member", "value": "4"}]))
+        check("presence scope: a member with no presence says so",
+              ["Kit" in reply["data"]["content"], "no presence seen yet" in reply["data"]["content"],
+               reply["data"].get("flags")], [True, True, 64])
+        reply = await send(interaction("presence", [{"name": "member", "value": "999"}]))
+        check("presence scope: an unknown member says it is not in this server",
+              ["not in this server" in reply["data"]["content"],
+               "no presence seen yet" in reply["data"]["content"],
+               "999" in reply["data"]["content"], reply["data"].get("flags")],
+              [True, False, False, 64])
 
         reply = await send(interaction("host", [], user="123456789012345678"))
         check("host: view reports LFG share off",

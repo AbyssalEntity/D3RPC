@@ -137,9 +137,6 @@ int main(int argc, char ** argv)
     tSheet.uSessionMonsters = 100;
     tSheet.uSessionElites = 5;
     tSheet.uSessionGold = 50000;
-    tSheet.bHasParty = true;
-    tSheet.nParty = 1;
-    tSheet.arParty[0] = "Tide";
     tSheet.uStats = D3_SHEET_STAT_ATTACK_SPEED | D3_SHEET_STAT_CRIT_CHANCE |
                     D3_SHEET_STAT_CRIT_DAMAGE | D3_SHEET_STAT_COOLDOWN_REDUCTION |
                     D3_SHEET_STAT_AREA_DAMAGE | D3_SHEET_STAT_LIFE |

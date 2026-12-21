@@ -159,8 +159,8 @@ if request:
             bad.append("currency is %r" % body.get("currency"))
         if body.get("session") != {"monsters": 100, "elites": 5, "gold": 50000}:
             bad.append("session is %r" % body.get("session"))
-        if body.get("party") != ["Tide"]:
-            bad.append("party is %r" % body.get("party"))
+        if "party" in body:
+            bad.append("party names are sent: %r" % body.get("party"))
         if body.get("stats") != {"attack_speed": 1.8, "crit_chance": 55.0, "crit_damage": 480.0, "cooldown_reduction": 35.0, "area_damage": 80.0, "life": 650000, "armor": 9000, "all_resist": 1200}:
             bad.append("stats are %r" % body.get("stats"))
         if body.get("skills") != {"active": [{"name": "Bash", "rune": "Punish"}], "passive": ["Ruthless"]}:

@@ -125,9 +125,10 @@ loaded hero keeps its place.
 
 In the menus there is no difficulty, so `small_image` and `small_text` are left
 out. `discord_hide_menus = 1` clears the presence instead of showing `In the
-menus`. `discord_private = 1` keeps the Discord card to `Playing Diablo III` and
-sends no area, class, level, Paragon or progress. The sheet is separate: remove
-the two sheet lines, or use the bot's privacy commands, to stop or hide it.
+menus` and wins when both settings are on. `discord_private = 1` keeps the
+Discord card to `Playing Diablo III` and sends no area, class, level, Paragon or
+progress, also in the menus. The sheet is separate: remove the two sheet lines,
+or use the bot's privacy commands, to stop or hide it.
 
 ## Buttons on the card
 
@@ -154,15 +155,16 @@ stats, affixes, tooltips or save files.
 
 Sheet v2 keeps every v1 field and adds optional fields: class, level, Paragon,
 Hardcore, season, play time, currency (gold and blood shards), session counts
-(monsters, elites, gold picked up), party, stats (attack speed, crit chance and
+(monsters, elites, gold picked up), stats (attack speed, crit chance and
 damage, cooldown reduction, area damage, life, armor, all resistance), skills (up
 to six active skills with runes and four passives), and item quality, ancient and
 primal flags. Missing or unusable values are left out; every text passes the same
 UTF-8 and game-error guard as v1 names. The body limit is 16 KB (`D3_SHEET_MAX`
 16384), matching the bot's cap. All resistance is the average of the six damage
 types. Hero deaths are not sent: `Player.nDeaths` and
-`STAT_COUNTER_PLAYER_DEATHS` count PVP deaths only. A new mod sends v2 and an old
-bot refuses it, so deploy the bot first; a new bot also reads later
+`STAT_COUNTER_PLAYER_DEATHS` count PVP deaths only. Party names are not sent. A
+new mod sends v2 and an old bot refuses it, so deploy the bot first; a new bot
+also reads later
 2-compatible sheet versions and ignores extra fields. `tests/bot_contract_test.py`
 checks the bot's `sheet_of()` against the fixtures in `tests/sheet_json_test.cpp`
 before release.
@@ -252,7 +254,8 @@ return it.
 Bot state files (`board_state.*`) are encrypted with ChaCha20-Poly1305 and
 HKDF-SHA256 using a stdlib-only implementation; the bot never writes plaintext.
 The key is `BOARD_DATA_KEY` (`data_key` in `bot.txt`) or the token, and a wrong
-key or broken file is kept as `.bad`. See the [bot guide](bot.md) for file names,
+key or broken file is kept as `.bad`. Changing the key later also resets saved
+ranks and privacy opt-outs. See the [bot guide](bot.md) for file names,
 plaintext migration and operator details.
 
 ## The mission-name guard

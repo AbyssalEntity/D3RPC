@@ -257,10 +257,6 @@ int main()
     tV2.uSessionMonsters = 100;
     tV2.uSessionElites = 5;
     tV2.uSessionGold = 50000;
-    tV2.bHasParty = true;
-    tV2.nParty = 2;
-    tV2.arParty[0] = "Tide";
-    tV2.arParty[1] = "Arno";
     tV2.uStats = D3_SHEET_STAT_ATTACK_SPEED | D3_SHEET_STAT_CRIT_CHANCE |
                  D3_SHEET_STAT_CRIT_DAMAGE | D3_SHEET_STAT_COOLDOWN_REDUCTION |
                  D3_SHEET_STAT_AREA_DAMAGE | D3_SHEET_STAT_LIFE |
@@ -295,7 +291,6 @@ int main()
           "\"season\":34,\"played_seconds\":123456,\"deaths\":42,"
           "\"currency\":{\"gold\":123456789,\"blood_shards\":1200},"
           "\"session\":{\"monsters\":100,\"elites\":5,\"gold\":50000},"
-          "\"party\":[\"Tide\",\"Arno\"],"
           "\"stats\":{\"attack_speed\":1.8,\"crit_chance\":55.0,\"crit_damage\":480.0,"
           "\"cooldown_reduction\":35.0,\"area_damage\":80.0,\"life\":650000,"
           "\"armor\":9000,\"all_resist\":1200},"
@@ -305,6 +300,7 @@ int main()
           "\"quality\":9,\"ancient\":true,\"primal\":false},{\"slot\":\"Right Hand\","
           "\"name\":\"The Furnace\",\"quality\":9,\"ancient\":true,\"primal\":true}]}");
     CheckNumber("the v2 length returned is the text's length", nV2, strlen(szJson));
+    CheckTrue("v2 never sends party names", strstr(szJson, "\"party\":") == NULL);
     CheckTrue("v2 keeps the v1 fields",
               strstr(szJson, "\"damage\":4270000,\"toughness\":31000000,\"healing\":120000,\"mainstat\":21400") != NULL);
 
@@ -342,11 +338,6 @@ int main()
 
     D3Sheet tBad = Sample();
     tBad.szClass = "Bad\xFF" "Class";
-    tBad.bHasParty = true;
-    tBad.nParty = 3;
-    tBad.arParty[0] = "Tide";
-    tBad.arParty[1] = "Bad\xFFName";
-    tBad.arParty[2] = "Invalid Name";
     tBad.nActive = 2;
     tBad.tActive[0].szName = "Bash";
     tBad.tActive[0].szRune = "Bad\xFFRune";
@@ -355,18 +346,12 @@ int main()
     tBad.arPassive[0] = "Ruthless";
     D3SheetBuildJson(szJson, sizeof szJson, tBad);
     CheckTrue("a broken class name is left out", strstr(szJson, "\"class\":") == NULL);
-    CheckTrue("a broken party name is left out", strstr(szJson, "\"party\":[\"Tide\"]") != NULL);
+    CheckTrue("a sheet with a broken class still has no party", strstr(szJson, "\"party\":") == NULL);
     CheckTrue("a broken rune is left out", strstr(szJson, "\"name\":\"Bash\"}") != NULL);
     CheckTrue("a game error skill name is left out", strstr(szJson, "Invalid Skill") == NULL);
     CheckTrue("a valid passive is kept", strstr(szJson, "\"passive\":[\"Ruthless\"]") != NULL);
 
     D3Sheet tClamp = Sample();
-    tClamp.bHasParty = true;
-    tClamp.nParty = 9;
-    for (int i = 0; i < D3_SHEET_PARTY; i++)
-    {
-        tClamp.arParty[i] = "P";
-    }
     tClamp.nActive = 9;
     for (int i = 0; i < D3_SHEET_SKILLS; i++)
     {
@@ -378,7 +363,6 @@ int main()
         tClamp.arPassive[i] = "T";
     }
     D3SheetBuildJson(szJson, sizeof szJson, tClamp);
-    CheckNumber("party count is clamped", (size_t)Count(szJson, "\"P\""), D3_SHEET_PARTY);
     CheckNumber("active skill count is clamped", (size_t)Count(szJson, "\"name\":\"S\""), D3_SHEET_SKILLS);
     CheckNumber("passive skill count is clamped", (size_t)Count(szJson, "\"T\""), D3_SHEET_PASSIVES);
 
@@ -402,11 +386,6 @@ int main()
     for (int i = 0; i < D3_SHEET_PASSIVES; i++)
     {
         tBig.arPassive[i] = "Passive Name";
-    }
-    tBig.nParty = D3_SHEET_PARTY;
-    for (int i = 0; i < D3_SHEET_PARTY; i++)
-    {
-        tBig.arParty[i] = "Party Name";
     }
     const size_t nBig = D3SheetBuildJson(szJson, sizeof szJson, tBig);
     CheckNumber("the sheet buffer is 16 KB", D3_SHEET_MAX, 16384);

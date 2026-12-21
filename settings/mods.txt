@@ -10,17 +10,17 @@ discord = 1
 discord_app = 962491557716566056
 discord_image = game
 discord_act_images = 0
-# Private presence shows only "Playing Diablo III" on the profile (the Discord
-# card only; the sheet below is separate). Hide in menus shows no card while you
-# are in the menus.
+# Private presence shows only "Playing Diablo III" on the profile, also in the
+# menus (the Discord card only; the sheet below is separate). Hide in menus
+# shows no card while you are in the menus and wins when both are set.
 #discord_private = 1
 #discord_hide_menus = 1
 
 # The sheet for the D3RPC board bot: with both lines set, the game posts the
 # loaded hero's name, four numbers, 13 item names and the sheet v2 fields (class,
-# level, Paragon, Hardcore, season, play time, currency, session counts, party
-# names, stats, skills and item quality) to the bot; /player shows the stats,
-# skills, progress and gear marks (not party names). Leave both out (or empty)
+# level, Paragon, Hardcore, season, play time, currency, session counts, stats,
+# skills and item quality) to the bot; /player shows the stats, skills,
+# progress and gear marks. Party names are not sent. Leave both out (or empty)
 # and nothing leaves the computer for it. The current bot reads sheet v1, v2
 # and newer v2-compatible sheets.
 # With an old bot, update the bot before this mod (an old bot refuses sheet v2).

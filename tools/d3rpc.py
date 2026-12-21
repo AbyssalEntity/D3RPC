@@ -702,7 +702,10 @@ def settings_set(mods, name, value):
     if not done:
         records.append("%s = %s" % (name, value))
     if write_mods(mods, records):
-        sys.stdout.write("%s = %s\n" % (name, value))
+        if name.strip().lower() in SECRET_SETTINGS:
+            sys.stdout.write("%s = (set, hidden)\n" % name)
+        else:
+            sys.stdout.write("%s = %s\n" % (name, value))
         return True
     return False
 

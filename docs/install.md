@@ -221,7 +221,8 @@ The in-game **Mods > D3RPC** page changes Discord presence, Private presence,
 Hide in menus, ACT and Rift images, Large picture, Difficulty language, Board
 sheet, Server invites and Send passcode. The sheet address and key, buttons and
 `discord_app` stay in `saves/mods.txt`. Private presence hides only the Discord
-card; the board sheet is separate.
+card, also in the menus; Hide in menus wins when both are on. The board sheet
+is separate.
 
 Add or change these lines in `<data folder>/saves/mods.txt`; keep other lines as
 they are. The game rereads `mods.txt` within about a second, so no restart is
@@ -236,8 +237,8 @@ needed. Spaces around a value are ignored. For on/off settings, empty, `0`, `-`,
 | `discord_app = 962491557716566056` | The Discord application the presence shows under. |
 | `discord_image = game` | The large picture's key. |
 | `discord_act_images = 0` | `1` shows the act's art (`act1`..`act5`) or `rift` instead. |
-| `discord_private = 0` | `1` shows only `Playing Diablo III` on your Discord profile (the sheet is separate). |
-| `discord_hide_menus = 0` | `1` shows no Discord card while you are in the menus. |
+| `discord_private = 0` | `1` shows only `Playing Diablo III` on your Discord profile, also in the menus (the sheet is separate). |
+| `discord_hide_menus = 0` | `1` shows no Discord card while you are in the menus. It wins over `discord_private = 1`. |
 | `discord_language = de` | The difficulty name's language. Leave it out for English. |
 | `diff_name_torment6 = ...` | One difficulty's name set by hand. It wins over the language. |
 
@@ -267,11 +268,11 @@ to your server with this invite link (you need the Manage Server permission):
 With `sheet_url` and `sheet_key` both set, the game posts the loaded hero's
 name, Damage, Toughness and Healing, main stat, 13 equipped items, and optional
 sheet v2 data: class, level, Paragon, Hardcore, season, play time, currency,
-session counts, party names (sent, not shown by `/player`), stats, active skills
-and passives, and item quality marks. `/player` shows the stats, skills,
-progress and gear marks. It reads no save file and sends no item stats or
-tooltips. The body is at most 16 KB; `sheet_url` must use `https://` (`http://`
-only for localhost or 127.0.0.1). See
+session counts, stats, active skills and passives, and item quality marks.
+Party names are not sent. `/player` shows the stats, skills, progress and gear
+marks. It reads no save file and sends no item stats or tooltips. The body is
+at most 16 KB; `sheet_url` must use `https://` (`http://` only for localhost or
+127.0.0.1). See
 [technical details](technical.md#the-sheet-for-the-bot) for headers and field
 rules.
 
@@ -342,8 +343,9 @@ data folder as a path if they pick the wrong one.
   folder. Paste it in an issue; remove any bot token or secret first.
 - **`tools/settings.sh`** (Windows: `tools\settings.cmd`) shows a menu with no
   arguments. It also takes `list`, `get <name>`, `set <name>=<value>`,
-  `unset <name>` and `check`. `check` reports duplicate, unknown or bad values
-  with line numbers, hides `sheet_key` and `host_key`, leaves other mods' keys
+  `unset <name>` and `check`. `list`, `get` and `set` print `(set, hidden)` for
+  `sheet_key` and `host_key`, and `check` reports duplicate, unknown or bad
+  values with line numbers while hiding them too. It leaves other mods' keys
   alone, and exits 0 for warnings only or 1 for errors. It keeps every other
   line of `mods.txt` as it is.
 - **`tools/find-data.sh`** (Windows: `tools\find-data.cmd`) prints the data

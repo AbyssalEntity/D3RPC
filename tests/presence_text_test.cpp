@@ -67,6 +67,33 @@ void CheckName(const char * szWhat, const char * szName, bool bWant)
     printf("FAIL %-34s wanted %s, got %s\n", szWhat, bWant ? "shown" : "hidden", bGot ? "shown" : "hidden");
 }
 
+void CheckMenus(const char * szWhat, bool bHide, bool bPrivate, bool bIdle,
+                bool bWantShow, const char * szWant)
+{
+    D3PresenceActivity tActivity = {};
+    const bool bShow = D3PresenceMenusActivity(bHide, bPrivate, bIdle, tActivity);
+    s_nChecks++;
+    bool bOk = bShow == bWantShow;
+    if (bOk && bShow)
+    {
+        bOk = tActivity.szDetails && strcmp(tActivity.szDetails, szWant) == 0 &&
+              tActivity.szState && !tActivity.szState[0] &&
+              tActivity.szLargeImage && !tActivity.szLargeImage[0] &&
+              tActivity.szLargeText && !tActivity.szLargeText[0] &&
+              tActivity.szSmallImage && !tActivity.szSmallImage[0] &&
+              tActivity.szSmallText && !tActivity.szSmallText[0] &&
+              tActivity.nParty == 0 && tActivity.nPartyMax == 0;
+    }
+    if (bOk)
+    {
+        printf("ok   %-34s %s\n", szWhat, bShow ? szWant : "no card");
+        return;
+    }
+    s_nFailed++;
+    printf("FAIL %-34s wanted show=%d \"%s\", got show=%d\n", szWhat,
+           bWantShow ? 1 : 0, bWantShow ? szWant : "no card", bShow ? 1 : 0);
+}
+
 void CheckSwitch(const char * szValue, bool bWantOn)
 {
     s_nChecks++;
@@ -335,6 +362,34 @@ int main()
     CheckSwitch("offside", true);
     CheckSwitch("0.0", true);
     CheckSwitch("disabled", true);
+
+    CheckMenus("menus: normal", false, false, false, true, "In the menus");
+    CheckMenus("menus: idle", false, false, true, true, "Idle in the menus");
+    CheckMenus("menus: private", false, true, false, true, "Playing Diablo III");
+    CheckMenus("menus: private and idle", false, true, true, true, "Playing Diablo III");
+    CheckMenus("menus: hide wins over normal", true, false, false, false, "");
+    CheckMenus("menus: hide wins over private", true, true, false, false, "");
+    CheckMenus("menus: hide wins over idle", true, false, true, false, "");
+    {
+        D3PresenceActivity tPrivate = D3PresencePrivateActivity();
+        const bool bOk = tPrivate.szDetails && strcmp(tPrivate.szDetails, "Playing Diablo III") == 0 &&
+                         tPrivate.szState && !tPrivate.szState[0] &&
+                         tPrivate.szLargeImage && !tPrivate.szLargeImage[0] &&
+                         tPrivate.szLargeText && !tPrivate.szLargeText[0] &&
+                         tPrivate.szSmallImage && !tPrivate.szSmallImage[0] &&
+                         tPrivate.szSmallText && !tPrivate.szSmallText[0] &&
+                         tPrivate.nParty == 0 && tPrivate.nPartyMax == 0;
+        s_nChecks++;
+        if (bOk)
+        {
+            printf("ok   %-34s Playing Diablo III\n", "private activity fields");
+        }
+        else
+        {
+            s_nFailed++;
+            printf("FAIL %-34s fields not empty\n", "private activity fields");
+        }
+    }
 
     printf("\n%d checks, %d failed\n", s_nChecks, s_nFailed);
     return s_nFailed ? 1 : 0;

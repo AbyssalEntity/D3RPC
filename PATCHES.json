@@ -48,12 +48,12 @@
     {
       "path": "src/recomp/src/host/presence_activity.h",
       "source": "src/recomp/src/host/presence_activity.h",
-      "sha256": "24a486f138b7408cc83a8048082bc94ca130b7328c337e97dd57ee5ecbcd1a31"
+      "sha256": "66de34481ac6b2f7a904dc1e793f129ddf195704226c2ea17920de9be2a916f4"
     },
     {
       "path": "src/recomp/src/host/sheet_json.h",
       "source": "src/recomp/src/host/sheet_json.h",
-      "sha256": "85093b8dc734ef4f7151ab4334d93e8d0e3433082774898face7fcf0995baeed"
+      "sha256": "b8105231e24f6412026a1afd82acd5736fb752505d32f06c43761f1040dcfa4a"
     },
     {
       "path": "src/recomp/src/host/sheet_post.h",
@@ -63,12 +63,12 @@
     {
       "path": "src/recomp/src/mods/d3rpc_options.h",
       "source": "src/recomp/src/mods/d3rpc_options.h",
-      "sha256": "40332776a3993fb193d3db4f9883c680c4d000f74a7fb14aba28994f42b203cc"
+      "sha256": "b1a080e68798efa9db1ae3983b708e19441b1c12bc211b317a2cf030172da0fc"
     },
     {
       "path": "src/recomp/src/mods/d3rpc_presence.inc",
       "source": "src/recomp/src/mods/d3rpc_presence.inc",
-      "sha256": "378077a650c5f8bce38a241eaa9b9c956c9781cd38ef95fdd64c2e3a9484661a"
+      "sha256": "c3f3cb4b3dec568d5aa60d9bf2ee2a68ed8ba0acc1db73ffd604c3f25980e1f7"
     },
     {
       "path": "src/recomp/src/mods/host_session.cpp",

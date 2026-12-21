@@ -130,6 +130,14 @@ out=$("$root/tools/settings.sh" "$copy" unset discord_language)
 [ "$out" = "discord_language taken out" ] || fail "settings unset output wrong: $out"
 if grep -Fq "discord_language" "$copy/saves/mods.txt"; then fail "settings unset left the line"; fi
 grep -Fq "sheet_key = SENTINEL_KEY_7f3a9" "$copy/saves/mods.txt" || fail "settings unset lost the key line"
+out=$("$root/tools/settings.sh" "$copy" set sheet_key=SENTINEL_SET_5c1d)
+[ "$out" = "sheet_key = (set, hidden)" ] || fail "settings set sheet_key output wrong: $out"
+case "$out" in *SENTINEL_SET_5c1d*) fail "settings set printed the sheet_key value" ;; esac
+grep -Fq "sheet_key = SENTINEL_SET_5c1d" "$copy/saves/mods.txt" || fail "settings set sheet_key value wrong"
+out=$("$root/tools/settings.sh" "$copy" set host_key=SENTINEL_HOST_9a2e)
+[ "$out" = "host_key = (set, hidden)" ] || fail "settings set host_key output wrong: $out"
+case "$out" in *SENTINEL_HOST_9a2e*) fail "settings set printed the host_key value" ;; esac
+grep -Fq "host_key = SENTINEL_HOST_9a2e" "$copy/saves/mods.txt" || fail "settings set host_key value wrong"
 ok "settings: list, get, set, unset keep other lines"
 
 dup="$work/Dup Copy"

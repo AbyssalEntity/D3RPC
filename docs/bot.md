@@ -103,7 +103,7 @@ Commands
   /invite           the link that adds the bot to another server
   /host [share]     show your online server; share: on/off shows name and join code in /lfg here
   /join code:x      get a one-time game code for a host's server
-  /presence         what the bot and sheet endpoint see
+  /presence [member] your card and sheet status, or one member's summary
   /help [command]   the list with a command menu (private), or one full page
 
   /top takes sort (paragon, level, name, damage, toughness, playtime or rift),
@@ -149,9 +149,11 @@ Commands
   The bot serves class thumbnails at /class/<key>.png (barbarian, crusader,
   demon_hunter, monk, witch_doctor, wizard, necromancer) with ?v=<rev>, made at
   startup from a hash of classes/*.png so changed pictures get a new URL. It
-  learns its public address from the sheet POST (Host and X-Forwarded-Proto),
-  public_url in bot.txt, or BOARD_PUBLIC_URL. With no address it sends no
-  thumbnail. The plain-text form stays in player_text for tests and fallback.
+  takes its public address from the first sheet POST (Host, plus
+  X-Forwarded-Host and X-Forwarded-Proto only from a trusted proxy), or from
+  public_url in bot.txt or BOARD_PUBLIC_URL. An explicit address stays fixed,
+  and a public address must use https. With no address it sends no thumbnail.
+  The plain-text form stays in player_text for tests and fallback.
 
 Saved ranks, sessions and state
   /ranks mode:softcore (default) and mode:hardcore show saved ranks from every
@@ -175,14 +177,16 @@ Saved ranks, sessions and state
   State is board_state.json beside board.py by default, encrypted with
   ChaCha20-Poly1305; the bot never writes plaintext state. Set state_file in
   bot.txt or BOARD_STATE_FILE to move it. The data key is BOARD_DATA_KEY
-  (data_key in bot.txt), else the token; keep it stable. A wrong key or broken
-  file is kept as .bad and the bot starts empty. Old v1 plaintext and encrypted
-  files load and are next written as v2 encrypted; writes use an atomic replace
-  and keep at most 2000 records (oldest last-seen dropped first). Delete the
-  state file and restart to clear ranks; a redeploy can also clear it if the
-  host keeps no files. Privacy choices sit in the matching `.privacy` file
-  (same naming rule; default board_state.privacy.json) with encrypted hidden
-  and sheet_hidden lists.
+  (data_key in bot.txt), else the token; keep it stable. Set BOARD_DATA_KEY
+  before the first save: changing the key later makes saved files unreadable
+  and resets saved ranks and privacy opt-outs. A wrong key or broken file is
+  kept as .bad and the bot starts empty. Old v1 plaintext and encrypted files
+  load and are next written as v2 encrypted; writes use an atomic replace and
+  keep at most 2000 records (oldest last-seen dropped first). Delete the state
+  file and restart to clear ranks; a redeploy can also clear it if the host
+  keeps no files. Privacy choices sit in the matching `.privacy` file (same
+  naming rule; default board_state.privacy.json) with encrypted hidden and
+  sheet_hidden lists.
 
   /lfg action: open adds or replaces your request in this server for 30
   minutes (class, mode, Greater Rift target, short note). action: list
@@ -194,9 +198,10 @@ Saved ranks, sessions and state
   address and game code only to the guest. The bot never posts on its own.
 
   /presence shows your card and sheet status (item count and age, or
-  "sheet: none") and never the sheet key. /diagnose reports your own card
-  state, sheet age and version, privacy, build and configured endpoints,
-  without keys, tokens or another member's data.
+  "sheet: none") and never the sheet key. Add member:@name for another member's
+  card and sheet summary without their other activity details. /diagnose
+  reports your own card state, sheet age and version, privacy, build and
+  configured endpoints, without keys, tokens or another member's data.
 
 The sheet endpoint: how gear reaches the bot
   A Discord card has no field for gear or stats, so the game posts them:
@@ -213,7 +218,8 @@ The sheet endpoint: how gear reaches the bot
   The bot accepts v1, v2 and later 2-compatible sheets, ignoring unknown
   optional fields; see docs/technical.md for the full v1/v2 field list and
   signing format. Missing or wrong fields are left out; text is cut short and
-  numbers are bounded. Party names are not kept because no answer shows them.
+  numbers are bounded. Party names are not sent; an older mod's party field is
+  ignored.
   An old mod works with the new bot; an old bot refuses v2 (HTTP 400), so update
   the bot first.
 
@@ -223,8 +229,11 @@ The sheet endpoint: how gear reaches the bot
   within 300 seconds; the old key-only request is accepted only when neither
   signature header is present. Bodies over 16 KB are refused. BOARD_SHEET_KEYS
   rotates keys; BOARD_SHEET_RATE (default 60/min per IP) and
-  BOARD_SHEET_USER_RATE (30/min per user id) limit posts. Answers set
-  allowed_mentions to an empty list, so no name can ping a member or role.
+  BOARD_SHEET_USER_RATE (30/min per user id) limit posts. Behind a reverse
+  proxy, set BOARD_TRUST_PROXY (1 for a loopback proxy, or a comma list of
+  proxy IPs/CIDRs) so per-IP limits use the forwarded client address, read
+  from right to left across trusted proxies. Answers set allowed_mentions to
+  an empty list, so no name can ping a member or role.
   sheet_url ends in /sheet, must use https:// (http:// only for localhost or
   127.0.0.1), and sheet_key equals BOARD_SHEET_KEY. With either sheet line
   empty, the mod builds and sends nothing; it also needs discord = 1 and
@@ -283,13 +292,19 @@ What the log prints
 
     board: build <12 hex characters>
 
+  Without BOARD_DATA_KEY, startup also logs a warning that saved files use the
+  Discord token as their key. Set BOARD_DATA_KEY before the first save;
+  changing the key later makes saved files unreadable and resets saved ranks
+  and privacy opt-outs.
+
   One line appears for each member's first presence with an activity:
 
     board: first presence in server 854388388370710549: online · 1 activity · card found
 
   That line says a presence arrived, how many activities it has, and whether
-  one is the mod's card. For the fields, run /presence: it shows the two card
-  lines, or every activity kept when there is no card. If a playing member's
+  one is the mod's card. For the fields, run /presence: for yourself it shows
+  the two card lines, or every activity kept when there is no card. For another
+  member it shows only the card and sheet summary. If a playing member's
   line is missing, the bot never got their presence. If it says "no card",
   check the app id and pictures: the mod uses app id 962491557716566056 and
   picture keys game, act1..act5, diff_* or an uploaded asset id. If a card does
@@ -327,7 +342,10 @@ Posts and keepalive
   Set keepalive = 300 in bot.txt or BOARD_KEEPALIVE on the host. A value below
   one minute is for tests only and the bot logs that. Discord's gateway
   heartbeat continues about every 41 seconds; a closed connection cancels it
-  at once, so a reconnect starts clean.
+  at once, so a reconnect starts clean. Discord can ask for an immediate
+  heartbeat (OP 1), a reconnect (OP 7) or a new session (OP 9): the bot answers
+  OP 1 with the last sequence number (null before the first event) and waits
+  at most one second before reconnecting for OP 7 or OP 9.
 
 On a bot host
   A bot host runs the program, so your computer can stay off.
@@ -340,13 +358,21 @@ On a bot host
   3  For the sheet endpoint, turn on the host's web address and set
      BOARD_SHEET_KEY to a long word. The endpoint refuses every POST until that
      key is set. The host gives the port as PORT. For thumbnails, the bot uses
-     the sheet POST address; if the host does not forward its host, set
-     BOARD_PUBLIC_URL to https://<bot-host> (or public_url in bot.txt).
+     the sheet POST address; it keeps the first address it learns, and a public
+     address must use https. If the host does not forward its host, set
+     BOARD_PUBLIC_URL to https://<bot-host> (or public_url in bot.txt); an
+     explicit address stays fixed. Behind a reverse proxy, set
+     BOARD_TRUST_PROXY to 1 for a loopback proxy or to a comma list of proxy
+     IPs/CIDRs so per-IP limits read X-Forwarded-For right to left and the
+     public address reads X-Forwarded-Host and X-Forwarded-Proto.
   4  Saved ranks use board_state.json beside board.py; set BOARD_STATE_FILE if
      files must last across deploys. Privacy opt-outs use the matching
      `.privacy` file beside it (state name with `.privacy` before its
      extension; default board_state.privacy.json). BOARD_DATA_KEY sets the
-     encryption key for saved files; without it the bot uses the token. Saved
+     encryption key for saved files; without it the bot uses the token and logs
+     one startup warning, because a token reset makes saved files unreadable.
+     Set BOARD_DATA_KEY before the first save: changing the key later makes
+     saved files unreadable and resets saved ranks and privacy opt-outs. Saved
      files are always encrypted, and old plaintext files become encrypted on
      load or save; a broken or wrong-key file is kept as .bad and starts empty.
   5  BOARD_SHEET_KEYS rotates keys; BOARD_SHEET_RATE and BOARD_SHEET_USER_RATE
@@ -376,6 +402,9 @@ Deploy checklist
     3  Upload the zip. Start command: empty (default python bot.py). Paste the
        token when asked.
     4  board: build <12 hex characters>   (must match the build stamp)
+   4a  board: saved files use the Discord token as their key; ...  (only
+       without BOARD_DATA_KEY; set it before the first save, because changing
+       the key later resets saved files)
    4b  board: connected as <name>
     5  board: 21 commands are ready in server <server id>   (one per server)
     6  board: keepalive, up 10m 0s, N playing in M server(s)   (after 10 minutes)

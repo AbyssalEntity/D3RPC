@@ -52,6 +52,7 @@ USE_PRIVACY_HIDE_SHEET = "594"
 USE_BOARD_SHEET_HIDDEN = "595"
 USE_PRIVACY_SHOW_SHEET = "596"
 USE_FORGET_CONFIRM = "598"
+USE_PRESENCE_OTHER = "599"
 
 connections = 0
 
@@ -118,7 +119,7 @@ async def listen(websocket, seconds=None, session=0):
         if frame.get("op") == 1:
             if not told:
                 told = True
-                print("HEARTBEAT session %d" % session, flush=True)
+                print("HEARTBEAT session %d seq=%s" % (session, frame.get("d")), flush=True)
             await websocket.send(json.dumps({"op": 11}))
         elif frame.get("op") == 3:
             activities = (frame.get("d") or {}).get("activities") or [{}]
@@ -129,7 +130,8 @@ async def gateway(websocket):
     connections += 1
     session = connections
     print("SESSION %d" % session, flush=True)
-    await websocket.send(json.dumps({"op": 10, "d": {"heartbeat_interval": 400}}))
+    interval = 400 if session <= 2 else 60000
+    await websocket.send(json.dumps({"op": 10, "d": {"heartbeat_interval": interval}}))
     identify = json.loads(await websocket.recv())
     print("IDENTIFY intents=%d" % (identify.get("d") or {}).get("intents", 0), flush=True)
 
@@ -173,12 +175,37 @@ async def gateway(websocket):
         websocket.transport.abort()
         return
 
+    if session == 2:
+        reader = asyncio.create_task(listen(websocket, session=session))
+    elif session == 3:
+        await asyncio.sleep(0.2)
+        await websocket.send(json.dumps({"op": 0, "t": "TYPING_START", "s": 7, "d": {}}))
+        await websocket.send(json.dumps({"op": 1, "d": None}))
+        frame = {}
+        try:
+            frame = json.loads(await asyncio.wait_for(websocket.recv(), timeout=2))
+        except (asyncio.TimeoutError, websockets.ConnectionClosed, json.JSONDecodeError):
+            frame = {}
+        if frame.get("op") == 1:
+            print("OP1 HEARTBEAT d=%s" % frame.get("d"), flush=True)
+            await websocket.send(json.dumps({"op": 11}))
+        await asyncio.sleep(0.3)
+        await websocket.send(json.dumps({"op": 7, "d": None}))
+        await asyncio.sleep(0.5)
+        return
+    elif session >= 4:
+        await websocket.send(ready([]))
+        await listen(websocket, session=session)
+        return
+
     await websocket.send(ready([GUILD]))
     await websocket.send(guild_create(
-        GUILD, [member("2", "Tide"), member("1", "Arno")],
+        GUILD, [member("2", "Tide"), member("1", "Arno"), member("3", "Sam")],
         [presence("2", "Tide", [card("Greater Rift 87", "Barb · LVL 70 · Paragon 812 · HC",
                                      assets={"large_image": "game",
-                                             "small_image": "diff_torment13"})])]))
+                                             "small_image": "diff_torment13"})]),
+         presence("3", "Sam", [{"name": "Overwatch", "type": 0, "details": "In a match",
+                                "application_id": "356875570916753438"}])]))
     await asyncio.sleep(0.5)
     await websocket.send(use(USE_BOARD_4))
     await asyncio.sleep(0.3)
@@ -219,6 +246,7 @@ async def gateway(websocket):
             (USE_BOARD_COMPACT, "board", [{"name": "compact", "value": True}]),
             (USE_SESSION, "session", [{"name": "member", "value": "2"}]),
             (USE_DIAGNOSE, "diagnose", []),
+            (USE_PRESENCE_OTHER, "presence", [{"name": "member", "value": "3"}]),
             (USE_LFG_OPEN, "lfg", [{"name": "action", "value": "open"},
                                     {"name": "class", "value": "Barbarian"},
                                     {"name": "mode", "value": "hardcore"},
@@ -245,7 +273,14 @@ async def gateway(websocket):
     await asyncio.sleep(0.4)
     await websocket.send(json.dumps({"op": 0, "t": "GUILD_DELETE", "s": 10,
                                      "d": {"id": GUILD}}))
-    await listen(websocket, session=session)
+    await asyncio.sleep(0.4)
+    await websocket.send(json.dumps({"op": 9, "d": False}))
+    await asyncio.sleep(0.5)
+    reader.cancel()
+    try:
+        await reader
+    except asyncio.CancelledError:
+        pass
 
 async def commands(request):
     body = await request.json()
