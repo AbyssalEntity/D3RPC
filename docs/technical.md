@@ -112,7 +112,8 @@ them. PNG files are stored without deflate. It is not part of the release files.
 
 ### Release files and notes
 
-The updater expects the four release files above and verifies them with
+The updater expects four release files (`D3RPC-linux.zip`, `D3RPC-windows.zip`,
+`D3RPC-assets.zip` and `SHA256SUMS.txt`) and verifies them with the checksums in
 `SHA256SUMS.txt`. Release notes are short: they give the D3RPC version, list the
 changes and link to [INSTALL.md](../INSTALL.md), which explains the four files and
 puts the one-line installer first and the manual files as the fallback.
@@ -305,7 +306,8 @@ uses it. If it is absent, the guest menu asks for it. Set both `host_passcode = 
 
 ### Saved bot state
 
-Saved bot files (`board_state.json` and `board_state.privacy.json`) are encrypted with
+Saved bot files (`board_state.json`, `board_state.privacy.json` and
+`board_state.sessions.json`) are encrypted with
 ChaCha20-Poly1305 and HKDF-SHA256 using a stdlib-only implementation. The data key comes
 from `BOARD_DATA_KEY` (`data_key` in `bot.txt`), else the bot token. The bot never
 writes plaintext state files. Old plaintext files still load; the next load or save
@@ -435,8 +437,10 @@ tab. `tools/updater.py` does the work:
 
 The workflow builds the zips in a temporary folder and attaches them to the GitHub
 release. It does not commit the built zips to `main`; it commits only `VERSION` and
-changed drop files. A change to docs alone does not start a release workflow; use
-`force` for that. If a run commits the new files but the release is missing or incomplete, the
+changed drop files. A change to Markdown docs alone does not start the workflow.
+`README.txt` is in the trigger paths and counts as a mod change, so a change to it
+starts a run; after the 12-hour wait it can publish a D3RPC-only release. Use
+`force` to publish without a change. If a run commits the new files but the release is missing or incomplete, the
 next run publishes those files again. The GitHub checks do not build a full game
 (that needs the player's own game files); they check that the mod works against the
 public source and headers and with a working NSD3Recomp install.
@@ -516,7 +520,8 @@ listed under [Run the release checks yourself](#run-the-release-checks-yourself)
   folder, checks that the two builds are byte-identical, and checks that each
   drop-in zip holds its own system's `d3rpc_discord.inc`, every file under `files/`
   and `blocks/`, `PATCHES.json`, the overlay tool, `LICENSE`, `NOTICE.txt`, correct
-  manifests and `SHA256SUMS.txt`. With `D3RPC_REQUIRE_ASSETS=1`, missing pictures
+  manifests, and that `SHA256SUMS.txt` in `dist/` lists the zips with the right
+  checksums. With `D3RPC_REQUIRE_ASSETS=1`, missing pictures
   are a failure instead of a skip.
 
 ### Bot, sync, updater and doctor tests

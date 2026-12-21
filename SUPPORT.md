@@ -9,7 +9,8 @@
 If something still fails:
 
 1. Run `tools/doctor.sh` on Linux or `tools\doctor.cmd` on Windows. Add the data
-   folder path if it does not find it.
+   folder path if it does not find it. After the one-line installer, the tools
+   are in `<data folder>/d3rpc-installer/drop/tools/`.
 2. Open an issue and use the matching issue template.
 3. Paste the doctor report and include the exact error lines, the NSD3Recomp
    release, the D3RPC release, and your system.

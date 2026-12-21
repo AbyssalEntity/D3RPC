@@ -5,7 +5,7 @@ issue. Never put secrets in an issue, log, or screenshot.
 
 ## Supported versions
 
-Use the newest D3RPC release. Older releases do not get security fixes.
+Older releases do not get security fixes.
 
 ## Report a vulnerability
 

@@ -15,7 +15,9 @@ Discord closed, the game plays as before.
 - [Install](#install)
   - [One-line installer (recommended)](#one-line-installer)
   - [Manual install (fallback)](#manual-install)
+    - [Overlay by hand](#overlay-by-hand)
 - [Settings](#settings)
+  - [Main settings](#main-settings)
   - [Difficulty name in your language](#difficulty-name-in-your-language)
   - [The sheet for the bot](#the-sheet-for-the-bot)
   - [Host join codes](#host-join-codes)
@@ -190,8 +192,8 @@ point is missing or changed, it stops before changing any file.
 
 ##### Overlay by hand
 
-**Advanced.** If you want to run the overlay yourself instead of the installer,
-run this from the unpacked `D3RPC` folder:
+**Advanced. Alternate to Step 3.** Run the overlay yourself instead of the
+installer. Run this from the unpacked `D3RPC` folder:
 
 ```sh
 python3 tools/overlay.py apply --recomp <NSD3Recomp folder> --data <data folder> --manifest PATCHES.json --drop .
@@ -351,8 +353,8 @@ privacy files; see [PRIVACY.md](PRIVACY.md).
 ### Buttons on the card
 
 `discord_button1` and `discord_button2` add up to two buttons under the
-presence. Each line is `Label | https://url`. The label is 1 to 32 characters.
-The URL must start with `https://` and is at most 512 characters. An empty or
+presence. Each line is `Label | https://url`. The label is 1 to 32 bytes.
+The URL must start with `https://` and is 9 to 512 bytes. An empty or
 wrong line adds no button, and the game log says so once. The buttons are links
 only: the card cannot run anything on the computer.
 
@@ -371,8 +373,10 @@ The zip holds four helper tools in `tools/`. One shared Python 3 file,
 and the `.cmd` files are thin wrappers for Windows. They need Python 3: on
 Linux use `python3` (or set `D3RPC_PYTHON`), and on Windows the wrappers use
 the NSD3Recomp toolchain's `toolchain\python\python.exe` (or `python` on
-PATH). Run them from the unpacked D3RPC folder; give the data folder as a
-path if they pick the wrong one.
+PATH). In the manual install, run them from the unpacked `D3RPC` folder.
+After the one-line installer, run them from
+`<data folder>/d3rpc-installer/drop/`; the installer keeps the release there.
+Give the data folder as a path if they pick the wrong one.
 
 - **`tools/check.sh`** (Windows: `tools\check.cmd`) finds your data folder and
   prints your settings, the picture key each name needs, the last `discord:` and
@@ -431,9 +435,10 @@ the tool directly with the NSD3Recomp toolchain:
 
 ## If it does not work
 
-First run `./tools/doctor.sh` (Windows: `tools\doctor.cmd`) and read its
-`RESULT:` line. The report hides `sheet_key`; still remove any bot token or
-secret before you post it in an issue.
+First run `./tools/doctor.sh` (Windows: `tools\doctor.cmd`; after the one-line
+installer, the tools are in `<data folder>/d3rpc-installer/drop/tools/`) and
+read its `RESULT:` line. The report hides `sheet_key`; still remove any bot
+token or secret before you post it in an issue.
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |

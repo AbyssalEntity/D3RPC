@@ -48,8 +48,8 @@ discord_act_images = 0
 # Server invites and Send passcode are also on the Mods > D3RPC page.
 
 # Optional buttons on the Discord profile card, at most two. Each line is
-# "Label | https://url": the label is 1 to 32 characters, the URL starts with
-# https:// and is at most 512 characters. A wrong line adds no button, and the
+# "Label | https://url": the label is 1 to 32 bytes, the URL starts with
+# https:// and is at most 512 bytes. A wrong line adds no button, and the
 # game log says so once. Leave a line out or empty for none.
 # Button 2 is the useful one, for example the server invite. The board shows
 # with /board once the bot is in the server, so it needs no button. Button 1

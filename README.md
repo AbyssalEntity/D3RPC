@@ -111,8 +111,10 @@ want your own application.
 
 Run `tools/doctor.sh` (Windows: `tools\doctor.cmd`; both need Python 3, and the
 Windows wrapper uses the NSD3Recomp toolchain's Python) and read the
-[troubleshooting table](INSTALL.md#if-it-does-not-work). Remove any bot token or
-secret before you post the report in an issue. The report hides `sheet_key`.
+[troubleshooting table](INSTALL.md#if-it-does-not-work). After the one-line
+installer, the tools are in `<data folder>/d3rpc-installer/drop/tools/`. Remove
+any bot token or secret before you post the report in an issue. The report hides
+`sheet_key`.
 
 On Linux, `tools/install.sh` installs, repairs or uninstalls the drop. On
 Windows, use `tools/install.ps1` or `tools/install.cmd`. See

@@ -1,9 +1,8 @@
 # Privacy notice
 
 **Short version:** D3RPC runs on your computer. The mod sends nothing to the
-project owner. It talks to Discord on the same computer, and only sends a sheet
-when you set `sheet_url` and `sheet_key` in `saves/mods.txt`. The optional board
-bot is run by the person who hosts it and stores the data below.
+project owner. Discord is local. Only a sheet you turn on goes to the board bot
+you choose. The bot host stores the data below.
 
 ## On this page
 
@@ -16,10 +15,9 @@ bot is run by the person who hosts it and stores the data below.
 
 ## What the mod sends
 
-D3RPC runs on your computer. The mod sends nothing to the project owner. It
-talks to Discord on the same computer, and only sends a sheet when you set
-`sheet_url` and `sheet_key` in `saves/mods.txt`. The sheet goes to the board
-bot that you or your server uses.
+The mod talks to Discord on the same computer. It sends a sheet only when you
+set `sheet_url` and `sheet_key` in `saves/mods.txt`. The sheet goes to the
+board bot that you or your server uses.
 
 ## What the board bot stores
 

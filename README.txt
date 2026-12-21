@@ -73,6 +73,8 @@ TROUBLESHOOTING
 
   The tools in tools/ need Python 3: the .sh wrappers are for Linux and the
   .cmd wrappers are for Windows (they use the NSD3Recomp toolchain's Python).
+  After the one-line installer, the tools are in
+  <data folder>/d3rpc-installer/drop/tools/.
 
 LICENSE
   D3RPC is GPL-3.0-or-later; see LICENSE for the full text. It includes
