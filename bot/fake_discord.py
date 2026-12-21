@@ -53,6 +53,7 @@ USE_BOARD_SHEET_HIDDEN = "595"
 USE_PRIVACY_SHOW_SHEET = "596"
 USE_FORGET_CONFIRM = "598"
 USE_PRESENCE_OTHER = "599"
+RESUME_URL = "ws://127.0.0.1:8765"
 
 connections = 0
 
@@ -93,11 +94,15 @@ def use_component(interaction_id, custom_id, values=None):
               "member": {"user": {"id": "2", "username": "tide", "global_name": "Tide"}}},
     })
 
-def ready(guilds):
-    return json.dumps({"op": 0, "t": "READY", "s": 1,
-                       "d": {"user": {"id": BOT_APP, "username": "testbot"},
-                             "application": {"id": BOT_APP},
-                             "guilds": [{"id": g} for g in guilds]}})
+def ready(guilds, session_id=None, resume_gateway_url=None):
+    data = {"user": {"id": BOT_APP, "username": "testbot"},
+            "application": {"id": BOT_APP},
+            "guilds": [{"id": g} for g in guilds]}
+    if session_id:
+        data["session_id"] = session_id
+    if resume_gateway_url:
+        data["resume_gateway_url"] = resume_gateway_url
+    return json.dumps({"op": 0, "t": "READY", "s": 1, "d": data})
 
 def guild_create(guild_id, members, presences, name=SERVER_NAME):
     return json.dumps({"op": 0, "t": "GUILD_CREATE", "s": 2,
@@ -132,8 +137,17 @@ async def gateway(websocket):
     print("SESSION %d" % session, flush=True)
     interval = 400 if session <= 2 else 60000
     await websocket.send(json.dumps({"op": 10, "d": {"heartbeat_interval": interval}}))
-    identify = json.loads(await websocket.recv())
-    print("IDENTIFY intents=%d" % (identify.get("d") or {}).get("intents", 0), flush=True)
+    first = json.loads(await websocket.recv())
+    if first.get("op") == 2:
+        print("IDENTIFY intents=%d session=%d"
+              % ((first.get("d") or {}).get("intents", 0), session), flush=True)
+    elif first.get("op") == 6:
+        resume = first.get("d") or {}
+        print("RESUME conn=%d session_id=%s seq=%s token=%s"
+              % (session, resume.get("session_id"), resume.get("seq"),
+                 resume.get("token")), flush=True)
+    else:
+        print("FIRST OP %s session=%d" % (first.get("op"), session), flush=True)
 
     if session == 1:
         await websocket.send(ready([GUILD, OTHER]))
@@ -178,6 +192,7 @@ async def gateway(websocket):
     if session == 2:
         reader = asyncio.create_task(listen(websocket, session=session))
     elif session == 3:
+        await websocket.send(ready([], session_id="sess-3", resume_gateway_url=RESUME_URL))
         await asyncio.sleep(0.2)
         await websocket.send(json.dumps({"op": 0, "t": "TYPING_START", "s": 7, "d": {}}))
         await websocket.send(json.dumps({"op": 1, "d": None}))
@@ -193,8 +208,21 @@ async def gateway(websocket):
         await websocket.send(json.dumps({"op": 7, "d": None}))
         await asyncio.sleep(0.5)
         return
-    elif session >= 4:
-        await websocket.send(ready([]))
+    elif session == 4:
+        await websocket.send(json.dumps({"op": 0, "t": "RESUMED", "s": 8, "d": {}}))
+        await asyncio.sleep(0.3)
+        await websocket.send(json.dumps({"op": 9, "d": True}))
+        await asyncio.sleep(0.5)
+        return
+    elif session == 5:
+        await websocket.send(json.dumps({"op": 0, "t": "RESUMED", "s": 9, "d": {}}))
+        await asyncio.sleep(0.3)
+        await websocket.send(json.dumps({"op": 9, "d": False}))
+        await asyncio.sleep(0.5)
+        return
+    elif session >= 6:
+        await websocket.send(ready([], session_id="sess-%d" % session,
+                                   resume_gateway_url=RESUME_URL))
         await listen(websocket, session=session)
         return
 

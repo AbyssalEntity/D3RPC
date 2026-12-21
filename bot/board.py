@@ -2835,6 +2835,8 @@ async def run(cfg):
     application_id = ""
     self_id = ""
     bad_frame_told = False
+    gateway_base = setting(cfg, "gateway", GATEWAY)
+    gateway_state = {"id": "", "url": "", "seq": None, "resume": False}
 
     every = number(cfg, "keepalive", 600, 1)
     if every < 60:
@@ -2850,9 +2852,11 @@ async def run(cfg):
         while True:
             beat_task = None
             delay = wait
-            seq = {"v": None}
+            seq = {"v": gateway_state["seq"] if gateway_state["resume"] else None}
+            url = gateway_url(gateway_state["url"], gateway_base) if gateway_state["resume"] \
+                else gateway_base
             try:
-                async with session.ws_connect(setting(cfg, "gateway", GATEWAY), heartbeat=30) as ws:
+                async with session.ws_connect(url, heartbeat=30) as ws:
                     async for message in ws:
                         if message.type != aiohttp.WSMsgType.TEXT:
                             continue
@@ -2868,24 +2872,36 @@ async def run(cfg):
                         seq_no = frame.get("s")
                         if isinstance(seq_no, int) and not isinstance(seq_no, bool):
                             seq["v"] = seq_no
+                            gateway_state["seq"] = seq_no
                         op = frame.get("op")
                         if op == 10:
                             hello = frame.get("d")
                             if not isinstance(hello, dict) or not isinstance(
                                     hello.get("heartbeat_interval"), (int, float)):
+                                clear_gateway_session(gateway_state)
                                 print("board: Discord sent a bad HELLO; reconnecting", flush=True)
                                 break
                             beat_task = asyncio.create_task(
                                 beat(ws, hello["heartbeat_interval"] / 1000.0, seq))
-                            await ws.send_json({
-                                "op": 2,
-                                "d": {
-                                    "token": cfg["token"],
-                                    "intents": INTENTS,
-                                    "properties": {"os": sys.platform, "browser": "d3rpc-board",
-                                                   "device": "d3rpc-board"},
-                                },
-                            })
+                            if gateway_state["resume"] and gateway_state["id"]:
+                                await ws.send_json({
+                                    "op": 6,
+                                    "d": {"token": cfg["token"],
+                                          "session_id": gateway_state["id"],
+                                          "seq": gateway_state["seq"]},
+                                })
+                                gateway_state["resume"] = False
+                            else:
+                                await ws.send_json({
+                                    "op": 2,
+                                    "d": {
+                                        "token": cfg["token"],
+                                        "intents": INTENTS,
+                                        "properties": {"os": sys.platform,
+                                                       "browser": "d3rpc-board",
+                                                       "device": "d3rpc-board"},
+                                    },
+                                })
                         elif op == 1:
                             try:
                                 await ws.send_json({"op": 1, "d": seq["v"]})
@@ -2894,10 +2910,18 @@ async def run(cfg):
                             continue
                         elif op == 7:
                             print("board: Discord asked for a reconnect", flush=True)
+                            gateway_state["resume"] = bool(gateway_state["id"])
                             delay = min(wait, 1.0)
                             break
                         elif op == 9:
-                            print("board: Discord sent an invalid session; reconnecting", flush=True)
+                            if frame.get("d") is True and gateway_state["id"]:
+                                print("board: Discord sent a resumable invalid session; resuming",
+                                      flush=True)
+                                gateway_state["resume"] = True
+                            else:
+                                clear_gateway_session(gateway_state)
+                                print("board: Discord sent an invalid session; reconnecting",
+                                      flush=True)
                             delay = min(wait, 1.0)
                             break
                         elif op != 0:
@@ -2914,6 +2938,12 @@ async def run(cfg):
                             print("board: connected as %s" % user.get("username"), flush=True)
                             status["count"], status["at"] = -1, 0.0
                             self_id = str(user.get("id") or "")
+                            session_id = data.get("session_id")
+                            gateway_state["id"] = session_id if isinstance(session_id, str) else ""
+                            resume_address = data.get("resume_gateway_url")
+                            gateway_state["url"] = resume_address \
+                                if isinstance(resume_address, str) else ""
+                            gateway_state["resume"] = False
                             guilds = [g for g in as_list(data.get("guilds")) if isinstance(g, dict)]
                             listed = {str(guild.get("id")) for guild in guilds}
                             for gone in [gid for gid in players if gid not in listed]:
@@ -2924,6 +2954,8 @@ async def run(cfg):
                             for guild in guilds:
                                 await ready_guild(session, api, cfg["token"], application_id,
                                                   registered, str(guild.get("id") or ""))
+                        elif kind == "RESUMED":
+                            print("board: resumed the Discord session", flush=True)
                         elif kind == "GUILD_CREATE":
                             guild_id = str(data.get("id") or "")
                             if not guild_id:
@@ -2989,12 +3021,16 @@ async def run(cfg):
                                          hidden, status, host_state, data_key,
                                          sheet_hidden=sheet_hidden, sessions_live=live_sessions,
                                          sessions_week=weekly_sessions, service=service)
+                if not gateway_state["resume"]:
+                    clear_gateway_session(gateway_state)
                 print("board: the connection closed (code %s); trying again in %g seconds"
                       % (getattr(ws, "close_code", None), delay), flush=True)
             except (aiohttp.ClientError, asyncio.TimeoutError, OSError, RuntimeError) as error:
+                clear_gateway_session(gateway_state)
                 print("board: the connection failed (%s); trying again in %g seconds"
                       % (error, delay), flush=True)
             except Exception as error:
+                clear_gateway_session(gateway_state)
                 print("board: the connection failed (%s); trying again in %g seconds"
                       % (error, delay), flush=True)
             finally:
@@ -3565,6 +3601,20 @@ async def keepalive(session, api, token, every, app, players, hidden=None):
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError, RuntimeError) as error:
             print("board: keepalive failed (%s); the next one is in %g seconds" % (error, every),
                   flush=True)
+
+def gateway_url(resume_url, fallback):
+    url = resume_url.strip() if isinstance(resume_url, str) else ""
+    if not url:
+        return fallback
+    if "?" in url:
+        return url
+    return url.rstrip("/") + "/?v=10&encoding=json"
+
+def clear_gateway_session(state):
+    state["id"] = ""
+    state["url"] = ""
+    state["seq"] = None
+    state["resume"] = False
 
 async def beat(ws, every, seq=None):
     while True:

@@ -29,7 +29,8 @@ from board import (BUILD, COMMANDS, DEFAULT_APP, HELP, MARK, NAMES, PAGE, RANKS_
                    HOST_SESSION, HOST_SESSION_MIN, HOST_CODE_LIFE, GUEST_CODE_LIFE, host_auth_ok,
                    host_signature_ok, sign_host, new_host_state, host_cleanup, host_code,
                    board_data_key, owner_tag, owner_of, open_text, put_host_session,
-                   open_host_session, seal_text, serve_sheets)
+                   open_host_session, seal_text, serve_sheets, gateway_url,
+                   clear_gateway_session)
 
 APP = DEFAULT_APP
 
@@ -1885,6 +1886,23 @@ check("diagnose: no card advice",
 check("diagnose: sheet private state",
       "scope: sheet" in diagnose_text({"10": players}, {}, "10", "2", APP, sheets={"2": (time.time(), sh)},
                                       sheet_hidden={"2"}), True)
+
+check("gateway: resume url adds the query",
+      gateway_url("wss://gateway-us-east1-b.discord.gg",
+                  "wss://gateway.discord.gg/?v=10&encoding=json"),
+      "wss://gateway-us-east1-b.discord.gg/?v=10&encoding=json")
+check("gateway: resume url with a slash adds the query",
+      gateway_url("wss://gateway-us-east1-b.discord.gg/", "wss://fallback"),
+      "wss://gateway-us-east1-b.discord.gg/?v=10&encoding=json")
+check("gateway: resume url keeps its query",
+      gateway_url("wss://resume.example/?v=10&encoding=json", "wss://fallback"),
+      "wss://resume.example/?v=10&encoding=json")
+check("gateway: empty resume url uses the fallback",
+      gateway_url("", "wss://fallback"), "wss://fallback")
+gateway_state = {"id": "sess-1", "url": "wss://resume.example", "seq": 42, "resume": True}
+clear_gateway_session(gateway_state)
+check("gateway: clear session removes resume data", gateway_state,
+      {"id": "", "url": "", "seq": None, "resume": False})
 
 reply = command_reply(board)
 check("the command answers with a message", reply["type"], 4)

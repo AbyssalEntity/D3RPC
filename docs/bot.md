@@ -342,10 +342,14 @@ Posts and keepalive
   Set keepalive = 300 in bot.txt or BOARD_KEEPALIVE on the host. A value below
   one minute is for tests only and the bot logs that. Discord's gateway
   heartbeat continues about every 41 seconds; a closed connection cancels it
-  at once, so a reconnect starts clean. Discord can ask for an immediate
-  heartbeat (OP 1), a reconnect (OP 7) or a new session (OP 9): the bot answers
-  OP 1 with the last sequence number (null before the first event) and waits
-  at most one second before reconnecting for OP 7 or OP 9.
+  at once. Discord can ask for an immediate heartbeat (OP 1), a reconnect
+  (OP 7) or an invalid session (OP 9). The bot answers OP 1 with the last
+  sequence number (null before the first event). After OP 7, or after OP 9
+  when Discord says the session can resume, it reconnects to the resume
+  address, sends RESUME (OP 6) with the session id and last sequence number,
+  and keeps its member state. OP 7 and OP 9 reconnects wait at most one second.
+  After OP 9 with no resume, it starts a new session with IDENTIFY. After a
+  lost connection, it waits the reconnect setting, then starts a new session.
 
 On a bot host
   A bot host runs the program, so your computer can stay off.

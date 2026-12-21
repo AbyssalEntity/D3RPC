@@ -156,6 +156,13 @@ must_not() { local id=$1 text=$2 why=$3; local l; l=$(line "$id"); [ -n "$l" ] |
 stamp=$(sha256sum "$here/board.py" | cut -c1-12)
 grep -q "^board: build $stamp$" "$work/bot.log" || fail "the startup log did not show the build stamp $stamp"
 grep -q 'IDENTIFY intents=259' "$work/fake.log" || fail "the bot did not ask for the three intents"
+grep -q 'RESUME conn=4 session_id=sess-3 seq=7 token=test' "$work/fake.log" || fail "the bot did not resume with the token, session id and last sequence number after OP 7"
+grep -q 'RESUME conn=5 session_id=sess-3 seq=8 token=test' "$work/fake.log" || fail "the bot did not resume with the token after a resumable OP 9"
+grep -q 'IDENTIFY intents=259 session=6' "$work/fake.log" || fail "the bot did not start a new session after a non-resumable OP 9"
+[ "$(grep -c 'board: resumed the Discord session' "$work/bot.log" || true)" -eq 2 ] || fail "the bot did not log both successful resumes"
+grep -q 'board: Discord sent a resumable invalid session; resuming' "$work/bot.log" || fail "a resumable OP 9 was not logged as a resume"
+grep -q 'SESSION 5' "$work/fake.log" || fail "the bot did not reconnect after a resumable OP 9"
+grep -q 'SESSION 6' "$work/fake.log" || fail "the bot did not reconnect after a non-resumable OP 9"
 grep -q 'are ready in server 10' "$work/bot.log" || fail "the bot did not register the commands"
 grep -q 'COMMANDS board,online,presence,diagnose,who,player,session,gear,skills,compare,privacy,forget-me,me,top,ranks,lfg,ping,invite,host,join,help' "$work/fake.log" || fail "the command list is wrong"
 grep -q 'board: 21 commands are ready in server 10' "$work/bot.log" || fail "the bot did not register 21 commands"
@@ -376,4 +383,4 @@ for secret in hostsecret sheetsecret PASS-SECRET-123; do
   fi
 done
 
-echo "bot wire test: ok, four gateway sessions with OP 1/7/9, proxy-aware sheet/public address, presence caller scope and member summary, forty-plus answers, twenty-one commands, saved cross-server hardcore and softcore ranks, gear, skills, compare, compact board, privacy hide/show and sheet scope, forget-me warning and confirm, session, diagnose, lfg open/list/close, help menu components, sheet status, build stamp, keepalive, heartbeat quiet across a reconnect, silent, private answers private, one bad option survived, leave and removal handled, status set, sheet endpoint keyed and 16 KB capped, host routes signed and keyed, session replace/stop/expiry, host_key and sheet_key kept apart, no secret in logs, player embeds v1 and v2 with class colour, stats, skills, gear marks and progress, no edits"
+echo "bot wire test: ok, six gateway sessions with OP 1/6/7/9 resume, proxy-aware sheet/public address, presence caller scope and member summary, forty-plus answers, twenty-one commands, saved cross-server hardcore and softcore ranks, gear, skills, compare, compact board, privacy hide/show and sheet scope, forget-me warning and confirm, session, diagnose, lfg open/list/close, help menu components, sheet status, build stamp, keepalive, heartbeat quiet across a reconnect, silent, private answers private, one bad option survived, leave and removal handled, status set, sheet endpoint keyed and 16 KB capped, host routes signed and keyed, session replace/stop/expiry, host_key and sheet_key kept apart, no secret in logs, player embeds v1 and v2 with class colour, stats, skills, gear marks and progress, no edits"
