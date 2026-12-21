@@ -1092,7 +1092,8 @@ async def host_checks():
               [True, True])
         stored = open_host_session(state, state["sessions"][sid])
         check("host start: default keeps passcode off the bot",
-              [stored.get("passcode"), stored.get("invites"), "upnp" in stored], ["", True, False])
+              [stored.get("passcode") == "", stored.get("invites"), "upnp" in stored],
+              [True, True, False])
         raw, headers = signed(start_body, key="wrong")
         reply = await client.post("/host/start", data=raw, headers=headers)
         check("host start: wrong host key 403", reply.status, 403)
@@ -1163,7 +1164,8 @@ async def host_checks():
         data4 = await reply.json()
         off_session = open_host_session(off_state, off_state["sessions"][data4["session"]])
         check("host start: invites off stores no passcode",
-              [reply.status, off_session["invites"], off_session["passcode"]], [200, False, ""])
+              [reply.status, off_session["invites"], off_session["passcode"] == ""],
+              [200, False, True])
         check("host start: invites off makes no join code",
               [data4.get("code"), len(off_state["host_codes"]), data4.get("code_expires")], ["", 0, 0])
         raw, headers = signed({"code": "ABC123", "owner": owner})
@@ -1181,8 +1183,8 @@ async def host_checks():
         pass_session = open_host_session(pass_state, pass_state["sessions"][data5["session"]])
         stored_pass = json.dumps(pass_state["sessions"], sort_keys=True)
         check("host start: passcode on stores the passcode only sealed",
-              [reply.status, pass_session["passcode"], "PASS-SECRET-123" in stored_pass],
-              [200, "PASS-SECRET-123", False])
+              [reply.status, pass_session["passcode"] == "PASS-SECRET-123",
+               "PASS-SECRET-123" in stored_pass], [200, True, False])
         pass_state["guest_codes"]["PASS99"] = {"session": data5["session"],
                                                 "owner": owner_tag("2"),
                                                 "expires": time.time() + GUEST_CODE_LIFE,
@@ -1191,7 +1193,7 @@ async def host_checks():
         reply = await pass_client.post("/host/join", data=raw, headers={"Content-Type": "application/json"})
         body5 = await reply.json()
         check("host join: passcode on returns the passcode",
-              [reply.status, body5.get("passcode")], [200, "PASS-SECRET-123"])
+              [reply.status, body5.get("passcode") == "PASS-SECRET-123"], [200, True])
 
     state = new_host_state(host_key="hostsecret", invites=True)
     put_host_session(state, "s1", {"owner": owner, "name": "My Server",
@@ -1259,8 +1261,8 @@ async def host_checks():
         check("host join: valid 200", reply.status, 200)
         check("host join: returns connection details without passcode",
               [data.get("name"), data.get("address"), data.get("port"), data.get("key"),
-               data.get("fingerprint"), data.get("passcode"), "passcode" in data],
-              ["My Server", "203.0.113.7", 41750, "A" * 64, "AAAA-BBBB-CCCC-DDDD", None, False])
+               data.get("fingerprint"), data.get("passcode") is None, "passcode" in data],
+              ["My Server", "203.0.113.7", 41750, "A" * 64, "AAAA-BBBB-CCCC-DDDD", True, False])
         state["guest_codes"]["LEGACY"] = {"session": "s1", "owner": owner_tag("2"),
                                            "expires": time.time() + GUEST_CODE_LIFE, "used": False}
         raw, headers = signed({"code": "LEGACY", "user": "2"})
