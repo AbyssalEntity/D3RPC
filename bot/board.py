@@ -2618,7 +2618,7 @@ def client_ip(request, trusted_proxy=""):
         return remote
     headers = getattr(request, "headers", None) or {}
     forwarded = str(headers.get("X-Forwarded-For") or "")
-    trusted_left = None
+    left_proxy = None
     for part in reversed(forwarded.split(",")):
         part = part.strip()
         if not part:
@@ -2629,14 +2629,14 @@ def client_ip(request, trusted_proxy=""):
             continue
         if not any(address in network for network in networks):
             return str(address)
-        trusted_left = str(address)
+        left_proxy = str(address)
     real = str(headers.get("X-Real-IP") or "").strip()
     if real:
         try:
             return str(ipaddress.ip_address(real))
         except ValueError:
             pass
-    return trusted_left or remote
+    return left_proxy or remote
 
 def sheet_app(sheets, key="", site=None, keys=None, rate=SHEET_RATE, user_rate=SHEET_USER_RATE,
               hidden=None, host_state=None, host_join_rate=HOST_JOIN_RATE,
