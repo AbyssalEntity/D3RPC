@@ -181,7 +181,8 @@ function New-ReleaseFixture {
     $python = Get-PythonExe
     $stage = Join-Path $work ("stage-" + [IO.Path]::GetFileName($Dist) + "-" + [Guid]::NewGuid().ToString("N"))
     $drop = Join-Path $stage "D3RPC"
-    foreach ($name in @("README.txt", "LICENSE", "NOTICE.txt")) {
+    Copy-File (Join-Path $root "docs\quick-start.md") (Join-Path $drop "README.txt")
+    foreach ($name in @("LICENSE", "NOTICE.txt")) {
         Copy-File (Join-Path $root $name) (Join-Path $drop $name)
     }
     Write-Text (Join-Path $drop "VERSION") ($Version + "`n")
