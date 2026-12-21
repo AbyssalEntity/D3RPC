@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "release": "0.4.74-1",
+  "release": "0.4.74-2",
   "parts": {
     "add-only": [
       "src/recomp/src/host/d3rpc_discord.inc",
