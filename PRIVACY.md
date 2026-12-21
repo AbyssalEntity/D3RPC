@@ -1,8 +1,25 @@
 # Privacy notice
 
+**Short version:** D3RPC runs on your computer. The mod sends nothing to the
+project owner. It talks to Discord on the same computer, and only sends a sheet
+when you set `sheet_url` and `sheet_key` in `saves/mods.txt`. The optional board
+bot is run by the person who hosts it and stores the data below.
+
+## On this page
+
+- [What the mod sends](#what-the-mod-sends)
+- [What the board bot stores](#what-the-board-bot-stores)
+- [Control your data](#control-your-data)
+- [Saved bot files](#saved-bot-files)
+- [Who can see a sheet](#who-can-see-a-sheet)
+- [Contact](#contact)
+
+## What the mod sends
+
 D3RPC runs on your computer. The mod sends nothing to the project owner. It
 talks to Discord on the same computer, and only sends a sheet when you set
-`sheet_url` and `sheet_key` in `saves/mods.txt`.
+`sheet_url` and `sheet_key` in `saves/mods.txt`. The sheet goes to the board
+bot that you or your server uses.
 
 ## What the board bot stores
 
@@ -57,16 +74,18 @@ hero names or host details.
   from a sheet-hidden member are ignored, so hidden sheet data stays deleted.
 - Removing the bot from a server removes that server's live cards from memory.
 
+## Saved bot files
+
 Server owners can delete `board_state.json` on the bot host to clear saved
 ranks, `board_state.sessions.json` to clear weekly session totals, and
 `board_state.privacy.json` beside them to clear opt-out records. Restart the bot
 after deleting those files. Deleting all three resets all saved bot data.
 
 Saved bot files are encrypted with ChaCha20-Poly1305 (key from `BOARD_DATA_KEY`,
-else the bot token). The bot never writes plaintext state files. Old plaintext files
-are still read, and the next load or save rewrites them encrypted. Keep that key
-stable: a different key makes the old files unreadable, so the bot keeps the old
-file as `.bad` and starts with empty state for that data.
+else the bot token). The bot never writes plaintext state files. Old plaintext
+files are still read, and the next load or save rewrites them encrypted. Keep
+that key stable: a different key makes the old files unreadable, so the bot keeps
+the old file as `.bad` and starts with empty state for that data.
 
 ## Who can see a sheet
 

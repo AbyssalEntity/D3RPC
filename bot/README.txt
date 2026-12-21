@@ -1,6 +1,23 @@
 D3RPC BOARD: A /board COMMAND THAT SAYS WHO IS PLAYING
 ======================================================
 
+CONTENTS
+  What it does
+  Where the code and the deploy zip live
+  What the commands show, and who sees it
+  When people leave
+  Add it to a server and use it
+  Commands
+  Run it on this computer
+  Check it without Discord
+  What the log prints
+  Why a card can be missing
+  It posts nothing on its own
+  Keepalive, in case a host stops idle bots
+  On a bot host
+  Deploy checklist
+  License
+
 What it does
   A member types /board in your server. The bot answers with the list:
 

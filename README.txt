@@ -10,6 +10,13 @@ D3RPC changes only what Discord shows while the game runs. It does not change
 items, cheats, levels, settings or save files. With Discord closed, the game
 plays as before.
 
+CONTENTS
+  What is in this zip
+  Quick start
+  Settings and help
+  Troubleshooting
+  License
+
 WHAT IS IN THIS ZIP
   README.txt        this quick start
   LICENSE           GNU GPL version 3 license text
@@ -22,31 +29,44 @@ WHAT IS IN THIS ZIP
   PATCHES.json      the add-only overlay list
   tools/            installer, overlay and helper tools for Linux and Windows
 
-INSTALL IN SHORT
-  Recommended first: use the one-line installer in INSTALL.md (or the release
-  notes) for your system. It downloads and checks the right release for you.
-  Use the manual files only if the one-line installer does not work: take
-  D3RPC-linux.zip or D3RPC-windows.zip from
-  https://github.com/AbyssalEntity/D3RPC/releases and use the installer:
-  tools/install.sh on Linux, or tools/install.ps1 / tools/install.cmd on Windows.
-  It adds the new files and the marked blocks to your NSD3Recomp folder, adds
-  missing settings lines to <data folder>/saves/mods.txt, and rebuilds only the
-  changed files automatically with the bundled Python and CMake when available.
-  Finish the NSD3Recomp setup first. You do not need to start the game or load a
-  hero before you install D3RPC; the installer makes the saves folder if a
-  finished setup does not have one. Keep the lines already in mods.txt. In the
-  game, the main settings are also on the Mods > D3RPC page. Start the game, load
-  a hero and enter a world. The Discord application 962491557716566056 already holds
-  every picture. D3RPC-assets.zip is optional and needed only for your own
-  Discord application. The optional board bot's source is in bot/ in the repository;
-  build its deploy file locally with bot/build.sh. It is not part of the release
-  files.
+QUICK START
+  1. Finish the NSD3Recomp setup first. You need:
+     - NSD3Recomp unpacked, with your own copy of the game.
+     - About 40 GB free for the setup, plus the build.
+     - Discord open and signed in on the same computer.
+     You do not need to start the game or load a hero before you install D3RPC.
 
-FULL STEPS, SETTINGS AND HELP
-  Installation, every setting, the optional bot sheet, buttons,
-  troubleshooting and picture keys are in INSTALL.md:
+  2. Install with the one-line installer (recommended).
+     Get the Linux or Windows command from INSTALL.md:
+     https://github.com/AbyssalEntity/D3RPC/blob/main/INSTALL.md#one-line-installer
+     It downloads the right release, checks it, adds the new files and marked
+     blocks, adds the missing settings lines and rebuilds only the changed
+     files. It makes <data folder>/saves when a finished setup has no saves
+     folder.
+
+  3. If the one-line installer does not work, use the manual method (fallback).
+     Download D3RPC-linux.zip or D3RPC-windows.zip from:
+     https://github.com/AbyssalEntity/D3RPC/releases
+     Unpack the zip, then follow the manual steps in INSTALL.md:
+     https://github.com/AbyssalEntity/D3RPC/blob/main/INSTALL.md#manual-install
+     The zip includes tools/install.sh for Linux and tools/install.ps1 or
+     tools/install.cmd for Windows. Keep the lines already in mods.txt.
+
+  4. Start the game, load a hero and enter a world.
+
+SETTINGS AND HELP
+  In the game, the main settings are on the Mods > D3RPC page.
+  The Discord application 962491557716566056 already holds every picture.
+  D3RPC-assets.zip is optional and needed only for your own Discord
+  application.
+  The optional board bot's source is in bot/ in the repository; build its
+  deploy file locally with bot/build.sh. It is not part of the release files.
+
+  Installation, every setting, the optional bot sheet, buttons and picture keys
+  are in INSTALL.md:
   https://github.com/AbyssalEntity/D3RPC/blob/main/INSTALL.md
 
+TROUBLESHOOTING
   If something does not work, run tools/doctor.sh (Windows: tools\doctor.cmd)
   and paste its report in an issue. It hides sheet_key; remove any bot token
   or secret first.

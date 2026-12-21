@@ -1,5 +1,8 @@
 # Security policy
 
+Use the newest D3RPC release. Report security problems in private, not in a public
+issue. Never put secrets in an issue, log, or screenshot.
+
 ## Supported versions
 
 Use the newest D3RPC release. Older releases do not get security fixes.

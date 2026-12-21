@@ -1,16 +1,22 @@
 # Support
 
-Read these first:
+## Start here
 
-- [INSTALL.md](INSTALL.md) for install, settings, and troubleshooting.
-- [docs/technical.md](docs/technical.md) for how the mod and updater work.
-- [bot/README.txt](bot/README.txt) for the optional board bot.
+1. Read [INSTALL.md](INSTALL.md) for install, settings, and troubleshooting.
+2. Read [docs/technical.md](docs/technical.md) for how the mod and updater work.
+3. Read [bot/README.txt](bot/README.txt) for the optional board bot.
 
-If something still fails, open an issue and use the matching issue template.
-Include the exact error lines, the NSD3Recomp release, the D3RPC release, and your
-system. Run `tools/doctor.sh` (Windows: `tools\doctor.cmd`) and paste its report.
+If something still fails:
 
-Remove these before you post:
+1. Run `tools/doctor.sh` on Linux or `tools\doctor.cmd` on Windows. Add the data
+   folder path if it does not find it.
+2. Open an issue and use the matching issue template.
+3. Paste the doctor report and include the exact error lines, the NSD3Recomp
+   release, the D3RPC release, and your system.
+
+The doctor report hides `sheet_key`. Remove any bot token or secret first.
+
+## Remove before you post
 
 - Discord bot token
 - `sheet_key` or `BOARD_SHEET_KEY`

@@ -11,14 +11,14 @@ Thanks for your help. Keep changes small and focused.
 
 ## Checks
 
-For bot changes:
+### Bot changes
 
 ```sh
 cd bot
 ./build.sh
 ```
 
-For mod, installer, and helper changes:
+### Mod, installer, and helper changes
 
 ```sh
 ./tests/run.sh ./src/recomp
