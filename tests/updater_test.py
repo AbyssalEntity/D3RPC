@@ -347,6 +347,8 @@ class ReleasePathsTests(unittest.TestCase):
     def test_package_tools_are_release_paths(self):
         for rel in ("tools/package.sh", "tools/make-zip.py"):
             self.assertIn(rel, updater.RELEASE_PATHS)
+        for rel in ("docs/quick-start.md", "docs/assets.md"):
+            self.assertIn(rel, updater.RELEASE_PATHS)
 
     def test_bot_source_is_not_a_release_path(self):
         self.assertNotIn("bot", updater.RELEASE_PATHS)

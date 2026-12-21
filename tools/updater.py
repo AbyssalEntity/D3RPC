@@ -44,7 +44,8 @@ RELEASE_PATHS = [
     "src/windows",
     "settings",
     "assets",
-    "README.txt",
+    "docs/quick-start.md",
+    "docs/assets.md",
     "LICENSE",
     "NOTICE.txt",
     "tools/check.sh",
@@ -63,7 +64,7 @@ RELEASE_PATHS = [
     "tools/make_manifest.py",
 ]
 MOD_CHANGE_PATHS = [p for p in RELEASE_PATHS if p != "VERSION"]
-INSTALL_URL = "https://github.com/AbyssalEntity/D3RPC/blob/main/INSTALL.md"
+INSTALL_URL = "https://github.com/AbyssalEntity/D3RPC/blob/main/docs/install.md"
 HIDDEN_PREFIX = "HIDDEN: "
 HIDDEN_MARK = "Hidden by the D3RPC updater."
 GIT_ENV = {

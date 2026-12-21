@@ -2,9 +2,9 @@
 
 ## Start here
 
-1. Read [INSTALL.md](INSTALL.md) for install, settings, and troubleshooting.
-2. Read [docs/technical.md](docs/technical.md) for how the mod and updater work.
-3. Read [bot/README.txt](bot/README.txt) for the optional board bot.
+1. Read the [install guide](install.md) for install, settings, and troubleshooting.
+2. Read [technical details](technical.md) for how the mod and updater work.
+3. Read the [bot guide](bot.md) for the optional board bot.
 
 If something still fails:
 

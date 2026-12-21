@@ -1,8 +1,8 @@
 D3RPC: the Windows Discord code
 ===============================
 
-host/discord.cpp here is the Windows version of
-src/recomp/src/host/d3rpc_discord.inc. The rest of the drop is the same on both
+`src/windows/host/discord.cpp` is the Windows version of
+`src/recomp/src/host/d3rpc_discord.inc`. The rest of the drop is the same on both
 systems.
 
 The two files do the same thing and speak the same protocol. They differ in the
@@ -16,7 +16,7 @@ player's own Discord is not.
 
 tools/package.sh puts this file into D3RPC-windows.zip as
 files/src/host/d3rpc_discord.inc, in place of the Linux file, and keeps the Linux
-one for D3RPC-linux.zip. tools/sync.py does not write this folder, so a sync with
+one for D3RPC-linux.zip. tools/sync.py does not write `src/windows`, so a sync with
 a new NSD3Recomp release never replaces it: check it after a release changes the
 other file (tools/compile-check.sh compiles both).
 

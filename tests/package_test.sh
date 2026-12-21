@@ -95,7 +95,7 @@ if not block_rels:
     problems.append("blocks has no block source files")
 
 want_version = read(os.path.join(root, "VERSION"))
-want_readme = read(os.path.join(root, "README.txt"))
+want_readme = read(os.path.join(root, "docs", "quick-start.md"))
 want_license = read(os.path.join(root, "LICENSE"))
 want_notice = read(os.path.join(root, "NOTICE.txt"))
 want_settings = read(os.path.join(root, "settings", "mods.txt"))
@@ -283,7 +283,7 @@ if os.path.isfile(assets_zip):
     for n in names:
         if n.lower().endswith((".png", ".jpg", ".jpeg")):
             problems.append("D3RPC-assets.zip holds an old picture: %s" % n)
-    if held.get("D3RPC-assets/README.txt") != read(os.path.join(assets_dir, "README.txt")):
+    if held.get("D3RPC-assets/README.txt") != read(os.path.join(root, "docs", "assets.md")):
         problems.append("D3RPC-assets.zip has the wrong README.txt")
     if held.get("D3RPC-assets/NOTICE.txt") != read(os.path.join(root, "NOTICE.txt")):
         problems.append("D3RPC-assets.zip has the wrong NOTICE.txt")

@@ -14,7 +14,8 @@ on:
       - src/windows/**
       - settings/**
       - assets/**
-      - README.txt
+      - docs/quick-start.md
+      - docs/assets.md
       - LICENSE
       - NOTICE.txt
       - tools/**

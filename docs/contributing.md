@@ -32,7 +32,7 @@ cd bot
 ```
 
 Some checks need a prepared `upstream/` and `decomp/` folder. See
-[docs/technical.md](docs/technical.md) for the full local steps.
+[technical details](technical.md) for the full local steps.
 
 ## Pull requests
 

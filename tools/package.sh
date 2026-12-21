@@ -28,7 +28,8 @@ stage_drop()
     local out=$1 system=$2 discord=$3 version
     mkdir -p "$out/settings" "$out/tools" "$out/files" "$out/blocks"
 
-    cp "$root/README.txt" "$root/LICENSE" "$root/NOTICE.txt" "$out/"
+    cp "$root/LICENSE" "$root/NOTICE.txt" "$out/"
+    cp "$root/docs/quick-start.md" "$out/README.txt"
     version=${D3RPC_RELEASE_VERSION:-$(tr -d '\r\n' < "$root/VERSION")}
     printf '%s\n' "$version" > "$out/VERSION"
     cp "$root/settings/mods.txt" "$out/settings/"
@@ -61,7 +62,8 @@ stage_drop()
 
 if [ "${D3RPC_SKIP_ASSETS:-0}" != "1" ] && compgen -G "$root/assets/diff_*.webp" > /dev/null; then
     mkdir -p "$dist/work/D3RPC-assets"
-    cp "$root"/assets/*.webp "$root/assets/README.txt" "$root/NOTICE.txt" "$dist/work/D3RPC-assets/"
+    cp "$root"/assets/*.webp "$root/NOTICE.txt" "$dist/work/D3RPC-assets/"
+    cp "$root/docs/assets.md" "$dist/work/D3RPC-assets/README.txt"
 fi
 
 : > "$dist/SHA256SUMS.txt"

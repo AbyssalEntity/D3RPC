@@ -3418,7 +3418,7 @@ def main():
     print("board: build %s" % BUILD, flush=True)
     cfg = read_config(args.config)
     if not cfg.get("token"):
-        print("board: set the token in %s, or set DISCORD_TOKEN (README.txt says how)" % args.config)
+        print("board: set the token in %s, or set DISCORD_TOKEN" % args.config)
         return 2
     try:
         asyncio.run(run(cfg))

@@ -9,8 +9,6 @@ Older releases do not get security fixes.
 
 ## Report a vulnerability
 
-Do not open a public issue for a security problem.
-
 Use GitHub's private vulnerability reporting:
 
 1. Open the repository on GitHub.

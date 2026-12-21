@@ -37,43 +37,33 @@ QUICK START
      You do not need to start the game or load a hero before you install D3RPC.
 
   2. Install with the one-line installer (recommended).
-     Get the Linux or Windows command from INSTALL.md:
-     https://github.com/AbyssalEntity/D3RPC/blob/main/INSTALL.md#one-line-installer
-     It downloads the right release, checks it, adds the new files and marked
-     blocks, adds the missing settings lines and rebuilds only the changed
-     files. It makes <data folder>/saves when a finished setup has no saves
-     folder.
+     Get the command from the install guide:
+     https://github.com/AbyssalEntity/D3RPC/blob/main/docs/install.md#one-line-installer
+     It checks the release, adds files, marked blocks and settings, and rebuilds
+     changed files. It makes <data folder>/saves if a finished setup has none.
 
-  3. If the one-line installer does not work, use the manual method (fallback).
+  3. If that does not work, use the manual method (fallback).
      Download D3RPC-linux.zip or D3RPC-windows.zip from:
      https://github.com/AbyssalEntity/D3RPC/releases
-     Unpack the zip, then follow the manual steps in INSTALL.md:
-     https://github.com/AbyssalEntity/D3RPC/blob/main/INSTALL.md#manual-install
-     The zip includes tools/install.sh for Linux and tools/install.ps1 or
-     tools/install.cmd for Windows. Keep the lines already in mods.txt.
+     Follow the manual steps:
+     https://github.com/AbyssalEntity/D3RPC/blob/main/docs/install.md#manual-install
 
   4. Start the game, load a hero and enter a world.
 
 SETTINGS AND HELP
-  In the game, the main settings are on the Mods > D3RPC page.
-  The Discord application 962491557716566056 already holds every picture.
-  D3RPC-assets.zip is optional and needed only for your own Discord
-  application.
-  The optional board bot's source is in bot/ in the repository; build its
-  deploy file locally with bot/build.sh. It is not part of the release files.
+  The main settings are on the in-game Mods > D3RPC page. The Discord
+  application 962491557716566056 already holds every picture; D3RPC-assets.zip
+  is only for your own application. The optional board bot source is in bot/;
+  build it with bot/build.sh.
 
-  Installation, every setting, the optional bot sheet, buttons and picture keys
-  are in INSTALL.md:
-  https://github.com/AbyssalEntity/D3RPC/blob/main/INSTALL.md
+  Install, settings, the bot sheet, buttons and picture keys:
+  https://github.com/AbyssalEntity/D3RPC/blob/main/docs/install.md
 
 TROUBLESHOOTING
   If something does not work, run tools/doctor.sh (Windows: tools\doctor.cmd)
-  and paste its report in an issue. It hides sheet_key; remove any bot token
-  or secret first.
-
-  The tools in tools/ need Python 3: the .sh wrappers are for Linux and the
-  .cmd wrappers are for Windows (they use the NSD3Recomp toolchain's Python).
-  After the one-line installer, the tools are in
+  and paste its report in an issue. It hides sheet_key; remove any bot token or
+  secret first. The tools need Python 3. The .sh wrappers are for Linux and the
+  .cmd wrappers for Windows. After the one-line installer, they are in
   <data folder>/d3rpc-installer/drop/tools/.
 
 LICENSE
