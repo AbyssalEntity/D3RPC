@@ -12,6 +12,9 @@ D3RPC changes what Discord shows on your profile while the game runs. Nothing
 else: no items, no cheats, no levels, no settings, no save files. With Discord
 closed, the game plays as before.
 
+**Will it get me banned?** D3RPC only reads game state and sets your Discord
+profile card. It does not change items, saves, gameplay, or network play.
+
 ## On this page
 
 - [What it shows](#what-it-shows)
@@ -97,8 +100,9 @@ The [install guide](docs/install.md) has the full guide:
   difficulty names in your language.
 - [The sheet for the bot](docs/install.md#the-sheet-for-the-bot): optional stats,
   gear, skills and session data for the board bot.
-- [Host join codes](docs/install.md#host-join-codes): share an online server with
-  a one-time game code.
+- [Host join codes](docs/install.md#host-join-codes): reserved settings for a
+  later NSD3Recomp build with the server-host and bot-join menus; v0.4.74 does
+  not call them yet.
 - [Buttons on the card](docs/install.md#buttons-on-the-card): up to two links
   under the Discord card.
 - [Helper tools](docs/install.md#helper-tools): check, doctor, settings and
@@ -113,7 +117,7 @@ Windows wrapper uses the NSD3Recomp toolchain's Python) and read the
 [troubleshooting table](docs/install.md#if-it-does-not-work). After the one-line
 installer, the tools are in `<data folder>/d3rpc-installer/drop/tools/`. Remove
 any bot token or secret before you post the report in an issue. The report hides
-`sheet_key`.
+`sheet_key` and `host_key`.
 
 ## The board bot
 
@@ -128,9 +132,9 @@ versions 1 and 2 and newer 2-compatible sheets, so a mod update needs no new bot
 
 For how the drop works and how it follows NSD3Recomp releases, read
 [technical details](docs/technical.md). For support, see
-[support](docs/support.md). For bot data, see [privacy notice](docs/privacy.md).
-For security reports, see [security policy](docs/security.md). For developer
-checks, see [contributing](docs/contributing.md).
+[support](docs/SUPPORT.md). For bot data, see [privacy notice](docs/privacy.md).
+For security reports, see [security policy](docs/SECURITY.md). For developer
+checks, see [contributing](docs/CONTRIBUTING.md).
 
 ## License and notices
 

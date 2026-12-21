@@ -369,6 +369,7 @@ grep -q 'server 20 is gone' "$work/bot.log" || fail "the bot kept a server it wa
 
 [ "$(grep -c 'KEEPALIVE token' "$work/fake.log" || true)" -ge 2 ] || fail "fewer than two keepalive steps"
 grep -q 'board: keepalive, up ' "$work/bot.log" || fail "the keepalive line has no uptime"
+grep -q 'board: shutting down' "$work/bot.log" || fail "SIGTERM did not shut the bot down cleanly"
 
 if grep -q 'PATCH' "$work/fake.log"; then fail "the bot edited a message; it must not"; fi
 
@@ -383,4 +384,4 @@ for secret in hostsecret sheetsecret PASS-SECRET-123; do
   fi
 done
 
-echo "bot wire test: ok, six gateway sessions with OP 1/6/7/9 resume, proxy-aware sheet/public address, presence caller scope and member summary, forty-plus answers, twenty-one commands, saved cross-server hardcore and softcore ranks, gear, skills, compare, compact board, privacy hide/show and sheet scope, forget-me warning and confirm, session, diagnose, lfg open/list/close, help menu components, sheet status, build stamp, keepalive, heartbeat quiet across a reconnect, silent, private answers private, one bad option survived, leave and removal handled, status set, sheet endpoint keyed and 16 KB capped, host routes signed and keyed, session replace/stop/expiry, host_key and sheet_key kept apart, no secret in logs, player embeds v1 and v2 with class colour, stats, skills, gear marks and progress, no edits"
+echo "bot wire test: ok, six gateway sessions with OP 1/6/7/9 resume and clean SIGTERM shutdown, proxy-aware sheet/public address, presence caller scope and member summary, forty-plus answers, twenty-one commands, saved cross-server hardcore and softcore ranks, gear, skills, compare, compact board, privacy hide/show and sheet scope, forget-me warning and confirm, session, diagnose, lfg open/list/close, help menu components, sheet status, build stamp, keepalive, heartbeat quiet across a reconnect, silent, private answers private, one bad option survived, leave and removal handled, status set, sheet endpoint keyed and 16 KB capped, host routes signed and keyed, session replace/stop/expiry, host_key and sheet_key kept apart, no secret in logs, player embeds v1 and v2 with class colour, stats, skills, gear marks and progress, no edits"

@@ -40,7 +40,7 @@ Options:
                        SHA256SUMS.txt (offline use)
   --zip FILE           one release zip; SHA256SUMS.txt must be beside it or in
                        --release-dir
-  --version TAG        release tag to download (default: latest)
+  --version TAG        release tag to download (default: latest for your NSD3Recomp)
   --system linux|windows  which drop zip to use (default: from uname)
   --skip-version-check ignore a missing or different NSD3Recomp version
   --dry-run            show what would change, without writing files
@@ -195,15 +195,74 @@ find_recomp() {
     recomp=${found[0]}
 }
 
-fetch_url() {
+try_fetch_url() {
     local url=$1 out=$2
     if command -v curl >/dev/null 2>&1; then
-        curl -fsSL --retry 2 -o "$out" "$url" || die "download failed: $url (is the repository public yet?)"
+        curl -fsSL --retry 2 --retry-delay 2 --connect-timeout 15 --max-time 300 -o "$out" "$url"
     elif command -v wget >/dev/null 2>&1; then
-        wget -q -O "$out" "$url" || die "download failed: $url (is the repository public yet?)"
+        wget -q --timeout=30 --tries=2 -O "$out" "$url"
     else
-        die "need curl or wget to download $url"
+        return 1
     fi
+}
+
+fetch_url() {
+    local url=$1 out=$2
+    try_fetch_url "$url" "$out" || die "download failed: $url (is the repository public yet?)"
+}
+
+recomp_base_version() {
+    local dir=$1 rel_file first
+    rel_file="$dir/release.txt"
+    [ -f "$rel_file" ] || return 0
+    first=$(head -n 1 "$rel_file" | tr -d '\r')
+    if [[ "$first" =~ ^NSD3Recomp[[:space:]]+v?([0-9]+\.[0-9]+\.[0-9]+) ]]; then
+        printf '%s\n' "${BASH_REMATCH[1]}"
+    fi
+}
+
+find_matching_tag() {
+    local have=$1 dir=$2 json="$2/releases.json" py tag
+    if [ -n "${D3RPC_RELEASES_JSON:-}" ] && [ -f "$D3RPC_RELEASES_JSON" ]; then
+        cp "$D3RPC_RELEASES_JSON" "$json" || return 1
+    elif ! try_fetch_url "${D3RPC_GITHUB_API:-https://api.github.com}/repos/$repo_slug/releases?per_page=100" "$json"; then
+        return 1
+    fi
+    py=$(find_python) || return 1
+    tag=$("$py" - "$json" "$have" 2>/dev/null <<'PY'
+import json
+import re
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        data = json.load(f)
+except Exception:
+    sys.exit(2)
+if isinstance(data, dict):
+    data = data.get("releases")
+if not isinstance(data, list):
+    sys.exit(2)
+best = None
+for item in data:
+    if not isinstance(item, dict) or item.get("draft") or item.get("prerelease"):
+        continue
+    name = item.get("tag_name")
+    if not isinstance(name, str):
+        continue
+    m = re.match(r"^v?(\d+\.\d+\.\d+)-(\d+)$", name)
+    if not m or m.group(1) != sys.argv[2]:
+        continue
+    n = int(m.group(2))
+    if best is None or n > best[0]:
+        best = (n, name)
+if best is None:
+    sys.exit(1)
+print(best[1])
+PY
+    ) || return 1
+    [ -n "$tag" ] || return 1
+    printf '%s\n' "$tag"
 }
 
 find_python() {
@@ -450,6 +509,38 @@ resolve_release() {
     fetch_url "$download_base/$want_zip" "$zip_path"
 }
 
+refresh_matching_release() {
+    local release_version base have tag
+    [ -n "$zip_file" ] && return 0
+    [ -n "$release_dir" ] && return 0
+    [ -f "$drop/VERSION" ] || return 0
+    release_version=$(tr -d '\r\n' < "$drop/VERSION")
+    [ -n "$release_version" ] || return 0
+    [ "$skip_version_check" = 1 ] && return 0
+    have=$(recomp_base_version "$recomp")
+    [ -n "$have" ] || return 0
+    base=${release_version%-*}
+    [ "$base" != "$have" ] || return 0
+    if ! tag=$(find_matching_tag "$have" "$tmp"); then
+        if [ "$version_given" = 1 ]; then
+            die "D3RPC $release_version is for NSD3Recomp v$base, but $recomp has NSD3Recomp v$have, and no matching D3RPC release tag was found for v$have; update NSD3Recomp first."
+        fi
+        die "D3RPC $release_version is for NSD3Recomp v$base, but $recomp has NSD3Recomp v$have. No matching D3RPC release tag was found for v$have; update NSD3Recomp first."
+    fi
+    if [ "$version_given" = 1 ]; then
+        die "D3RPC $release_version is for NSD3Recomp v$base, but $recomp has NSD3Recomp v$have. Use --version $tag or update NSD3Recomp first."
+    fi
+    say "D3RPC $release_version is for NSD3Recomp v$base; downloading D3RPC $tag for NSD3Recomp v$have..."
+    version=$tag
+    rm -rf "$tmp/unpack" "$zip_path" "$sums_path" 2>/dev/null || true
+    zip_sum_ok=0
+    resolve_release
+    verify_zip_sum "$zip_path" "$sums_path"
+    extract_zip "$zip_path" "$tmp/unpack"
+    drop="$tmp/unpack/D3RPC"
+    [ -d "$drop" ] || die "release zip has no D3RPC folder"
+}
+
 find_cmake() {
     local bundled
     for bundled in "$recomp/toolchain/cmake/bin/cmake" "$recomp/toolchain/cmake/bin/cmake.exe"; do
@@ -636,6 +727,7 @@ verify_zip_sum "$zip_path" "$sums_path"
 extract_zip "$zip_path" "$tmp/unpack"
 drop="$tmp/unpack/D3RPC"
 [ -d "$drop" ] || die "release zip has no D3RPC folder"
+refresh_matching_release
 if [ -f "$drop/tools/d3_data.py" ]; then
     data_module="$drop/tools/d3_data.py"
 fi

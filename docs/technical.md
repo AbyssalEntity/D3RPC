@@ -10,8 +10,9 @@ In short, D3RPC has four parts:
   without replacing whole files.
 - The **Discord presence** sends the player's area, class, level, difficulty and
   progress to the Discord program on the same computer.
-- The **optional sheet and host join codes** send extra data over HTTPS to the
-  D3RPC board bot, and only when the player sets the matching lines in `mods.txt`.
+- The **optional sheet** sends extra data over HTTPS to the D3RPC board bot,
+  and only when the player sets the matching lines in `mods.txt`. The **host
+  join code client** is included, but NSD3Recomp v0.4.74 does not call it yet.
 - The **updater** follows new NSD3Recomp releases, syncs the drop, runs the checks
   and publishes a new D3RPC release.
 
@@ -59,7 +60,7 @@ mod's edit conflict with an anchor or a recorded hash, it stops and changes no f
 | `src/mods/d3rpc_options.h` | the rows on the in-game Mods > D3RPC page |
 | `src/mods/d3rpc_presence.inc` | reads the area, act, class, level, Paragon, experience, party and difficulty from the game; builds the sheet |
 | `src/mods/host_session.h` | the host-session client API: start, stop, heartbeat, join, configured, active and poll |
-| `src/mods/host_session.cpp` | the host-session client: signs host routes with `host_key` and posts them through `sheet_post.h`; the server host and online menu call it |
+| `src/mods/host_session.cpp` | the host-session client: signs host routes with `host_key` and posts them through `sheet_post.h`; no upstream menu calls it in v0.4.74 |
 
 ### Shared files and marked blocks
 
@@ -154,8 +155,9 @@ stats, affixes, tooltips or save files.
 ### Sheet versions and the bot contract
 
 Sheet v2 keeps every v1 field and adds optional fields: class, level, Paragon,
-Hardcore, season, play time, currency (gold and blood shards), session counts
-(monsters, elites, gold picked up), stats (attack speed, crit chance and
+Hardcore, season, Greater Rift tier and progress (`rift_tier` 0 to 150,
+`rift_progress` 0 to 100), play time, currency (gold and blood shards), session
+counts (monsters, elites, gold picked up), stats (attack speed, crit chance and
 damage, cooldown reduction, area damage, life, armor, all resistance), skills (up
 to six active skills with runes and four passives), and item quality, ancient and
 primal flags. Missing or unusable values are left out; every text passes the same
@@ -207,13 +209,16 @@ system HTTP library. The address must be `https://`, except `http://` for
 
 The optional host-join path does not change NSD3Recomp's online protocol. It
 registers an existing host server with the board bot and returns its address,
-port and passcode to a guest. Deploy the bot before the mod, and rebuild
-`d3rpc-board.zip` with `bot/build.sh`. `D3ModPresenceUpdate` calls
-`d3_host_session_poll()`; the server host and online menu call
-`d3_host_session_start` and `d3_host_session_join` (`src/mods/host_session.cpp`).
-The routes and client have tests (`bot/bot_wire_test.sh`,
-`tests/host_session_test.sh`). See [install guide](install.md#host-join-codes) for
-player steps.
+port and passcode to a guest. The client functions
+(`d3_host_session_start`, `d3_host_session_join` in
+`src/mods/host_session.cpp`) and the bot routes exist and have tests
+(`bot/bot_wire_test.sh`, `tests/host_session_test.sh`). However, upstream
+NSD3Recomp v0.4.74 has no server-host or bot-join menu hooks and no call sites
+for those functions; `D3ModPresenceUpdate` calls only
+`d3_host_session_poll()`, which does nothing. The menu is not wired in v0.4.74.
+The `host_` settings and the bot `/host` and `/join` commands are ready for a
+later game build with those menus. See
+[install guide](install.md#host-join-codes).
 
 ### Session rules and request signing
 
@@ -356,6 +361,13 @@ to `main` that changes release files or the workflow, and by hand from Actions.
   (and `hide_reason`). Transient network or push failures fail without pausing,
   so the next run retries.
 
+### Other checks
+
+`.github/workflows/checks.yml` runs other checks on pull requests and pushes to
+`main` that touch code, tools, settings, tests or docs. It runs the bot, docs
+link, helper tool, doctor, installer, package, manifest sync and overlay tests.
+It does not publish a release.
+
 ### What the workflow builds
 
 The workflow builds zips in a temporary folder and attaches them to the GitHub
@@ -382,6 +394,7 @@ folders in `upstream/` and `decomp/`:
 python3 tools/sync.py --tree upstream --decomp decomp   # updates src/recomp/ and PATCHES.json
 PYTHONDONTWRITEBYTECODE=1 python3 tests/sync_test.py
 PYTHONDONTWRITEBYTECODE=1 python3 tests/overlay_test.py
+PYTHONDONTWRITEBYTECODE=1 python3 tests/docs_test.py
 PYTHONDONTWRITEBYTECODE=1 python3 tests/updater_test.py
 PYTHONDONTWRITEBYTECODE=1 python3 tests/updater_e2e_test.py
 export D3RPC_UPSTREAM=$PWD/upstream   # upstream NSD3Recomp source, for its compat header
@@ -439,13 +452,18 @@ listed under [Run the release checks yourself](#run-the-release-checks-yourself)
   `tests/sync_test.py`, `updater_test.py`, `updater_e2e_test.py`,
   `doctor_test.sh` and `socket_fail_test.sh` cover sync, releases, doctor and
   connect errors. `tests/tools_test.sh` checks helper tools through Linux
-  wrappers (settings, secrets, CRLF, duplicate keys).
+  wrappers: settings, secrets, CRLF, duplicate keys, the settings check rules,
+  version and hash reports, and installer release matching.
+- `tests/docs_test.py` checks local Markdown links and heading anchors in
+  `README.md` and `docs/*.md`.
 
 ### Installer and overlay behavior
 
 `tools/install.sh` (Linux), `tools/install.ps1` and `tools/install.cmd` (Windows)
 check `SHA256SUMS.txt` and `MANIFEST.txt`, compare the drop `VERSION` base with
-`<recomp>/release.txt`, then run `tools/overlay.py apply`. They use
+`<recomp>/release.txt` (with `latest`, a mismatch downloads the newest released
+D3RPC tag for the local NSD3Recomp version; `--version` / `-Version` pins one),
+then run `tools/overlay.py apply`. They use
 `<recomp>/toolchain` Python and CMake, verify the zip with the system hash tool
 when `d3_data.py` is absent, and take `tools/d3_data.py` from the verified zip,
 so a piped install needs no checkout. The overlay checks every anchor, block
@@ -476,8 +494,9 @@ Both release zips carry `tools/install.sh`; the Windows zip also carries
 `tools/install.ps1` and `tools/install.cmd`. `tests/install_test.sh` covers install,
 idempotent rerun, upgrade, repair, uninstall, wrong version, bad checksum, missing
 paths, `--zip`, piped uninstall, broken manifests, kept local settings, a missing
-anchor stopping before changes, auto-find, saves-folder creation and dry-run
-safety. `tests/overlay_test.py` covers manifest validation, dry-run,
+anchor stopping before changes, auto-find, saves-folder creation, dry-run
+safety and matching release selection with a pinned version. `tests/overlay_test.py`
+covers manifest validation, dry-run,
 conflict-before-write, updates, hash-checked uninstall and the release manifest.
 
 ## License

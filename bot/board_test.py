@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 import asyncio
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -30,7 +32,8 @@ from board import (BUILD, COMMANDS, DEFAULT_APP, HELP, MARK, NAMES, PAGE, RANKS_
                    host_signature_ok, sign_host, new_host_state, host_cleanup, host_code,
                    board_data_key, owner_tag, owner_of, open_text, put_host_session,
                    open_host_session, seal_text, serve_sheets, gateway_url,
-                   clear_gateway_session)
+                   clear_gateway_session, PRIVACY_MAX, gateway_close_hint, log_save_failure,
+                   sheet_progress_text, _chacha20_block, _aead_seal, _aead_open)
 
 APP = DEFAULT_APP
 
@@ -430,6 +433,36 @@ check("crypto: wrong key gives no text",
 _sealed_hello = seal_text("hello", "key", "label")
 _bad_hello = ("B" if _sealed_hello[0] != "B" else "C") + _sealed_hello[1:]
 check("crypto: a changed byte gives no text", open_text(_bad_hello, "key", "label"), None)
+check("crypto: RFC 8439 ChaCha20 block vector",
+      _chacha20_block(bytes(range(32)), 1, bytes.fromhex("000000090000004a00000000")).hex(),
+      "10f1e7e4d13b5915500fdd1fa32071c4c7d1f4c733c068030422aa9ac3d46c4e"
+      "d2826446079faa0914c2d705d98b02a2b5129cd1de164eb9cbd083e8a2503c4e")
+_rfc_key = bytes(range(0x80, 0xA0))
+_rfc_nonce = bytes.fromhex("070000004041424344454647")
+_rfc_aad = bytes.fromhex("50515253c0c1c2c3c4c5c6c7")
+_rfc_plain = (b"Ladies and Gentlemen of the class of '99: If I could offer you "
+              b"only one tip for the future, sunscreen would be it.")
+_rfc_sealed = bytes.fromhex(
+    "d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d6"
+    "3dbea45e8ca9671282fafb69da92728b1a71de0a9e060b2905d6a5b67ecd3b36"
+    "92ddbd7f2d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc"
+    "3ff4def08e4b7a9de576d26586cec64b6116"
+    "1ae10b594f09e26a7e902ecbd0600691")
+check("crypto: RFC 8439 ChaCha20-Poly1305 AEAD vector",
+      _aead_seal(_rfc_key, _rfc_nonce, _rfc_plain, _rfc_aad), _rfc_sealed)
+check("crypto: RFC 8439 AEAD open returns the plaintext",
+      _aead_open(_rfc_key, _rfc_nonce, _rfc_sealed, _rfc_aad), _rfc_plain)
+check("crypto: RFC 8439 AEAD open rejects a changed tag",
+      _aead_open(_rfc_key, _rfc_nonce, _rfc_sealed[:-1] + bytes([_rfc_sealed[-1] ^ 1]),
+                 _rfc_aad), None)
+_save_buf = io.StringIO()
+with contextlib.redirect_stdout(_save_buf):
+    _save_first = log_save_failure(("test", "throttle"), "board: cannot save the test file (x)", now=100)
+    _save_second = log_save_failure(("test", "throttle"), "board: cannot save the test file (x)", now=130)
+    _save_third = log_save_failure(("test", "throttle"), "board: cannot save the test file (x)", now=161)
+check("save log: repeated failures are throttled",
+      [_save_first, _save_second, _save_third, _save_buf.getvalue().count("cannot save")],
+      [True, False, True, 2])
 check("privacy: forget ranks for one user",
       forget_ranks({"2:h": {}, "2:s": {}, "1:s": {}}, "2"), True)
 check("privacy: hidden member text",
@@ -508,6 +541,28 @@ check("sheet v2: wrong fields are left out without breaking the card",
 check("sheet v2: no v2 keys on a broken optional field",
       [key for key in ("class", "level", "paragon", "hardcore", "season", "played_seconds",
                        "deaths", "currency", "session") if key in bad_v2], [])
+check("sheet v2: rift tier and progress are kept",
+      [sheet_of({"v": 2, "user": "2", "rift_tier": 120, "rift_progress": 63}).get("rift_tier"),
+       sheet_of({"v": 2, "user": "2", "rift_tier": 120, "rift_progress": 63}).get("rift_progress")],
+      [120, 63])
+check("sheet v2: zero rift fields are kept as zero",
+      [sheet_of({"v": 2, "user": "2", "rift_tier": 0, "rift_progress": 0}).get("rift_tier"),
+       sheet_of({"v": 2, "user": "2", "rift_tier": 0, "rift_progress": 0}).get("rift_progress")],
+      [0, 0])
+check("sheet v2: out of range rift fields are dropped",
+      [sheet_of({"v": 2, "user": "2", "rift_tier": 151, "rift_progress": 101}).get("rift_tier"),
+       sheet_of({"v": 2, "user": "2", "rift_tier": 151, "rift_progress": 101}).get("rift_progress")],
+      [None, None])
+check("sheet v2: bad type rift fields are dropped",
+      [sheet_of({"v": 2, "user": "2", "rift_tier": True,
+                 "rift_progress": "50"}).get("rift_tier"),
+       sheet_of({"v": 2, "user": "2", "rift_tier": True,
+                 "rift_progress": "50"}).get("rift_progress")], [None, None])
+check("sheet v1: rift fields are dropped",
+      "rift_tier" in sheet_of({"v": 1, "user": "2", "rift_tier": 120}), False)
+check("sheet v2: rift fields in the progress line",
+      "Greater Rift 120 (63%)" in sheet_progress_text(
+          {"v": 2, "rift_tier": 120, "rift_progress": 63}), True)
 capped_v2 = sheet_of({"v": 2, "user": "2", "skills": {
     "active": [{"name": "A%d" % n} for n in range(9)],
     "passive": ["P%d" % n for n in range(7)]}})
@@ -748,8 +803,8 @@ check("ranks: one record per user across servers", len(ranks), 3)
 hard_ranks = ranks_text(ranks, True)
 check("ranks: hardcore title", hard_ranks.splitlines()[0],
       "🏅 **Diablo III — Hardcore ranks**")
-check("ranks: hardcore row", hard_ranks.splitlines()[2],
-      "🏅 1. **Tide** — Barbarian · LVL 70 · Paragon 812 · GR 87")
+check("ranks: hardcore row", ranks_text(ranks, True, now=800).splitlines()[2],
+      "🏅 1. **Tide** — Barbarian · LVL 70 · Paragon 812 · GR 87 · last seen 5m 0s ago")
 check("ranks: hardcore excludes softcore", "Arno" in hard_ranks, False)
 soft_ranks = ranks_text(ranks, False)
 check("ranks: softcore sorted by Paragon then level",
@@ -792,6 +847,35 @@ check("ranks: class filter",
       ["Kit" in ranks_text(ranks, False, wanted_class="Monk"),
        "Arno" in ranks_text(ranks, False, wanted_class="Monk")], [True, False])
 check("ranks: hidden member left out", "Tide" in ranks_text(ranks, True, hidden={"2"}), False)
+saved_fallback = {"2:h": {"name": "Tide", "class": "Barbarian", "level": 70, "paragon": 812,
+                          "hardcore": True, "season": 34, "rift_best": 87, "rift_last": 85,
+                          "last_seen": 900}}
+offline_live = {"10": {"1": players["1"], "4": players["4"]}}
+check("who: offline saved rank fallback",
+      who_text(offline_live, {"10": {"2": "Tide"}}, "10", "2", ranks=saved_fallback, now=1000),
+      "👤 **Tide** — saved: Barbarian · LVL 70 · Paragon 812 · HC · S34 · GR 87 · "
+      "last seen 1m 40s ago")
+check("who: saved fallback notes a member away from the server",
+      who_text(offline_live, {}, "10", "2", ranks=saved_fallback, now=1000).endswith(
+          "(not in this server now)"), True)
+offline_player = player_text(offline_live, {"10": {"2": "Tide"}}, "10", "2",
+                             ranks=saved_fallback, now=1000)
+check("player: offline saved rank fallback",
+      ["Diablo III — Tide" in offline_player,
+       "**Class** — Barbarian" in offline_player,
+       "**Best Greater Rift** — 87" in offline_player,
+       "**Last seen** — 1m 40s ago" in offline_player,
+       "Saved rank record only; no fresh sheet" in offline_player,
+       "**Damage**" in offline_player], [True, True, True, True, True, False])
+offline_compare = compare_text(offline_live, {}, "10", "1", "2", APP,
+                               ranks=saved_fallback, now=1000)
+check("compare: offline saved rank fallback",
+      ["**Arno**" in offline_compare,
+       "**Tide** — saved: Barbarian · LVL 70 · Paragon 812 · HC · S34 · GR 87" in offline_compare,
+       "last seen 1m 40s ago" in offline_compare], [True, True, True])
+check("compare: hidden saved member stays private",
+      "saved:" in compare_text(offline_live, {}, "10", "1", "2", APP, ranks=saved_fallback,
+                               hidden={"2"}), False)
 check("top: sheet sort names the key",
       top_text(players, "damage", sheets=v2_sheets).splitlines()[0],
       "🏆 **Diablo III — by damage**")
@@ -970,6 +1054,10 @@ for mode in (True, False):
     note_ok = ("top %d of 60 players" % shown) in shown_text if shown < 60 else "_60 players_" in shown_text
     check("length: /ranks stays under 2000 with 120 players (%s)" % ("hardcore" if mode else "softcore"),
           len(shown_text) < 2000 and note_ok, True)
+_top_many = top_text(many)
+check("top: cut list shows the shown and total count",
+      [any("showing " in line and " of 120" in line for line in _top_many.splitlines()),
+       len(_top_many) < 2000], [True, True])
 
 async def endpoint_checks():
     from aiohttp.test_utils import TestClient, TestServer
@@ -1368,6 +1456,8 @@ async def host_checks():
     check("join command: creates one guest code", len(guest_codes), 1)
     guest = guest_codes[0]
     check("join command: guest code in reply", guest in content, True)
+    check("join command: says the game menu is not in this release yet",
+          "NSD3Recomp v0.4.74" in content, True)
     session2 = Session()
     await dispatch(session2, "", interaction("host", [], user="123456789012345678"),
                    {}, {}, APP, host_state=state)
@@ -1382,10 +1472,12 @@ async def host_checks():
         raw, headers = signed({"code": guest, "owner": owner_tag("999")})
         reply = await client.post("/host/join", data=raw, headers={"Content-Type": "application/json"})
         check("host join: wrong owner 403", reply.status, 403)
+        check("host join: error reply is no-store", reply.headers.get("Cache-Control"), "no-store")
         raw, headers = signed({"code": guest, "owner": owner_tag("2")})
         reply = await client.post("/host/join", data=raw, headers={"Content-Type": "application/json"})
         data = await reply.json()
         check("host join: valid 200", reply.status, 200)
+        check("host join: valid reply is no-store", reply.headers.get("Cache-Control"), "no-store")
         check("host join: returns connection details without passcode",
               [data.get("name"), data.get("address"), data.get("port"), data.get("key"),
                data.get("fingerprint"), data.get("passcode") is None, "passcode" in data],
@@ -1410,6 +1502,8 @@ async def host_checks():
             raw, headers = signed({"code": "NOPE99", "owner": owner_tag("2")})
             reply = await client.post("/host/join", data=raw, headers={"Content-Type": "application/json"})
         check("host join: rate limit 429", reply.status, 429)
+        check("host join: rate limit reply is no-store", reply.headers.get("Cache-Control"),
+              "no-store")
 
     state["host_codes"]["OLD123"] = {"session": "s1", "expires": time.time() - 1}
     session3 = Session()
@@ -1501,6 +1595,39 @@ async def privacy_checks():
         check("privacy: forget-me with confirm drops data and hides again",
               ["2" in live["10"], "2" in live_sheets, "2:h" in live_ranks,
                "2" in hidden, status["count"]], [False, False, False, True, 1])
+        lfg_state = new_host_state(host_key="hostsecret", invites=True)
+        put_host_session(lfg_state, "s1", {"owner": owner_tag("2"), "name": "Mine",
+                                           "address": "203.0.113.7", "port": 41750,
+                                           "key": "A" * 64, "fingerprint": "AAAA-BBBB-CCCC-DDDD",
+                                           "invites": True, "passcode": "",
+                                           "started": time.time(), "last": time.time()})
+        lfg_state["host_codes"]["K7M2Q9"] = {"session": "s1",
+                                                "expires": time.time() + HOST_CODE_LIFE}
+        lfg_state["host_shares"]["s1"] = {"guild_id": "10", "owner": owner_tag("2"),
+                                           "code": "K7M2Q9",
+                                           "expires": time.time() + HOST_CODE_LIFE}
+        lfg_state["lfg"]["10"] = {"2": {"name": "Tide", "class": "", "mode": "",
+                                          "tier": 0, "note": "",
+                                          "expires": time.time() + LFG_LIFE}}
+        weekly2 = {"2": {"week": week_key(), "monsters": 1, "elites": 0, "gold": 0,
+                          "last_seen": int(time.time())}}
+        sheet_hidden2 = {"2"}
+        hidden2 = set()
+        live_ranks["2:s"] = {"name": "Tide", "class": "Barbarian", "level": 70,
+                              "paragon": 812, "hardcore": False, "last_seen": 1}
+        await dispatch(Session(), "", interaction("forget-me", [{"name": "confirm", "value": True}]),
+                       {}, {}, APP, sheets=live_sheets, ranks=live_ranks,
+                       state_path=state_path, hidden=hidden2, host_state=lfg_state,
+                       storage_key="state-secret", sheet_hidden=sheet_hidden2,
+                       sessions_live={}, sessions_week=weekly2)
+        check("privacy: forget-me clears lfg, host share, ranks, weekly totals and sheet flag",
+              ["2" in lfg_state["lfg"].get("10", {}), "s1" in lfg_state["host_shares"],
+               "2:s" in live_ranks, "2" in weekly2, "2" in sheet_hidden2, "2" in hidden2],
+              [False, False, False, False, False, True])
+        with tempfile.TemporaryDirectory() as cap_tmp:
+            over_cap = {"%d" % n for n in range(PRIVACY_MAX + 1)}
+            check("privacy: save over the cap is refused",
+                  save_privacy(over_cap, os.path.join(cap_tmp, "p.json"), "state-secret"), False)
 
 async def feature_checks():
     from aiohttp.test_utils import TestClient, TestServer
@@ -1714,6 +1841,13 @@ async def feature_checks():
         reply = await send(interaction("lfg", [{"name": "action", "value": "list"},
                                                {"name": "tier", "value": 100}]))
         check("lfg list: tier minimum filters requests", "Tide" in reply["data"]["content"], False)
+        reply = await send(interaction("lfg", [{"name": "action", "value": "open"}]))
+        content = reply["data"]["content"]
+        check("lfg open: fills class and mode from the live card and marks in game now",
+              ["Tide" in content, "Barbarian" in content, "hardcore" in content,
+               "in game now" in content], [True, True, True, True])
+        check("lfg list: shared host line includes a /join hint",
+              "/join code: K7M2Q9" in content, True)
         reply = await send(interaction("lfg", [{"name": "action", "value": "close"}]))
         check("lfg close: removes the caller request and stays private",
               ["closed" in reply["data"]["content"].lower(), reply["data"].get("flags")], [True, 64])
@@ -1744,6 +1878,21 @@ async def feature_checks():
         check("privacy hide all: clears weekly totals and lfg entries",
               ["2" in hidden, "2" in weekly, "2" in host_state["lfg"].get("10", {})],
               [True, False, False])
+        full_hidden = {"%d" % n for n in range(1, PRIVACY_MAX + 1)}
+        reply = await send(interaction("privacy", [{"name": "action", "value": "hide"}],
+                                       user="99999"), hidden_set=full_hidden)
+        check("privacy cap: full hidden list fails loudly and keeps records",
+              ["private list is full" in reply["data"]["content"],
+               "99999" in full_hidden, len(full_hidden) == PRIVACY_MAX,
+               reply["data"].get("flags")], [True, False, True, 64])
+        full_sheet = {"%d" % n for n in range(1, PRIVACY_MAX + 1)}
+        reply = await send(interaction("privacy", [{"name": "action", "value": "hide"},
+                                                   {"name": "scope", "value": "sheet"}],
+                                       user="99999"), sheet_set=full_sheet)
+        check("privacy cap: full sheet list fails loudly and keeps records",
+              ["private list is full" in reply["data"]["content"],
+               "99999" in full_sheet, len(full_sheet) == PRIVACY_MAX,
+               reply["data"].get("flags")], [True, False, True, 64])
 
 asyncio.run(privacy_checks())
 asyncio.run(feature_checks())
@@ -1782,8 +1931,18 @@ update_ranks(rr, "2", "Tide", card("New Tristram · Act 1", "Barb · LVL 70 · P
              now=700)
 check("ranks v2: a card with no rift keeps saved rift values",
       [rr["2:h"].get("rift_best"), rr["2:h"].get("rift_last")], [120, 90])
-check("ranks v2: season helper needs an existing record",
-      update_rank_season(rr, "9", {"v": 2, "season": 36, "hardcore": False}), False)
+check("ranks v2: season helper needs a display name for a new record",
+      update_rank_season(rr, "9", {"v": 2, "class": "Monk", "level": 70,
+                                    "season": 36, "hardcore": False}), False)
+check("ranks v2: sheet creates a saved record with a known display name",
+      update_rank_season(rr, "5", {"v": 2, "class": "Barbarian", "level": 70,
+                                    "paragon": 900, "hardcore": True, "season": 34,
+                                    "rift_tier": 110}, name="Tide", now=500), True)
+check("ranks v2: sheet-created record fields",
+      [rr["5:h"].get("name"), rr["5:h"].get("class"), rr["5:h"].get("level"),
+       rr["5:h"].get("paragon"), rr["5:h"].get("hardcore"), rr["5:h"].get("season"),
+       rr["5:h"].get("rift_best"), rr["5:h"].get("rift_last"), rr["5:h"].get("last_seen")],
+      ["Tide", "Barbarian", 70, 900, True, 34, 110, 110, 500])
 check("ranks v2: season helper updates existing softcore record",
       update_rank_season({"3:s": {"name": "Arno", "season": 1}},
                          "3", {"v": 2, "season": 34, "hardcore": False}), True)
@@ -1903,6 +2062,35 @@ gateway_state = {"id": "sess-1", "url": "wss://resume.example", "seq": 42, "resu
 clear_gateway_session(gateway_state)
 check("gateway: clear session removes resume data", gateway_state,
       {"id": "", "url": "", "seq": None, "resume": False})
+check("gateway: fatal close codes have clear hints",
+      [bool(gateway_close_hint(code)) for code in (4004, 4010, 4011, 4012, 4013, 4014)],
+      [True] * 6)
+check("gateway: bad token hint names the fix",
+      "check the token" in gateway_close_hint(4004), True)
+check("gateway: non-fatal closes have no hint",
+      [gateway_close_hint(1006), gateway_close_hint(None), gateway_close_hint("x")], ["", "", ""])
+check("ranks v2: sheet rift updates an existing record",
+      update_rank_season({"3:s": {"name": "Arno", "hardcore": False}},
+                         "3", {"v": 2, "rift_tier": 100, "rift_progress": 50}), True)
+rift_rank = {"3:s": {"name": "Arno", "class": "Monk", "level": 70, "paragon": 100,
+                      "hardcore": False, "last_seen": 1}}
+update_rank_season(rift_rank, "3", {"v": 2, "hardcore": False, "rift_tier": 100})
+check("ranks v2: sheet rift sets best and last",
+      [rift_rank["3:s"].get("rift_best"), rift_rank["3:s"].get("rift_last")], [100, 100])
+update_rank_season(rift_rank, "3", {"v": 2, "hardcore": False, "rift_tier": 90})
+check("ranks v2: lower sheet rift keeps best and moves last",
+      [rift_rank["3:s"].get("rift_best"), rift_rank["3:s"].get("rift_last")], [100, 90])
+update_rank_season(rift_rank, "3", {"v": 2, "hardcore": False, "rift_tier": 0,
+                                     "rift_progress": 0})
+check("ranks v2: zero sheet rift clears nothing",
+      [rift_rank["3:s"].get("rift_best"), rift_rank["3:s"].get("rift_last")], [100, 90])
+sheet_rift_ranks = {}
+update_ranks(sheet_rift_ranks, "5", "Nova",
+             card("New Tristram · Act 1", "Wizard · LVL 70 · Paragon 10"), now=100,
+             sheet={"v": 2, "rift_tier": 55})
+check("ranks v2: sheet rift fills a record without a card rift",
+      [sheet_rift_ranks["5:s"].get("rift_best"), sheet_rift_ranks["5:s"].get("rift_last")],
+      [55, 55])
 
 reply = command_reply(board)
 check("the command answers with a message", reply["type"], 4)

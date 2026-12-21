@@ -6,9 +6,10 @@ sponsored by Blizzard Entertainment. Diablo III and its art belong to Blizzard
 Entertainment. This package does not include game files. You need your own copy
 of the game.
 
-D3RPC changes only what Discord shows while the game runs. It does not change
-items, cheats, levels, settings or save files. With Discord closed, the game
-plays as before.
+D3RPC changes only what Discord shows while the game runs. It only reads game
+state and sets your Discord profile card. It does not change items, cheats,
+levels, settings, saves, gameplay or network play. With Discord closed, the
+game plays as before.
 
 CONTENTS
   What is in this zip
@@ -45,7 +46,15 @@ QUICK START
   3. If that does not work, use the manual method (fallback).
      Download D3RPC-linux.zip or D3RPC-windows.zip from:
      https://github.com/AbyssalEntity/D3RPC/releases
-     Follow the manual steps:
+     Unpack the zip, then from the unpacked D3RPC folder run the bundled
+     installer. Point it at the folder that holds the downloaded release zip
+     and SHA256SUMS.txt (offline install):
+       Linux:   ./tools/install.sh install --release-dir /folder/with/zips
+       Windows: tools\install.ps1 install -ReleaseDir C:\folder\with\zips
+                (or tools\install.cmd install -ReleaseDir C:\folder\with\zips)
+     Add --recomp <NSD3Recomp folder> and --data <data folder> if it does not
+     find them (Windows: -Recomp and -Data). Add --no-build on Linux or
+     -NoBuild on Windows to skip the rebuild. Full steps:
      https://github.com/AbyssalEntity/D3RPC/blob/main/docs/install.md#manual-install
 
   4. Start the game, load a hero and enter a world.
@@ -61,10 +70,10 @@ SETTINGS AND HELP
 
 TROUBLESHOOTING
   If something does not work, run tools/doctor.sh (Windows: tools\doctor.cmd)
-  and paste its report in an issue. It hides sheet_key; remove any bot token or
-  secret first. The tools need Python 3. The .sh wrappers are for Linux and the
-  .cmd wrappers for Windows. After the one-line installer, they are in
-  <data folder>/d3rpc-installer/drop/tools/.
+  and paste its report in an issue. It hides sheet_key and host_key; remove any
+  bot token or secret first. The tools need Python 3. The .sh wrappers are for
+  Linux and the .cmd wrappers for Windows. After the one-line installer, they
+  are in <data folder>/d3rpc-installer/drop/tools/.
 
 LICENSE
   D3RPC is GPL-3.0-or-later; see LICENSE for the full text. It includes

@@ -17,14 +17,16 @@ Use GitHub's private vulnerability reporting:
 4. Choose **Report a vulnerability**.
 
 Include the affected file or release, the steps to reproduce it, and the impact.
-Remove your bot token, `sheet_key`, and any other secret from logs and screenshots.
+Remove your bot token, `sheet_key`, `host_key`, and any other secret from logs
+and screenshots.
 
 We aim to answer within 7 days. We will confirm the report, ask for missing
 details, and agree on a fix and disclosure time with you.
 
 ## Secrets
 
-Do not put `bot.txt`, `DISCORD_TOKEN`, `BOARD_SHEET_KEY`, or `sheet_key` in a
-commit, issue, log, or screenshot. The repository enables secret scanning and
-push protection. If a secret is committed, rotate it first, then remove it from
+Do not put `bot.txt`, `DISCORD_TOKEN`, `BOARD_SHEET_KEY`, `BOARD_HOST_KEY`,
+`sheet_key`, or `host_key` in a commit, issue, log, or screenshot. The
+repository enables secret scanning and push protection. If a secret is
+committed, rotate it first, then remove it from
 the repository history.

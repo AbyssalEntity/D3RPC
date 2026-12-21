@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Install guide and troubleshooting
+    url: https://github.com/AbyssalEntity/D3RPC/blob/main/docs/install.md
+    about: Setup, settings, and common problems.
+  - name: Support
+    url: https://github.com/AbyssalEntity/D3RPC/blob/main/docs/SUPPORT.md
+    about: How to report a problem and keep secrets out of reports.
+  - name: Security report
+    url: https://github.com/AbyssalEntity/D3RPC/security/advisories/new
+    about: Report a vulnerability in private.
+  - name: Discord bot guide
+    url: https://github.com/AbyssalEntity/D3RPC/blob/main/docs/bot.md
+    about: Setup, commands, and host rules for the optional board bot.

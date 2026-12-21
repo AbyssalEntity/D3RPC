@@ -348,8 +348,9 @@ function Ensure-DataSaves([switch]$Report) {
 function Fetch-Url([string]$Url, [string]$Out) {
     try {
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        Invoke-WebRequest -Uri $Url -OutFile $Out -UseBasicParsing
+        Invoke-WebRequest -Uri $Url -OutFile $Out -UseBasicParsing -TimeoutSec 120
     } catch {
+        if (Test-Path -LiteralPath $Out) { Remove-Item -LiteralPath $Out -Force -ErrorAction SilentlyContinue }
         Fail "download failed: $Url (is the repository public yet?)"
     }
 }
@@ -417,6 +418,39 @@ function Expand-ReleaseZip([string]$ZipPath, [string]$Dest) {
 function Verify-Manifest([string]$Drop) {
     $res = Invoke-Support -SupportArgs @("verify-manifest", "--drop", $Drop)
     if ($res.Code -ne 0) { Fail $res.Output }
+}
+
+function Get-RecompBase([string]$Dir) {
+    $relFile = Join-Path $Dir "release.txt"
+    if (-not (Test-Path -LiteralPath $relFile -PathType Leaf)) { return "" }
+    $first = (Get-Content -LiteralPath $relFile -TotalCount 1)
+    if ($first -match '^NSD3Recomp\s+v?(\d+\.\d+\.\d+)') { return $Matches[1] }
+    return ""
+}
+
+function Get-MatchingReleaseTag([string]$Have) {
+    $data = $null
+    if ($env:D3RPC_RELEASES_JSON -and (Test-Path -LiteralPath $env:D3RPC_RELEASES_JSON -PathType Leaf)) {
+        try { $data = Get-Content -Raw -LiteralPath $env:D3RPC_RELEASES_JSON | ConvertFrom-Json } catch { $data = $null }
+    } else {
+        try {
+            $data = Invoke-RestMethod -Uri "https://api.github.com/repos/$RepoSlug/releases?per_page=100" -UseBasicParsing -TimeoutSec 30 -Headers @{ "User-Agent" = "D3RPC-installer"; "Accept" = "application/vnd.github+json" }
+        } catch { return "" }
+    }
+    if ($null -eq $data) { return "" }
+    $best = -1
+    $tag = ""
+    foreach ($item in @($data)) {
+        if (-not $item -or $item.draft -or $item.prerelease) { continue }
+        $name = [string]$item.tag_name
+        if ($name -match '^v?(\d+\.\d+\.\d+)-(\d+)$') {
+            if ($Matches[1] -eq $Have) {
+                $n = [int]$Matches[2]
+                if ($n -gt $best) { $best = $n; $tag = $name }
+            }
+        }
+    }
+    return $tag
 }
 
 function Check-RecompVersion([string]$Dir, [string]$RelVersion) {
@@ -682,6 +716,39 @@ try {
     Expand-ReleaseZip $ZipPath $unpack
     $drop = Join-Path $unpack "D3RPC"
     if (-not (Test-Path -LiteralPath $drop -PathType Container)) { Fail "release zip has no D3RPC folder" }
+    if (-not $Zip -and -not $ReleaseDir -and -not $SkipVersionCheck) {
+        $releaseVersion = ([IO.File]::ReadAllText((Join-Path $drop "VERSION"))).Trim()
+        $haveBase = Get-RecompBase $Recomp
+        if ($releaseVersion -and $haveBase) {
+            $releaseBase = $releaseVersion -replace '-[^-]+$', ''
+            if ($releaseBase -ne $haveBase) {
+                $matchingTag = Get-MatchingReleaseTag $haveBase
+                if (-not $matchingTag) {
+                    if ($script:VersionGiven) {
+                        Fail "D3RPC $releaseVersion is for NSD3Recomp v$releaseBase, but $Recomp has NSD3Recomp v$haveBase, and no matching D3RPC release tag was found for v$haveBase; update NSD3Recomp first."
+                    }
+                    Fail "D3RPC $releaseVersion is for NSD3Recomp v$releaseBase, but $Recomp has NSD3Recomp v$haveBase. No matching D3RPC release tag was found for v$haveBase; update NSD3Recomp first."
+                }
+                if ($script:VersionGiven) {
+                    Fail "D3RPC $releaseVersion is for NSD3Recomp v$releaseBase, but $Recomp has NSD3Recomp v$haveBase. Use -Version $matchingTag or update NSD3Recomp first."
+                }
+                Say "D3RPC $releaseVersion is for NSD3Recomp v$releaseBase; downloading D3RPC $matchingTag for NSD3Recomp v$haveBase..."
+                $Version = $matchingTag
+                if (Test-Path -LiteralPath $tempDir) { Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue }
+                New-Item -ItemType Directory -Force -Path $tempDir | Out-Null
+                $script:ZipSumVerified = $false
+                $script:DataModule = ""
+                Resolve-Release $tempDir
+                Say "Checking release checksum..."
+                Verify-ZipSum $script:ZipPath $script:SumsPath
+                Say "Unpacking release files..."
+                $unpack = Join-Path $tempDir "unpack"
+                Expand-ReleaseZip $script:ZipPath $unpack
+                $drop = Join-Path $unpack "D3RPC"
+                if (-not (Test-Path -LiteralPath $drop -PathType Container)) { Fail "release zip has no D3RPC folder" }
+            }
+        }
+    }
     $dropModule = Join-Path $drop "tools\d3_data.py"
     if (Test-Path -LiteralPath $dropModule -PathType Leaf) { $script:DataModule = $dropModule }
     Find-Data

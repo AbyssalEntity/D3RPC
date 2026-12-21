@@ -266,6 +266,63 @@ grep -q "for NSD3Recomp v$rel_base" "$work/wrong.log" || fail "wrong-version err
 [ ! -e "$data2/d3rpc-installer" ] || fail "wrong version left state behind"
 ok "wrong NSD3Recomp version stops before any change"
 
+online="$work/online"
+mkdir -p "$online/latest/download" "$online/download/v$rel_version" "$online/download/v${wrong_base}-1"
+wrong_dist="$work/dist-wrong"
+make_dist "$wrong_dist" "${wrong_base}-1"
+cp "$wrong_dist/D3RPC-linux.zip" "$wrong_dist/SHA256SUMS.txt" "$online/latest/download/"
+cp "$wrong_dist/D3RPC-linux.zip" "$wrong_dist/SHA256SUMS.txt" "$online/download/v${wrong_base}-1/"
+cp "$work/dist/D3RPC-linux.zip" "$work/dist/SHA256SUMS.txt" "$online/download/v$rel_version/"
+python3 - "$work/releases.json" "$rel_version" "$wrong_base" <<'PY'
+import json
+import sys
+
+path, rel, wrong = sys.argv[1:4]
+base, _, suffix = rel.partition("-")
+suffix = int(suffix or 1)
+tags = [
+    {"tag_name": "v%s-1" % wrong, "draft": False},
+    {"tag_name": "v%s-%d" % (base, max(1, suffix - 1)), "draft": False},
+    {"tag_name": "v%s-%d" % (base, suffix), "draft": False},
+    {"tag_name": "v%s-%d" % (base, suffix + 1), "draft": True},
+    {"tag_name": "v%s-%d" % (base, suffix + 1), "draft": False, "prerelease": True},
+]
+json.dump(tags, open(path, "w", encoding="utf-8"))
+PY
+online_recomp="$work/online/NSD3Recomp"
+online_data="$work/online/data"
+make_recomp "$online_recomp" "$rel_base"
+make_data "$online_data"
+if ! out=$(D3RPC_RELEASE_BASE_URL="file://$online" D3RPC_RELEASES_JSON="$work/releases.json" \
+        bash "$root/tools/install.sh" install --recomp "$online_recomp" --data "$online_data" \
+        --no-build 2>&1); then
+    printf '%s\n' "$out"
+    fail "install did not switch to the matching release tag"
+fi
+check_installed "$online_recomp"
+echo "$out" | grep -qF "downloading D3RPC v$rel_version for NSD3Recomp v$rel_base" || \
+    fail "install did not print the matching release tag"
+[ "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["release"])' \
+        "$online_data/d3rpc-installer/state.json")" = "$rel_version" ] || \
+    fail "matching release wrote the wrong state version"
+[ -z "$(find "$online_data" -maxdepth 1 -name '.d3rpc-*' -print -quit)" ] || \
+    fail "matching release left temp files"
+ok "default latest looks up and downloads the matching NSD3Recomp version"
+
+explicit_recomp="$work/explicit/NSD3Recomp"
+explicit_data="$work/explicit/data"
+make_recomp "$explicit_recomp" "$rel_base"
+make_data "$explicit_data"
+if out=$(D3RPC_RELEASE_BASE_URL="file://$online" D3RPC_RELEASES_JSON="$work/releases.json" \
+        bash "$root/tools/install.sh" install --recomp "$explicit_recomp" --data "$explicit_data" \
+        --version "v${wrong_base}-1" --no-build 2>&1); then
+    fail "explicit wrong version install passed"
+fi
+echo "$out" | grep -qF "Use --version v$rel_version or update NSD3Recomp first" || \
+    fail "explicit wrong version gave no matching tag hint: $out"
+[ ! -e "$explicit_data/d3rpc-installer" ] || fail "explicit wrong version left state behind"
+ok "explicit --version stays pinned and names the matching tag"
+
 badrel="$work/badrel"
 cp -R "$work/dist" "$badrel"
 python3 - "$badrel/SHA256SUMS.txt" <<'PY'

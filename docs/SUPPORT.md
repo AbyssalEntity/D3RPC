@@ -15,12 +15,13 @@ If something still fails:
 3. Paste the doctor report and include the exact error lines, the NSD3Recomp
    release, the D3RPC release, and your system.
 
-The doctor report hides `sheet_key`. Remove any bot token or secret first.
+The doctor report hides `sheet_key` and `host_key`. Remove any bot token or
+secret first.
 
 ## Remove before you post
 
 - Discord bot token
-- `sheet_key` or `BOARD_SHEET_KEY`
+- `sheet_key` or `BOARD_SHEET_KEY`, and `host_key` or `BOARD_HOST_KEY`
 - personal paths or user names you do not want public
 
 Do not post game files, saves, or private logs.

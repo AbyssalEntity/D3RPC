@@ -140,7 +140,8 @@ bool sSheetStat(float flValue, double & flOut)
     return true;
 }
 
-void sUpdateSheet(ActorCommonData & tACD, const Player * ptPlayer, PlayerClass eClass, int nLevel, int nParagon)
+void sUpdateSheet(ActorCommonData & tACD, const Player * ptPlayer, PlayerClass eClass, int nLevel, int nParagon,
+                  int nRiftTier, int nRiftProgress)
 {
     static double s_flNext;
     const double flNow = sNow();
@@ -197,6 +198,18 @@ void sUpdateSheet(ActorCommonData & tACD, const Player * ptPlayer, PlayerClass e
         {
             tSheet.uSeason = uSeason;
         }
+    }
+    if (nRiftTier > 0)
+    {
+        tSheet.nRiftTier = nRiftTier <= D3_SHEET_RIFT_MAX ? nRiftTier : D3_SHEET_RIFT_MAX;
+    }
+    if (nRiftProgress > D3_SHEET_PROGRESS_MAX)
+    {
+        tSheet.nRiftProgress = D3_SHEET_PROGRESS_MAX;
+    }
+    else if (nRiftProgress >= -1)
+    {
+        tSheet.nRiftProgress = nRiftProgress;
     }
     if (ptPlayer)
     {
@@ -430,6 +443,8 @@ void D3ModPresenceUpdate()
 
     const BOOL bInRift = ACDIsInTieredLootRun(*ptACD);
     const BOOL bGreaterRift = bInRift && NephalemRift::IsTieredRiftActive();
+    const int nTier = bGreaterRift ? NephalemRift::GetActiveTieredRiftLevel() + 1 : 0;
+    const int nRiftProgress = bInRift ? sRiftPercent() : -1;
     char szWhere[128] = "";
     if (bInRift)
     {
@@ -439,8 +454,6 @@ void D3ModPresenceUpdate()
         }
         else
         {
-
-            const int nTier = bGreaterRift ? NephalemRift::GetActiveTieredRiftLevel() + 1 : 0;
             D3PresenceRiftLine(szWhere, sizeof szWhere, bGreaterRift != FALSE, nTier);
         }
     }
@@ -512,7 +525,7 @@ void D3ModPresenceUpdate()
             s_bHadHero = s_bHadHero || szHero[0] != 0;
         }
     }
-    sUpdateSheet(*ptACD, ptPlayer, eClass, nLevel, nParagon);
+    sUpdateSheet(*ptACD, ptPlayer, eClass, nLevel, nParagon, nTier, nRiftProgress);
     if (d3_mod_on("discord_private"))
     {
         const D3PresenceActivity tPrivate = D3PresencePrivateActivity();

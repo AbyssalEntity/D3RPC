@@ -153,6 +153,8 @@ if request:
             bad.append("the four numbers are %r, %r, %r, %r" % (body.get("damage"), body.get("toughness"), body.get("healing"), body.get("mainstat")))
         if [body.get("class"), body.get("level"), body.get("paragon"), body.get("hardcore"), body.get("season"), body.get("played_seconds")] != ["Barbarian", 70, 812, True, 34, 123456]:
             bad.append("the v2 hero fields are %r" % [body.get(k) for k in ("class", "level", "paragon", "hardcore", "season", "played_seconds")])
+        if [body.get("rift_tier"), body.get("rift_progress")] != [120, 63]:
+            bad.append("the rift fields are %r, %r" % (body.get("rift_tier"), body.get("rift_progress")))
         if "deaths" in body:
             bad.append("deaths is sent without a confirmed counter")
         if body.get("currency") != {"gold": 123456789, "blood_shards": 1200}:

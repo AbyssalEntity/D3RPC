@@ -66,9 +66,12 @@ When people leave
   /diagnose hide sheet data and new sheet posts are ignored. Use action: show
   scope: sheet to return, or scope: all for everything. /privacy action: status
   checks both states. /forget-me warns; with confirm: true it deletes your
-  fresh sheet, weekly totals and ranks, then hides you. These answers are only
-  to you. After a reconnect the bot rebuilds each server from Discord's member
-  list; a server missing from the connect list is dropped whole.
+  fresh sheet, weekly totals and ranks, closes your /lfg request and host
+  share, then hides you. These answers are only to you. When the hidden or
+  sheet-hidden list already holds 2000 members, /privacy hide refuses with a
+  clear reply and changes nothing. After a reconnect the bot rebuilds each
+  server from Discord's member list; a server missing from the connect list is
+  dropped whole.
 
 Add it to a server
   Nothing to set up per server. On first connection the bot adds its commands
@@ -125,7 +128,9 @@ Commands
     🏆 1. Tide — Greater Rift 87 · Barb · LVL 70 · Paragon 812 · HC
     🏆 2. Arno — New Tristram · Act 1 · Necro · LVL 61
 
-  A one-line answer keeps its command's character, so each answer names itself
+  When a long list is cut by Discord's 2000-character limit, the note under
+  it says "showing N of M". A one-line answer keeps its command's character,
+  so each answer names itself
   before you read a word. /help shows every character next to its command.
   Filters read line 2 of the card: class (full or short name), LVL 70,
   Paragon 812, HC for hardcore. An unusual second line stays on /board but does
@@ -160,9 +165,15 @@ Saved ranks, sessions and state
   server, with no server names. One record per user id and mode holds display
   name, class, level, Paragon, hardcore flag, last-seen time, and optional
   season, best and last Greater Rift tier (best never falls; last follows the
-  newest card with a tier). Rift tiers come from the card; season comes from the
-  newest sheet. It stores no hero name, gear, sheet stats, server name or key.
-  Offline players stay on the board; hardcore and softcore keep separate cards.
+  newest card or sheet tier). Rift tiers come from the card and from optional
+  sheet v2 rift_tier, so saved ranks still update when the card is hidden. A
+  fresh sheet can also create a record when no card facts exist, if the bot
+  knows that member's server display name; season comes from the newest sheet.
+  Rows show how long ago each member was last seen. With no live card, /who,
+  /player and /compare fall back to the saved rank record and last-seen age,
+  while hidden members stay private. It stores no hero name, gear, sheet stats,
+  server name or key. Offline players stay on the board; hardcore and softcore
+  keep separate cards.
 
   /session [member] shows the newest fresh sheet's session counts (monsters,
   elites, gold), currency, hero play time and details, plus how long the bot
@@ -186,16 +197,19 @@ Saved ranks, sessions and state
   file and restart to clear ranks; a redeploy can also clear it if the host
   keeps no files. Privacy choices sit in the matching `.privacy` file (same
   naming rule; default board_state.privacy.json) with encrypted hidden and
-  sheet_hidden lists.
+  sheet_hidden lists. Repeated save failures log one line per file a minute.
 
   /lfg action: open adds or replaces your request in this server for 30
-  minutes (class, mode, Greater Rift target, short note). action: list
-  (default) shows open requests and shared hosts with optional class, mode and
-  minimum tier filters. action: close removes it. Requests stay in memory and
-  clear on restart. A host adds share: on to /host to show the server name and
-  join code in /lfg until the code or session ends; share: off stops it. The
-  host address, fingerprint and passcode never show in /lfg; /join gives the
-  address and game code only to the guest. The bot never posts on its own.
+  minutes (class, mode, Greater Rift target, short note). When class or mode is
+  omitted, the bot fills it from your live D3RPC card. action: list (default)
+  shows open requests and shared hosts with optional class, mode and minimum
+  tier filters; a member with a live card is marked "in game now", and shared
+  host lines include a `/join code: <code>` hint. action: close removes it.
+  Requests stay in memory and clear on restart. A host adds share: on to /host
+  to show the server name and join code in /lfg until the code or session ends;
+  share: off stops it. The host address, fingerprint and passcode never show in
+  /lfg; /join gives the address and game code only to the guest. The bot never
+  posts on its own.
 
   /presence shows your card and sheet status (item count and age, or
   "sheet: none") and never the sheet key. Add member:@name for another member's
@@ -218,8 +232,10 @@ The sheet endpoint: how gear reaches the bot
   The bot accepts v1, v2 and later 2-compatible sheets, ignoring unknown
   optional fields; see docs/technical.md for the full v1/v2 field list and
   signing format. Missing or wrong fields are left out; text is cut short and
-  numbers are bounded. Party names are not sent; an older mod's party field is
-  ignored.
+  numbers are bounded. Version 2 sheets may also carry optional rift_tier (0 to
+  150) and rift_progress (0 to 100), used for saved ranks and the progress line
+  when the card is hidden. Party names are not sent; an older mod's party field
+  is ignored.
   An old mod works with the new bot; an old bot refuses v2 (HTTP 400), so update
   the bot first.
 
@@ -240,15 +256,19 @@ The sheet endpoint: how gear reaches the bot
   Discord running for the user id.
 
 Host join codes: /host and /join
-  Host join codes use Host online server and Join with bot code. With host_url
-  and host_key set in mods.txt, the game registers its online server with the
-  bot; host_key matches BOARD_HOST_KEY and differs from sheet_key. Sessions
-  and codes stay in memory only, never in board_state.json; each session is
-  sealed with ChaCha20-Poly1305 under host_key. A session ends after 120
-  seconds without a heartbeat (host_session in bot.txt or BOARD_HOST_SESSION
-  on the host; minimum 90). A host join code lasts 300 seconds; a guest game
-  code lasts 120 seconds and works once. See docs/technical.md for owner tags,
-  signing, routes and error codes.
+  The bot includes the /host and /join commands and the host routes, but
+  NSD3Recomp v0.4.74 has no Host online server or Join with bot code menu and
+  no host-session call sites. A game on that release cannot start a host
+  session, so host_url, host_key, host_invites and host_passcode have no
+  effect until a game build wires those menus. The rules below apply when a
+  game build has those hooks: host_key matches BOARD_HOST_KEY and differs from
+  sheet_key. Sessions and codes stay in memory only, never in board_state.json;
+  each session is sealed with ChaCha20-Poly1305 under host_key. A session ends
+  after 120 seconds without a heartbeat (host_session in bot.txt or
+  BOARD_HOST_SESSION on the host; minimum 90). A host join code lasts 300
+  seconds; a guest game code lasts 120 seconds and works once. Host join
+  replies include Cache-Control: no-store. See docs/technical.md for owner
+  tags, signing and routes.
 
   /join code:<host code> is private to the person who asked. It shows the
   server name, fingerprint and one-time game code, never the passcode, and
@@ -256,8 +276,9 @@ Host join codes: /host and /join
   sends no passcode and guest join is refused. The passcode is off by default:
   set both host_passcode = 1 and BOARD_HOST_PASSCODE = 1 to send and return it;
   otherwise the bot stores none, omits it from /host/join, and the guest game
-  asks for it. The bot logs host sessions by id and action only, never names,
-  owner tags, raw ids, passcodes, keys or tokens.
+  asks for it. The current game cannot open the Join with bot code menu yet;
+  /join says so in its reply. The bot logs host sessions by id and action only,
+  never names, owner tags, raw ids, passcodes, keys or tokens.
 
 Run it on this computer
   1  Applications -> your app -> Bot -> Reset Token -> Copy. Keep it private.
@@ -350,6 +371,9 @@ Posts and keepalive
   and keeps its member state. OP 7 and OP 9 reconnects wait at most one second.
   After OP 9 with no resume, it starts a new session with IDENTIFY. After a
   lost connection, it waits the reconnect setting, then starts a new session.
+  Fatal gateway close codes 4004, 4010, 4011, 4012, 4013 and 4014 log a clear
+  hint (for example a bad token) and stop retrying. SIGTERM or SIGINT closes
+  the websocket, cancels the background tasks and logs "board: shutting down".
 
 On a bot host
   A bot host runs the program, so your computer can stay off.
@@ -419,9 +443,10 @@ Deploy checklist
        sheet_key to BOARD_SHEET_KEY on each player's computer. The game log
        must say "sheet: posted the sheet (HTTP 200)" after a hero loads and
        "sheet: cleared the sheet (HTTP 200)" in the menus.
-    A wrong token shows "the connection closed (code 4004)" and a 15-second
-    wait. A server that refuses commands shows "cannot add the commands". No
-    line at all: check the upload, start command and host start log.
+    A wrong token logs "Discord rejected the bot token (close code 4004)" and
+    stops retrying. Another fatal close code also logs its hint and stops. A
+    server that refuses commands shows "cannot add the commands". No line at
+    all: check the upload, start command and host start log.
 
   In Discord
     7  /help lists 21 commands with a menu; /ping shows build and up time.
@@ -431,8 +456,9 @@ Deploy checklist
        colour, thumbnail, gear fields, filters and sorts.
    10  /session, /gear, /skills, /compare, /privacy action: status, /forget-me,
        /diagnose, /lfg, /host and /join work as listed above. /forget-me warns;
-       confirm: true deletes sheet, totals and ranks, then hides you. /join
-       answers privately with server name, fingerprint and game code, no passcode.
+       confirm: true deletes sheet, totals, ranks, /lfg request and host share,
+       then hides you. /join answers privately with server name, fingerprint and
+       game code, no passcode, and says the game menu is not in this release yet.
 
   If something is wrong
    11  A filter misses a player: run /presence and read the card line under

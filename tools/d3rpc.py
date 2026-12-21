@@ -118,6 +118,125 @@ def short_hash(path):
     with open(path, "rb") as f:
         return hashlib.sha256(f.read()).hexdigest()[:16]
 
+def full_hash(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+def manifest_data():
+    path = os.path.normpath(os.path.join(os.path.dirname(os.path.realpath(__file__)),
+                                         "..", "PATCHES.json"))
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict) and isinstance(data.get("add"), list) and \
+                isinstance(data.get("block"), list):
+            return data
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return None
+
+def manifest_add_hashes():
+    data = manifest_data()
+    hashes = {}
+    if not data:
+        return hashes
+    prefix = "src/recomp/"
+    for item in data.get("add", []):
+        rel = item.get("path", "") if isinstance(item, dict) else ""
+        digest = item.get("sha256", "") if isinstance(item, dict) else ""
+        if isinstance(rel, str) and rel.startswith(prefix) and isinstance(digest, str) and digest:
+            hashes[rel[len(prefix):]] = digest.lower()
+    return hashes
+
+def drop_version():
+    path = os.path.normpath(os.path.join(os.path.dirname(os.path.realpath(__file__)),
+                                         "..", "VERSION"))
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            version = f.read().strip()
+        if version:
+            return version
+    except OSError:
+        pass
+    data = manifest_data()
+    release = data.get("release", "") if data else ""
+    return release if isinstance(release, str) else ""
+
+def release_base(version):
+    return version.split("-", 1)[0].strip() if isinstance(version, str) else ""
+
+def recomp_version(recomp):
+    try:
+        lines = read_lines(os.path.join(recomp, "release.txt"))
+    except OSError:
+        lines = []
+    if lines:
+        match = re.match(r"^NSD3Recomp\s+v?(\d+\.\d+\.\d+)", lines[0].strip())
+        if match:
+            return match.group(1)
+    try:
+        lines = read_lines(os.path.join(recomp, "VERSION"))
+    except OSError:
+        lines = []
+    if lines:
+        match = re.match(r"^v?(\d+\.\d+\.\d+)", lines[0].strip())
+        if match:
+            return match.group(1)
+    return ""
+
+def version_status(recomp):
+    installed = drop_version()
+    have = recomp_version(recomp)
+    lines = ["D3RPC version: %s" % (installed if installed else "(not found)")]
+    if have:
+        lines.append("NSD3Recomp version: v%s" % have)
+    else:
+        lines.append("NSD3Recomp version: (not found in %s)"
+                     % os.path.join(recomp, "release.txt"))
+    mismatch = False
+    if installed and have:
+        base = release_base(installed)
+        if base and base != have:
+            mismatch = True
+            lines.append("  WARNING: D3RPC %s is for NSD3Recomp v%s, but this folder has "
+                         "NSD3Recomp v%s. Install the matching D3RPC release."
+                         % (installed, base, have))
+    return lines, mismatch
+
+def build_status(data, recomp):
+    build_dir = os.path.join(data, "build")
+    binary = ""
+    for name in ("d3", "d3.exe"):
+        path = os.path.join(build_dir, name)
+        if os.path.isfile(path):
+            binary = path
+            break
+    if not binary:
+        if os.path.isdir(build_dir):
+            return "Build: MISSING (no %s/d3 or d3.exe); build target d3." % build_dir
+        return "Build: MISSING (no %s); finish setup and build target d3." % build_dir
+    parts = manifest_parts()
+    add_only, _glue = parts if parts else (DROP_FILES, SHARED_BLOCKS)
+    newest = 0.0
+    newest_rel = ""
+    base = os.path.join(recomp, "src", "recomp")
+    for rel in add_only:
+        path = os.path.join(base, *rel.split("/"))
+        try:
+            mtime = os.path.getmtime(path)
+        except OSError:
+            continue
+        if mtime > newest:
+            newest = mtime
+            newest_rel = rel
+    try:
+        binary_mtime = os.path.getmtime(binary)
+    except OSError:
+        return ""
+    if newest and binary_mtime < newest:
+        return "Build: STALE (%s is older than %s); rebuild target d3." % (binary, newest_rel)
+    return "Build: up to date (%s)" % binary
+
 def manifest_parts():
     """Read add-only paths and glue markers from the release manifest."""
     path = os.path.normpath(os.path.join(os.path.dirname(os.path.realpath(__file__)),
@@ -149,17 +268,27 @@ def manifest_parts():
         pass
     return None
 
-def drop_file_sizes(recomp):
+def drop_report(recomp):
     lines = []
     missing = 0
+    mismatched = 0
     parts = manifest_parts()
     add_only, glue = parts if parts else (DROP_FILES, SHARED_BLOCKS)
+    add_hashes = manifest_add_hashes()
     base = os.path.join(recomp, "src", "recomp")
     for rel in add_only:
         path = os.path.join(base, *rel.split("/"))
         if os.path.isfile(path):
-            lines.append("  %-42s %8s bytes  %s"
-                         % (rel, os.path.getsize(path), short_hash(path)))
+            digest = full_hash(path)
+            line = "  %-42s %8s bytes  %s" % (rel, os.path.getsize(path), digest[:16])
+            want = add_hashes.get(rel, "")
+            if want:
+                if digest.lower() == want:
+                    line += "  (matches PATCHES.json)"
+                else:
+                    line += "  (DIFFERS from PATCHES.json)"
+                    mismatched += 1
+            lines.append(line)
         else:
             lines.append("  %-42s MISSING" % rel)
             missing = 1
@@ -181,6 +310,13 @@ def drop_file_sizes(recomp):
         else:
             lines.append("  %-42s MISSING marked block" % rel)
             missing = 1
+    if mismatched:
+        lines.append("  (%d added file(s) do not match PATCHES.json; install the matching release and build again.)"
+                     % mismatched)
+    return lines, missing, mismatched
+
+def drop_file_sizes(recomp):
+    lines, missing, _mismatched = drop_report(recomp)
     return lines, missing
 
 def find_discord_socket():
@@ -327,12 +463,19 @@ def cmd_check(args):
     if recomp:
         out.append("")
         out.append("The D3RPC files in %s:" % recomp)
-        lines, missing = drop_file_sizes(recomp)
+        version_lines, _version_bad = version_status(recomp)
+        out.extend(version_lines)
+        lines, missing, mismatched = drop_report(recomp)
         out.extend(lines)
-        if missing == 0:
-            out.append("  (the added files' short hashes should match PATCHES.json in the release zip)")
-        else:
+        out.append(build_status(data, recomp))
+        if manifest_data() is None:
+            out.append("  (PATCHES.json is missing; only file names and marked blocks were checked)")
+        elif missing:
             out.append("  Run the D3RPC installer (or install the release again) for %s, then build again." % recomp)
+        elif mismatched:
+            out.append("  The added files differ from PATCHES.json; install the matching release, then build again.")
+        else:
+            out.append("  (all added files match PATCHES.json and the marked blocks are present)")
 
     found = find_discord_socket()
     out.append("")
@@ -439,20 +582,28 @@ def cmd_doctor(args):
     out.append("D3RPC doctor report")
     out.append("System: %s" % system_name())
     out.append("Data folder: %s" % data)
+    version_bad = False
     if recomp:
         out.append("NSD3Recomp folder: %s" % recomp)
+        version_lines, version_bad = version_status(recomp)
+        out.extend(version_lines)
     else:
         out.append("NSD3Recomp folder: (not given; pass it as the second path to list the drop files)")
     out.append("")
 
     if recomp:
         out.append("D3RPC drop files:")
-        lines, missing = drop_file_sizes(recomp)
+        lines, missing, mismatched = drop_report(recomp)
         out.extend(lines)
-        if missing == 0:
-            out.append("  (all present; the added files' short hashes match PATCHES.json in the release zip)")
-        else:
+        out.append(build_status(data, recomp))
+        if manifest_data() is None:
+            out.append("  (PATCHES.json is missing; only file names and marked blocks were checked)")
+        elif missing:
             out.append("  Run the D3RPC installer (or install the release again) for %s, then build again." % recomp)
+        elif mismatched:
+            out.append("  The added files differ from PATCHES.json; install the matching release, then build again.")
+        else:
+            out.append("  (all added files match PATCHES.json and the marked blocks are present)")
     else:
         out.append("D3RPC drop files: (not checked; give the NSD3Recomp folder as the second path)")
     out.append("")
@@ -631,10 +782,14 @@ def cmd_doctor(args):
     if log_kind:
         result += "; log: %s" % log_kind
     if recomp:
-        if missing == 0:
+        if missing == 0 and mismatched == 0:
             result += "; drop files complete"
-        else:
+        elif missing:
             result += "; drop files incomplete"
+        else:
+            result += "; drop files differ"
+        if version_bad:
+            result += "; version mismatch"
     if not os.path.isfile(mods):
         result += "; no mods.txt yet"
     out.append(result + ".")
@@ -760,10 +915,44 @@ def setting_state(value, default):
 ONOFF_SETTING_KEYS = ("discord", "discord_act_images", "discord_private",
                      "discord_hide_menus", "sheet_enabled", "host_invites", "host_passcode")
 LANGUAGE_CODES = ("en", "de", "fr", "es", "it", "pl", "ru", "ko", "zh", "zh-TW")
+DIFF_NAME_KEYS = tuple(["normal", "hard", "expert", "master"] +
+                       ["torment%d" % i for i in range(1, 17)])
 D3RPC_SETTING_KEYS = ONOFF_SETTING_KEYS + (
     "discord_app", "discord_image", "discord_language", "discord_button1", "discord_button2",
     "sheet_url", "sheet_key", "host_url", "host_key",
 )
+
+def trim_ascii(text):
+    return (text or "").strip(" \t\r\n")
+
+def language_known(value):
+    low = (value or "").lower()
+    if not low:
+        return True
+    if low.startswith("zh"):
+        return True
+    return any(low.startswith(code) for code in ("en", "de", "fr", "es", "it", "pl", "ru", "ko"))
+
+def button_problem(value):
+    text = value or ""
+    if "|" not in text:
+        return 'must be "Label | https://url"'
+    label_raw, url_raw = text.split("|", 1)
+    label = trim_ascii(label_raw)
+    url = trim_ascii(url_raw)
+    if not label or not url:
+        return 'must be "Label | https://url"'
+    label_bytes = label.encode("utf-8")
+    url_bytes = url.encode("utf-8")
+    if not 1 <= len(label_bytes) <= 32:
+        return "label must be 1 to 32 bytes"
+    if any(c < 0x20 or c == 0x7f for c in label_bytes):
+        return "label must not have control characters"
+    if not url.startswith("https://") or len(url_bytes) <= len("https://") or len(url_bytes) > 512:
+        return "URL must start with https:// and be 9 to 512 bytes"
+    if any(c <= 0x20 or c == 0x7f or c in (0x22, 0x5c) for c in url_bytes):
+        return "URL must not have spaces, control characters, quotes or backslashes"
+    return ""
 
 def url_problem(url, sheet=False):
     if not url or any(ch.isspace() or ord(ch) < 32 for ch in url):
@@ -840,8 +1029,15 @@ def settings_check(mods):
                     % (key, first_line[key]))
             else:
                 first_line[key] = line_number
+            suffix = key[len("diff_name_"):]
+            if suffix not in DIFF_NAME_KEYS:
+                say("warning", line_number,
+                    '"%s" is not a known picture key (use normal, hard, expert, master or torment1..torment16)'
+                    % key)
             if not value:
                 say("warning", line_number, '"%s" is empty' % key)
+            elif len(value.encode("utf-8")) > 63:
+                say("warning", line_number, '"%s" is longer than 63 bytes and will be cut' % key)
             continue
         if key not in D3RPC_SETTING_KEYS:
             if key.startswith(("discord_", "sheet_", "host_")) or key in ("sheet", "host"):
@@ -870,23 +1066,16 @@ def settings_check(mods):
         say("warning", first_line["discord_image"], "discord_image is empty or has spaces")
 
     language = values.get("discord_language", "")
-    if language and language not in LANGUAGE_CODES:
+    if language and not language_known(language):
         say("warning", first_line["discord_language"],
             "unknown language code (use en, de, fr, es, it, pl, ru, ko, zh or zh-TW)")
 
     for key in ("discord_button1", "discord_button2"):
         if key not in values:
             continue
-        value = values[key]
-        label, sep, url = value.partition("|")
-        label = label.strip()
-        url = url.strip()
-        if not sep or not label or not url:
-            say("warning", first_line[key], '"%s" must be "Label | https://url"' % key)
-        elif not 1 <= len(label) <= 32:
-            say("warning", first_line[key], "%s label must be 1 to 32 characters" % key)
-        elif not url.startswith("https://") or len(url) > 512 or any(c.isspace() for c in url):
-            say("warning", first_line[key], "%s URL must start with https:// and be at most 512 characters" % key)
+        why = button_problem(values[key])
+        if why:
+            say("warning", first_line[key], "%s %s" % (key, why))
 
     def check_pair(url_key, key_key, sheet):
         url = values.get(url_key, "") if url_key in present else ""

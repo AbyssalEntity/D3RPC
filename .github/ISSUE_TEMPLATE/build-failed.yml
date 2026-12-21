@@ -6,8 +6,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the report. Do **not** paste your Discord bot token or your
-        `sheet_key`. Remove them from logs and reports before posting.
+        Thanks for the report. Do **not** paste your Discord bot token, `sheet_key`,
+        `host_key`, or any other secret. Remove them from logs and reports before
+        posting. Do not attach game files or saves.
 
         Use the newest D3RPC release for your NSD3Recomp release. Include the
         exact error lines and the steps you ran.
@@ -38,8 +39,8 @@ body:
   - type: textarea
     id: command
     attributes:
-      label: Build command and steps
-      description: What you ran after copying the `src` folder.
+      label: Install or build command and steps
+      description: The installer or build command you ran, and what happened.
       render: shell
     validations:
       required: true

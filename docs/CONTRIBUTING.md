@@ -11,11 +11,14 @@ Thanks for your help. Keep changes small and focused.
 
 ## Checks
 
-### Bot changes
+### Bot and docs changes
 
 ```sh
 cd bot
 ./build.sh
+cd ..
+bash tests/bot_test.sh
+python3 tests/docs_test.py
 ```
 
 ### Mod, installer, and helper changes
@@ -23,15 +26,23 @@ cd bot
 ```sh
 ./tests/run.sh ./src/recomp
 ./tests/sheet_send_test.sh ./src/recomp
+./tests/host_session_test.sh ./src/recomp
+./tools/compile-check.sh
 ./tests/doctor_test.sh
 ./tests/tools_test.sh
 ./tests/bot_test.sh
 ./tests/wire_test.sh
 ./tests/package_test.sh
 ./tests/install_test.sh
+python3 tests/sync_test.py
+python3 tests/overlay_test.py
+python3 tests/docs_test.py
 ```
 
-Some checks need a prepared `upstream/` and `decomp/` folder. See
+Some checks need a prepared `src/recomp/compat/d3_mod_settings.h` or an
+`upstream/` and `decomp/` folder, and skip when those are missing. The
+`.github/workflows/checks.yml` workflow runs the bot, docs, tool, installer,
+package, sync and overlay checks on pull requests. See
 [technical details](technical.md) for the full local steps.
 
 ## Pull requests

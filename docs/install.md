@@ -65,9 +65,11 @@ mod stay.
 ### One-line installer
 
 **Recommended first.** The commands download the installer and latest release
-from GitHub. The installer checks checksums, adds new files, marked blocks and
-missing settings lines, then rebuilds changed files with NSD3Recomp's Python and
-CMake. You do not need to run setup again.
+from GitHub. If the latest release is for another NSD3Recomp version, the
+installer finds and downloads the newest D3RPC release for your version. It
+checks checksums, adds new files, marked blocks and missing settings lines, then
+rebuilds changed files with NSD3Recomp's Python and CMake. You do not need to
+run setup again.
 
 **Linux.** Run this from the NSD3Recomp folder, or from the folder that holds
 it:
@@ -110,6 +112,9 @@ download `tools/install.ps1` and run it directly, or download
 - `install --dry-run` / `-DryRun`: show changes without writing files.
 - `--no-build` / `-NoBuild`: skip the rebuild. Rebuild target `d3` before you
   start the game.
+- `--version TAG` / `-Version TAG`: pin a release tag instead of `latest`.
+  With `latest`, a version mismatch selects the newest D3RPC release for your
+  NSD3Recomp version.
 - `repair`: put back missing added files and settings from the saved release.
 - `uninstall`: remove added files and marked blocks. It removes them only when
   their text still matches what D3RPC added; changed files and settings stay.
@@ -219,10 +224,11 @@ the Discord developer page only for your own application.
 
 The in-game **Mods > D3RPC** page changes Discord presence, Private presence,
 Hide in menus, ACT and Rift images, Large picture, Difficulty language, Board
-sheet, Server invites and Send passcode. The sheet address and key, buttons and
-`discord_app` stay in `saves/mods.txt`. Private presence hides only the Discord
-card, also in the menus; Hide in menus wins when both are on. The board sheet
-is separate.
+sheet, Server invites and Send passcode. Server invites and Send passcode are
+reserved for the host join code menu, which NSD3Recomp v0.4.74 does not have.
+The sheet address and key, buttons and `discord_app` stay in `saves/mods.txt`.
+Private presence hides only the Discord card, also in the menus; Hide in menus
+wins when both are on. The board sheet is separate.
 
 Add or change these lines in `<data folder>/saves/mods.txt`; keep other lines as
 they are. The game rereads `mods.txt` within about a second, so no restart is
@@ -245,12 +251,15 @@ needed. Spaces around a value are ignored. For on/off settings, empty, `0`, `-`,
 ### Difficulty name in your language
 
 Set `discord_language` to `de`, `fr`, `es`, `it`, `pl`, `ru`, `ko`, `zh` or
-`zh-TW`. The small picture's hover then says the difficulty name as the game's
-own picker shows it, for example `Qual VI`, `Tourment VI` or `Мучение VI`. Leave
-it out for English.
+`zh-TW`. The game matches the start of the value, so codes such as `fr-CA` or
+`zh-Hant` work too. The small picture's hover then says the difficulty name as
+the game's own picker shows it, for example `Qual VI`, `Tourment VI` or
+`Мучение VI`. Leave it out for English.
 
 To change one name only, add `diff_name_` and the picture's key after it:
-`diff_name_torment6 = Nightmare`. A name set there is used as it is.
+`diff_name_torment6 = Nightmare`. A name set there is used as it is, up to 63
+bytes; a longer value is cut. Only the 20 picture keys (`normal`, `hard`,
+`expert`, `master`, `torment1` to `torment16`) are known keys.
 
 ### The sheet for the bot
 
@@ -268,8 +277,8 @@ to your server with this invite link (you need the Manage Server permission):
 With `sheet_url` and `sheet_key` both set, the game posts the loaded hero's
 name, Damage, Toughness and Healing, main stat, 13 equipped items, and optional
 sheet v2 data: class, level, Paragon, Hardcore, season, play time, currency,
-session counts, stats, active skills and passives, and item quality marks.
-Party names are not sent. `/player` shows the stats, skills, progress and gear
+session counts, stats, active skills and passives, item quality marks, and the
+Greater Rift tier and progress when in a rift. Party names are not sent. `/player` shows the stats, skills, progress and gear
 marks. It reads no save file and sends no item stats or tooltips. The body is
 at most 16 KB; `sheet_url` must use `https://` (`http://` only for localhost or
 127.0.0.1). See
@@ -287,23 +296,26 @@ sheet for five minutes. Missing either line sends nothing. The sheet needs
 
 ### Host join codes
 
-With `host_url` and `host_key` both set, Host online server registers your
-online server with the board bot. The bot's `/join code:<code>` command gives a
-guest a one-time game code for Join with bot code.
+Host join codes are reserved. The mod includes the host-session client, and
+the board bot has `/host` and `/join`. NSD3Recomp v0.4.74 has no Network
+Settings server-host or bot-join menu hooks, so these settings do not start a
+session in the game yet. A `/join` game code cannot be entered in the game.
+Keep these lines for a later NSD3Recomp build that has those menus.
 
 | Line | Meaning |
 | --- | --- |
-| `host_url = https://...` | The board bot's web address for host join codes. Set it with `host_key` to use Host online server and Join with bot code. |
-| `host_key = ...` | The host secret the bot checks (`BOARD_HOST_KEY`). It must be different from `sheet_key`. |
-| `host_invites = 1` | `0` keeps the passcode off the bot and refuses guest joins. |
-| `host_passcode = 0` | `1` also sends the server passcode to the bot. It is off by default; the guest game asks for the passcode. |
+| `host_url = https://...` | Reserved: the board bot's web address for host join codes. |
+| `host_key = ...` | Reserved: the host secret the bot checks (`BOARD_HOST_KEY`). It must be different from `sheet_key`. |
+| `host_invites = 1` | Reserved: `0` keeps the passcode off the bot and refuses guest joins. |
+| `host_passcode = 0` | Reserved: `1` also sends the server passcode to the bot. Off by default. |
 
-Host sessions and codes stay in memory only. A session ends after 120 seconds
-without a heartbeat; a host code lasts 300 seconds; a guest game code lasts 120
-seconds and works once. Set `BOARD_HOST_KEY` on the bot to the same word as
-`host_key`; it must differ from `sheet_key`. With `host_invites = 0`, the bot
-sends no passcode and refuses guest joins. With `host_passcode` off (default),
-the guest game asks for the passcode; `host_passcode = 1` sends it.
+When a game build has the menu hooks, host sessions and codes stay in memory
+only. A session ends after 120 seconds without a heartbeat; a host code lasts
+300 seconds; a guest game code lasts 120 seconds and works once. Set
+`BOARD_HOST_KEY` on the bot to the same word as `host_key`; it must differ from
+`sheet_key`. With `host_invites = 0`, the bot sends no passcode and refuses guest
+joins. With `host_passcode` off (default), the guest game asks for the passcode;
+`host_passcode = 1` sends it.
 
 The mod sends a hashed owner tag, not your Discord user id. The bot never shows
 or logs passcodes, keys or tokens, and encrypts saved state; see the
@@ -313,9 +325,10 @@ or logs passcodes, keys or tokens, and encrypts saved state; see the
 
 `discord_button1` and `discord_button2` add up to two buttons:
 `Label | https://url`. The label is 1 to 32 bytes; the URL starts with
-`https://` and is 9 to 512 bytes. An empty or wrong line adds no button and logs
-one message. Buttons are links only: the card cannot run anything on the
-computer.
+`https://` and is 9 to 512 bytes. Labels cannot have control characters; URLs
+cannot have spaces, control characters, quotes or backslashes. An empty or wrong
+line adds no button and logs one message. Buttons are links only: the card
+cannot run anything on the computer.
 
 | Line | Meaning |
 | --- | --- |
@@ -334,20 +347,25 @@ data folder as a path if they pick the wrong one.
 
 - **`tools/check.sh`** (Windows: `tools\check.cmd`) prints your settings, the
   picture key each name needs, the last `discord:` and `sheet:` log lines, and
-  whether Discord is open. Add the NSD3Recomp folder as a second path to list
-  added files, short checksums and marked blocks.
+  whether Discord is open. Add the NSD3Recomp folder as a second path to show
+  the D3RPC and NSD3Recomp versions, warn on a mismatch, verify added file
+  SHA-256 values against `PATCHES.json`, check marked blocks and warn if the
+  build is missing or older than the added files.
 - **`tools/doctor.sh`** (Windows: `tools\doctor.cmd`) prints one support
-  report: the data folder, settings with `sheet_key` hidden, recent log lines,
-  the Discord socket state, a check of the last Discord state with a `Fix:`
-  line when connection failed, and drop files when you give the NSD3Recomp
-  folder. Paste it in an issue; remove any bot token or secret first.
+  report: the data folder, settings with `sheet_key` and `host_key` hidden,
+  recent log lines, the Discord socket state, a check of the last Discord state
+  with a `Fix:` line when connection failed, and the same version, hash, block
+  and build checks when you give the NSD3Recomp folder. Paste it in an issue;
+  remove any bot token or secret first.
 - **`tools/settings.sh`** (Windows: `tools\settings.cmd`) shows a menu with no
   arguments. It also takes `list`, `get <name>`, `set <name>=<value>`,
   `unset <name>` and `check`. `list`, `get` and `set` print `(set, hidden)` for
-  `sheet_key` and `host_key`, and `check` reports duplicate, unknown or bad
-  values with line numbers while hiding them too. It leaves other mods' keys
-  alone, and exits 0 for warnings only or 1 for errors. It keeps every other
-  line of `mods.txt` as it is.
+  `sheet_key` and `host_key`. `check` reports duplicate, unknown or bad values
+  with line numbers while hiding them too: on/off values, `discord_app`,
+  language prefixes such as `fr-CA` or `zh-Hant`, URLs, button label and URL
+  byte limits, and known `diff_name_*` keys with a 63-byte name limit. It leaves
+  other mods' keys alone, and exits 0 for warnings only or 1 for errors. It
+  keeps every other line of `mods.txt` as it is.
 - **`tools/find-data.sh`** (Windows: `tools\find-data.cmd`) prints the data
   folder it found and lists the others when there are several.
 
@@ -373,8 +391,8 @@ If Python is not found, set `D3RPC_PYTHON` to a Python 3 executable, or run
 
 First run `./tools/doctor.sh` (Windows: `tools\doctor.cmd`; after the one-line
 installer, the tools are in `<data folder>/d3rpc-installer/drop/tools/`) and
-read its `RESULT:` line. The report hides `sheet_key`; still remove any bot
-token or secret before you post it in an issue.
+read its `RESULT:` line. The report hides `sheet_key` and `host_key`; still
+remove any bot token or secret before you post it in an issue.
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
@@ -406,6 +424,6 @@ the GPL; do not sell them. See [NOTICE.txt](../NOTICE.txt). The drop-in zips
 include both files; the assets zip includes NOTICE.txt.
 
 - [Releases](https://github.com/AbyssalEntity/D3RPC/releases)
-- [Support](support.md)
+- [Support](SUPPORT.md)
 - [Privacy notice](privacy.md)
-- [Security policy](security.md)
+- [Security policy](SECURITY.md)

@@ -6,12 +6,14 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the report. Do **not** paste your Discord bot token or your
-        `sheet_key`. Remove them from logs and reports before posting.
+        Thanks for the report. Do **not** paste your Discord bot token, `sheet_key`,
+        `host_key`, or any other secret. Remove them from logs and reports before
+        posting. Do not attach game files or saves.
 
         Run `tools/doctor.sh` on Linux or `tools\doctor.cmd` on Windows (add
         the data folder path if it does not find it) and paste its report below.
-        The report hides `sheet_key`. If you cannot run it, leave this field empty.
+        The report hides `sheet_key` and `host_key`. If you cannot run it, leave
+        this field empty.
   - type: dropdown
     id: system
     attributes:

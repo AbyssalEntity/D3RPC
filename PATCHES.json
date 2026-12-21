@@ -53,7 +53,7 @@
     {
       "path": "src/recomp/src/host/sheet_json.h",
       "source": "src/recomp/src/host/sheet_json.h",
-      "sha256": "b8105231e24f6412026a1afd82acd5736fb752505d32f06c43761f1040dcfa4a"
+      "sha256": "2e3b30f96febf1530428d88bfac15484d6318ad28d2f7a30ea7acdfd478df7d9"
     },
     {
       "path": "src/recomp/src/host/sheet_post.h",
@@ -63,12 +63,12 @@
     {
       "path": "src/recomp/src/mods/d3rpc_options.h",
       "source": "src/recomp/src/mods/d3rpc_options.h",
-      "sha256": "b1a080e68798efa9db1ae3983b708e19441b1c12bc211b317a2cf030172da0fc"
+      "sha256": "404067cdb867bfed50fad009fe9f1bb1c187656ed173a1fcbe71dff7de885ec0"
     },
     {
       "path": "src/recomp/src/mods/d3rpc_presence.inc",
       "source": "src/recomp/src/mods/d3rpc_presence.inc",
-      "sha256": "c3f3cb4b3dec568d5aa60d9bf2ee2a68ed8ba0acc1db73ffd604c3f25980e1f7"
+      "sha256": "31bedc70c2273e90ef3948bf617125a041af472e2b1380864c6d135141e69788"
     },
     {
       "path": "src/recomp/src/mods/host_session.cpp",

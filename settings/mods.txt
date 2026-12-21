@@ -34,18 +34,18 @@ discord_act_images = 0
 # sheet posts without removing the address and key.
 #sheet_enabled = 0
 
-# Host join codes for the board bot: host_url is the bot's web address
-# (https://...) and host_key is the same long word as BOARD_HOST_KEY on the bot,
-# not sheet_key. Host online server uses them to register the server. host_invites
-# = 0 keeps the passcode off the bot and refuses guest joins. host_passcode = 1
-# also sends the server passcode to the bot; it is off by default, so the guest
-# game asks for the passcode. The game sends a hashed owner tag instead of your
-# Discord user id, and sends no router text.
+# Host join codes (reserved): host_url is the bot's web address (https://...)
+# and host_key is the same long word as BOARD_HOST_KEY on the bot, not
+# sheet_key. NSD3Recomp v0.4.74 has no server-host or bot-join menu hooks, so
+# these lines do not start a session in the game yet. host_invites = 0 will keep
+# the passcode off the bot and refuse guest joins. host_passcode = 1 will also
+# send the server passcode to the bot; it is off by default. The game will send
+# a hashed owner tag instead of your Discord user id, and no router text.
 #host_url = https://<bot-host>
 #host_key = <BOARD_HOST_KEY>
 #host_invites = 1
 #host_passcode = 1
-# Server invites and Send passcode are also on the Mods > D3RPC page.
+# Server invites and Send passcode are also on the Mods > D3RPC page (reserved).
 
 # Optional buttons on the Discord profile card, at most two. Each line is
 # "Label | https://url": the label is 1 to 32 bytes, the URL starts with

@@ -318,6 +318,43 @@ int main()
     CheckTrue("minimal sheet has no party", strstr(szJson, "\"party\":") == NULL);
     CheckTrue("minimal sheet has no stats", strstr(szJson, "\"stats\":") == NULL);
     CheckTrue("minimal sheet has no skills", strstr(szJson, "\"skills\":") == NULL);
+    CheckTrue("minimal sheet has no rift tier", strstr(szJson, "\"rift_tier\":") == NULL);
+    CheckTrue("minimal sheet has no rift progress", strstr(szJson, "\"rift_progress\":") == NULL);
+
+    D3Sheet tRift = Sample();
+    tRift.uSeason = 34;
+    tRift.nRiftTier = 120;
+    tRift.nRiftProgress = 63;
+    D3SheetBuildJson(szJson, sizeof szJson, tRift);
+    CheckTrue("a Greater Rift sheet sends the tier and progress",
+              strstr(szJson, "\"season\":34,\"rift_tier\":120,\"rift_progress\":63,\"") != NULL);
+    tRift.nRiftTier = 999;
+    tRift.nRiftProgress = 250;
+    D3SheetBuildJson(szJson, sizeof szJson, tRift);
+    CheckTrue("the rift tier and progress are clamped",
+              strstr(szJson, "\"rift_tier\":150,\"rift_progress\":100,\"") != NULL);
+    tRift.nRiftTier = 87;
+    tRift.nRiftProgress = 0;
+    D3SheetBuildJson(szJson, sizeof szJson, tRift);
+    CheckTrue("a zero rift progress is kept with a tier",
+              strstr(szJson, "\"rift_tier\":87,\"rift_progress\":0,\"") != NULL);
+    tRift.nRiftProgress = -1;
+    D3SheetBuildJson(szJson, sizeof szJson, tRift);
+    CheckTrue("a Greater Rift with unknown progress sends the tier only",
+              strstr(szJson, "\"rift_tier\":87") != NULL &&
+                  strstr(szJson, "\"rift_progress\":") == NULL);
+    tRift.nRiftTier = 0;
+    tRift.nRiftProgress = 42;
+    D3SheetBuildJson(szJson, sizeof szJson, tRift);
+    CheckTrue("a normal rift sends the progress without a tier",
+              strstr(szJson, "\"rift_tier\":") == NULL &&
+                  strstr(szJson, "\"rift_progress\":42,\"") != NULL);
+    tRift.nRiftTier = -2;
+    tRift.nRiftProgress = -1;
+    D3SheetBuildJson(szJson, sizeof szJson, tRift);
+    CheckTrue("negative rift values send no rift fields",
+              strstr(szJson, "\"rift_tier\":") == NULL &&
+                  strstr(szJson, "\"rift_progress\":") == NULL);
 
     D3Sheet tStat = Sample();
     tStat.uStats = D3_SHEET_STAT_ATTACK_SPEED | D3_SHEET_STAT_LIFE;

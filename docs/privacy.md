@@ -27,11 +27,14 @@ The optional board bot is run by the person who hosts it. It stores:
 - The live D3RPC card: area, class, level, Paragon, Hardcore mark, difficulty,
   mission, and party size. This stays in memory.
 - A posted sheet while it is fresh: hero name, class, level, Paragon, Hardcore,
-  season, played time, currency, session counts, stats, skills, gear names, and
-  item quality marks. A sheet expires after 5 minutes.
+  season, Greater Rift tier and progress when in a rift, played time, currency,
+  session counts, stats, skills, gear names, and item quality marks. A sheet
+  expires after 5 minutes.
 - Small saved rank records: display name, class, level, Paragon, Hardcore mark,
   last-seen time, and optional season, best Greater Rift tier and last Greater
-  Rift tier. These are stored encrypted in `board_state.json` on the bot host.
+  Rift tier. A record can start from a fresh sheet when the member's display
+  name is known; it never stores the hero name. These are stored encrypted in
+  `board_state.json` on the bot host.
 - Small weekly session totals: Discord user id, week start date, monsters,
   elites, gold and last-seen time. These are stored encrypted in
   `board_state.sessions.json` on the bot host and reset each Monday 00:00 UTC.
@@ -89,7 +92,10 @@ the old file as `.bad` and starts with empty state for that data.
 
 A member's sheet goes to the bot host you or your server uses. Do not post a
 sheet to a host you do not trust. The `sheet_key` protects the endpoint from
-strangers, but the host owner can read sheets while they are fresh.
+strangers, but the host owner can read sheets while they are fresh. `sheet_key`
+is shared by everyone who posts to the bot, so any key holder can post or clear
+a sheet for any Discord user id; keep the key private and use a bot host you
+trust.
 
 ## Contact
 

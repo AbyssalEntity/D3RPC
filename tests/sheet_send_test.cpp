@@ -129,6 +129,8 @@ int main(int argc, char ** argv)
     tSheet.nParagon = 812;
     tSheet.bHardcore = true;
     tSheet.uSeason = 34;
+    tSheet.nRiftTier = 120;
+    tSheet.nRiftProgress = 63;
     tSheet.uPlayedSeconds = 123456;
     tSheet.bHasCurrency = true;
     tSheet.uGold = 123456789;

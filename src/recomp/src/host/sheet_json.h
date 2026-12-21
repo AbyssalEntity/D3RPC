@@ -21,6 +21,8 @@
 #define D3_SHEET_SKILLS 6
 #define D3_SHEET_PASSIVES 4
 #define D3_SHEET_NUMBER_MAX ((uint64_t)1 << 40)
+#define D3_SHEET_RIFT_MAX 150
+#define D3_SHEET_PROGRESS_MAX 100
 #define D3_SHEET_MAX 16384
 
 enum
@@ -64,6 +66,8 @@ struct D3Sheet
     int nParagon;
     bool bHardcore;
     uint32_t uSeason;
+    int nRiftTier;             // 0: not in a Greater Rift; 1..150
+    int nRiftProgress;         // 0..100; -1: not known
     uint64_t uPlayedSeconds;
     uint64_t uDeaths;          // 0: left out; not set yet (accessible counters count PVP deaths)
     bool bHasCurrency;
@@ -278,6 +282,29 @@ static inline size_t D3SheetBuildJson(char * szOut, size_t cbOut, const D3Sheet 
     {
         Put(tWriter, ",\"season\":");
         PutNumber(tWriter, NumberInRange(tSheet.uSeason));
+    }
+    if (tSheet.nRiftTier > 0 || tSheet.nRiftProgress > 0)
+    {
+        if (tSheet.nRiftTier > 0)
+        {
+            int nTier = tSheet.nRiftTier;
+            if (nTier > D3_SHEET_RIFT_MAX)
+            {
+                nTier = D3_SHEET_RIFT_MAX;
+            }
+            Put(tWriter, ",\"rift_tier\":");
+            PutNumber(tWriter, (uint64_t)nTier);
+        }
+        if ((tSheet.nRiftTier > 0 && tSheet.nRiftProgress >= 0) || tSheet.nRiftProgress > 0)
+        {
+            int nProgress = tSheet.nRiftProgress;
+            if (nProgress > D3_SHEET_PROGRESS_MAX)
+            {
+                nProgress = D3_SHEET_PROGRESS_MAX;
+            }
+            Put(tWriter, ",\"rift_progress\":");
+            PutNumber(tWriter, (uint64_t)nProgress);
+        }
     }
     if (tSheet.uPlayedSeconds > 0)
     {

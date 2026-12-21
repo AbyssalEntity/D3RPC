@@ -211,7 +211,7 @@ discord_private = no
 = oops
 sheet_enabled = 1
 discord_unknown = x
-discord_language = fr-CA
+discord_language = ja
 discord_image =
 discord_button1 = BadLine
 discord_button2 = Label | http://example.invalid
@@ -265,6 +265,116 @@ out=$("$root/tools/settings.sh" "$pairfile" check 2>&1) || status=$?
 printf '%s\n' "$out" | grep -Fq "must end with /sheet" || fail "sheet_url path error missing: $out"
 case "$out" in *SECRET_SENTINEL_C*) fail "settings check printed a path secret: $out" ;; esac
 ok "settings check: errors, pairs, paths and hidden secrets"
+
+rules="$work/Check Rules"
+mkdir -p "$rules/saves"
+cat > "$rules/saves/mods.txt" <<'EOF'
+discord = 1
+discord_language = fr-CA
+discord_button1 = Play | https://example.org/join
+discord_button2 = Хорошо | https://example.org/ok
+diff_name_torment16 = Мучение XVI
+diff_name_normal = Normal
+EOF
+out=$("$root/tools/settings.sh" "$rules" check)
+printf '%s\n' "$out" | grep -Fq "settings check: ok" || fail "valid game language, buttons and difficulty names warned: $out"
+printf 'discord_language = zh-Hant\n' > "$rules/saves/mods.txt"
+out=$("$root/tools/settings.sh" "$rules" check)
+printf '%s\n' "$out" | grep -Fq "settings check: ok" || fail "zh-Hant language warned: $out"
+badrules="$work/Check Rules Bad"
+mkdir -p "$badrules/saves"
+longlabel=$(python3 -c 'print("é" * 17)')
+longname=$(python3 -c 'print("x" * 64)')
+cat > "$badrules/saves/mods.txt" <<EOF
+discord_language = ja
+discord_button1 = $longlabel | https://example.org/join
+discord_button2 = Label | https://example.org/a"b
+diff_name_torment17 = Bad
+diff_name_torment1 = $longname
+EOF
+status=0
+out=$("$root/tools/settings.sh" "$badrules" check 2>&1) || status=$?
+[ "$status" -eq 0 ] || fail "bad game rules exit was $status, wanted 0: $out"
+printf '%s\n' "$out" | grep -Fq "unknown language code" || fail "unknown language warning missing: $out"
+printf '%s\n' "$out" | grep -Fq "discord_button1 label must be 1 to 32 bytes" || fail "button byte length warning missing: $out"
+printf '%s\n' "$out" | grep -Fq "discord_button2 URL must not have spaces, control characters, quotes or backslashes" || fail "button URL byte warning missing: $out"
+printf '%s\n' "$out" | grep -Fq '"diff_name_torment17" is not a known picture key' || fail "unknown diff_name key warning missing: $out"
+printf '%s\n' "$out" | grep -Fq '"diff_name_torment1" is longer than 63 bytes' || fail "long diff_name warning missing: $out"
+printf 'discord_button1 = Label | https://\n' > "$badrules/saves/mods.txt"
+out=$("$root/tools/settings.sh" "$badrules" check)
+printf '%s\n' "$out" | grep -Fq "discord_button1 URL must start with https:// and be 9 to 512 bytes" || fail "bare https URL warning missing: $out"
+printf 'discord_button1 = A\tB | https://example.org/a\n' > "$badrules/saves/mods.txt"
+out=$("$root/tools/settings.sh" "$badrules" check)
+printf '%s\n' "$out" | grep -Fq "discord_button1 label must not have control characters" || fail "button control warning missing: $out"
+ok "settings check: game language, button and difficulty-name rules"
+
+version_drop="$work/Version Drop"
+mkdir -p "$version_drop/tools"
+cp "$root/tools/d3rpc.py" "$root/tools/d3_data.py" "$version_drop/tools/"
+printf '0.4.74-2\n' > "$version_drop/VERSION"
+vcomp="$work/Version Game"
+vdata="$work/Version Data"
+mkdir -p "$vcomp/src/recomp/src/host" "$vcomp/src/recomp/src/mods" "$vdata/saves" "$vdata/build"
+printf 'demo\n' > "$vcomp/src/recomp/src/host/a.h"
+printf '// D3RPC-BEGIN:demo\n' > "$vcomp/src/recomp/src/mods/b.cpp"
+printf 'NSD3Recomp v0.4.74\nNSD3Recomp deadbeef\n' > "$vcomp/release.txt"
+printf 'discord = 1\n' > "$vdata/saves/mods.txt"
+: > "$vdata/build/d3"
+python3 - "$version_drop" "$vcomp" "$vdata" <<'PY'
+import hashlib
+import json
+import os
+import pathlib
+import sys
+
+drop, recomp, data = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
+digest = hashlib.sha256((recomp / "src/recomp/src/host/a.h").read_bytes()).hexdigest()
+manifest = {
+    "format": 1, "release": "0.4.74-2",
+    "parts": {"add-only": ["src/recomp/src/host/a.h"], "glue": ["demo"]},
+    "add": [{"path": "src/recomp/src/host/a.h", "source": "src/recomp/src/host/a.h",
+             "sha256": digest}],
+    "block": [{"id": "demo", "path": "src/recomp/src/mods/b.cpp",
+               "begin": "// D3RPC-BEGIN:demo", "end": "// D3RPC-END:demo",
+               "source": "blocks/demo.txt", "sha256": "0" * 64, "anchor": "demo"}],
+}
+(drop / "PATCHES.json").write_text(json.dumps(manifest), encoding="utf-8")
+os.utime(data / "build/d3", (1000000000, 1000000000))
+os.utime(recomp / "src/recomp/src/host/a.h", (1000000100, 1000000100))
+PY
+out=$(python3 "$version_drop/tools/d3rpc.py" check "$vdata" "$vcomp")
+printf '%s\n' "$out" | grep -Fq "D3RPC version: 0.4.74-2" || fail "check D3RPC version missing: $out"
+printf '%s\n' "$out" | grep -Fq "NSD3Recomp version: v0.4.74" || fail "check NSD3Recomp version missing: $out"
+printf '%s\n' "$out" | grep -Fq "(matches PATCHES.json)" || fail "check did not confirm matching file hash: $out"
+printf '%s\n' "$out" | grep -Fq "src/mods/b.cpp" || fail "check marked block missing: $out"
+printf '%s\n' "$out" | grep -Fq "Build: STALE" || fail "stale build warning missing: $out"
+out=$(python3 "$version_drop/tools/d3rpc.py" doctor "$vdata" "$vcomp")
+printf '%s\n' "$out" | grep -Fq "RESULT: discord on;" || fail "doctor result missing: $out"
+printf '%s\n' "$out" | grep -Fq "; drop files complete" || fail "doctor drop complete missing: $out"
+printf 'tamper' >> "$vcomp/src/recomp/src/host/a.h"
+out=$(python3 "$version_drop/tools/d3rpc.py" check "$vdata" "$vcomp")
+printf '%s\n' "$out" | grep -Fq "DIFFERS from PATCHES.json" || fail "hash mismatch warning missing: $out"
+out=$(python3 "$version_drop/tools/d3rpc.py" doctor "$vdata" "$vcomp")
+printf '%s\n' "$out" | grep -Fq "; drop files differ" || fail "doctor hash mismatch result missing: $out"
+printf 'NSD3Recomp v0.4.71\n' > "$vcomp/release.txt"
+out=$(python3 "$version_drop/tools/d3rpc.py" check "$vdata" "$vcomp")
+printf '%s\n' "$out" | grep -Fq "WARNING: D3RPC 0.4.74-2 is for NSD3Recomp v0.4.74, but this folder has NSD3Recomp v0.4.71" || fail "version mismatch warning missing: $out"
+out=$(python3 "$version_drop/tools/d3rpc.py" doctor "$vdata" "$vcomp")
+printf '%s\n' "$out" | grep -Fq "; version mismatch" || fail "doctor version mismatch result missing: $out"
+printf 'NSD3Recomp v0.4.74\n' > "$vcomp/release.txt"
+printf 'demo\n' > "$vcomp/src/recomp/src/host/a.h"
+rm -f "$vdata/build/d3"
+out=$(python3 "$version_drop/tools/d3rpc.py" check "$vdata" "$vcomp")
+printf '%s\n' "$out" | grep -Fq "Build: MISSING" || fail "missing build warning missing: $out"
+: > "$vdata/build/d3"
+python3 - "$vdata/build/d3" "$vcomp/src/recomp/src/host/a.h" <<'PY'
+import os, sys
+os.utime(sys.argv[2], (1000000100, 1000000100))
+os.utime(sys.argv[1], (1000000200, 1000000200))
+PY
+out=$(python3 "$version_drop/tools/d3rpc.py" check "$vdata" "$vcomp")
+printf '%s\n' "$out" | grep -Fq "Build: up to date" || fail "up to date build missing: $out"
+ok "check/doctor: versions, file hashes, blocks and build state"
 
 nodata="$work/No Mods Here"
 mkdir -p "$nodata"

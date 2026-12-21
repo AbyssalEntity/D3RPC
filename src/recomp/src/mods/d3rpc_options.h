@@ -16,7 +16,7 @@ static const char * const kD3RpcRows[][3] = {
     {"Board sheet", "set sheet_enabled -1=On|0=Off",
      "Send hero data to the board bot. Needs sheet_url and sheet_key in mods.txt. On by default."},
     {"Server invites", "set host_invites -1=On|0=Off",
-     "Let guests join your online server with a join code. Needs host_url and host_key in mods.txt. On by default."},
+     "For the host join code menu (not in NSD3Recomp v0.4.74). Allow guest join codes. Needs host_url and host_key in mods.txt. On by default."},
     {"Send passcode", "on host_passcode",
-     "Send the server passcode to the bot for guests. Off by default; guests ask for the passcode."},
+     "For the host join code menu (not in NSD3Recomp v0.4.74). Send the server passcode to the bot. Off by default; guests ask for the passcode."},
 };
