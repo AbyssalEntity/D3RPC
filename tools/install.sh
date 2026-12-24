@@ -654,8 +654,7 @@ ensure_server_setup() {
     if [ "$rc" -eq 0 ] && server_setup_complete; then
         say "Online host/join server setup is ready."
     else
-        warn "NSD3Recomp server setup did not finish (exit code $rc)."
-        say "  Run NSD3Recomp's --prepare --server setup, then run this installer repair."
+        die "NSD3Recomp server setup did not finish (exit code $rc). The lines above show why. Run NSD3Recomp's --prepare --server setup, then run this installer repair."
     fi
 }
 

@@ -21,15 +21,18 @@ $script:VersionGiven = $PSBoundParameters.ContainsKey("Version")
 $script:DataModule = ""
 $script:DataModuleTemp = ""
 $script:ZipSumVerified = $false
+# -File sets $PSCommandPath. The one-line installer (irm ... | iex) does not: a
+# failure there must return to the prompt, not close the whole PowerShell window.
+$script:AsFile = -not [string]::IsNullOrEmpty($PSCommandPath)
 
 trap {
     [Console]::Error.WriteLine("${Prog}: $($_.Exception.Message)")
-    exit 1
+    if ($script:AsFile) { exit 1 }
+    return
 }
 
 function Fail([string]$Message) {
-    [Console]::Error.WriteLine("${Prog}: $Message")
-    exit 1
+    throw $Message
 }
 
 function Say([string]$Message) {
@@ -613,15 +616,12 @@ function Show-ServerSetupNote {
         & $launcher --prepare --server ("--data=" + $dataArg) | Out-Host
         if ($null -ne $LASTEXITCODE) { $code = $LASTEXITCODE }
     } catch {
-        Warn "could not run NSD3Recomp server setup: $($_.Exception.Message)"
-        Say "  Run NSD3Recomp's --prepare --server setup, then run this installer repair."
-        return
+        Fail "could not run NSD3Recomp server setup: $($_.Exception.Message). Run NSD3Recomp's --prepare --server setup, then run this installer repair."
     }
     if (Test-ServerSetupComplete) {
         Say "Online host/join server setup is ready."
     } else {
-        Warn "NSD3Recomp server setup did not finish (exit code $code)."
-        Say "  Run NSD3Recomp's --prepare --server setup, then run this installer repair."
+        Fail "NSD3Recomp server setup did not finish (exit code $code). The lines above show why. Run NSD3Recomp's --prepare --server setup, then run this installer repair."
     }
 }
 
@@ -646,25 +646,27 @@ function Rebuild-AfterChange {
             }
             continue
         }
-    $cmake = Find-CMake
-    if (-not $cmake) {
-        Warn "cmake is not on PATH and no bundled cmake was found in $($script:Recomp)\toolchain; rebuild target d3 with CMake from the NSD3Recomp toolchain"
-        return
-    }
-    $oldPath = $env:PATH
-    $toolDirs = @()
-    foreach ($rel in @("llvm-mingw\bin", "llvm\bin", "cmake\bin", "ninja", "python", "python\Scripts", "python\bin", "glslang\bin", "ffmpeg\bin", "protoc\bin")) {
-        $dir = Join-Path $script:Recomp ("toolchain\" + $rel)
-        if (Test-Path -LiteralPath $dir -PathType Container) { $toolDirs += $dir }
-    }
-    if ($toolDirs.Count -gt 0) { $env:PATH = ($toolDirs -join ";") + ";" + $oldPath }
-    Say "Building only changed files in $build ..."
-    try {
-        & $cmake --build $build --target d3
-    } finally {
-        $env:PATH = $oldPath
-    }
-        if ($LASTEXITCODE -ne 0) { Fail "cmake --build failed; the files are changed but the game was not rebuilt" }
+        $cmake = Find-CMake
+        if (-not $cmake) {
+            Warn "cmake is not on PATH and no bundled cmake was found in $($script:Recomp)\toolchain; rebuild target d3 with CMake from the NSD3Recomp toolchain"
+            return
+        }
+        $oldPath = $env:PATH
+        $toolDirs = @()
+        foreach ($rel in @("llvm-mingw\bin", "llvm\bin", "cmake\bin", "ninja", "python", "python\Scripts", "python\bin", "glslang\bin", "ffmpeg\bin", "protoc\bin")) {
+            $dir = Join-Path $script:Recomp ("toolchain\" + $rel)
+            if (Test-Path -LiteralPath $dir -PathType Container) { $toolDirs += $dir }
+        }
+        if ($toolDirs.Count -gt 0) { $env:PATH = ($toolDirs -join ";") + ";" + $oldPath }
+        Say "Building only changed files in $build ..."
+        try {
+            & $cmake --build $build --target d3
+        } finally {
+            $env:PATH = $oldPath
+        }
+        if ($LASTEXITCODE -ne 0) {
+            Fail "cmake --build failed in $build; the files are changed but the game was not rebuilt. See the build output above, close the game and any online server, then run repair again."
+        }
         Say "Rebuild finished."
     }
 }
@@ -767,7 +769,7 @@ if ($Action -eq "uninstall") {
     Find-Data
     $Data = $script:Data
     Do-Uninstall
-    exit 0
+    return
 }
 
 Find-Recomp
@@ -784,7 +786,7 @@ if ($Action -eq "repair" -and -not $Zip -and -not $ReleaseDir -and -not $script:
         $savedModule = Join-Path $stateDrop "tools\d3_data.py"
         if (Test-Path -LiteralPath $savedModule -PathType Leaf) { $script:DataModule = $savedModule }
         Apply-Drop $stateDrop
-        exit 0
+        return
     }
     if (-not (Test-Path -LiteralPath $stateJson -PathType Leaf)) {
         Fail "D3RPC has no installer state in $Data; run install first, or give -Zip FILE / -ReleaseDir DIR"
