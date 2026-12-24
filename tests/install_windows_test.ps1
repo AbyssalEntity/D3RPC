@@ -565,6 +565,14 @@ class FakeD3rpcServerLauncher {
         Push-Location $noneBase
         try {
             $res = Invoke-Installer @("install", "-ReleaseDir", $dist, "-NoBuild")
+            $oldPs1 = $env:D3RPC_TEST_INSTALL_PS1
+            try {
+                $env:D3RPC_TEST_INSTALL_PS1 = $installPs1
+                $iexScript = '$code = [IO.File]::ReadAllText($env:D3RPC_TEST_INSTALL_PS1); $code | Invoke-Expression; Write-Output "D3RPC_SESSION_STILL_OPEN"'
+                $resIex = Invoke-Native -Exe $script:PowerShellExe -Arguments @("-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", $iexScript)
+            } finally {
+                $env:D3RPC_TEST_INSTALL_PS1 = $oldPs1
+            }
         } finally {
             Pop-Location
         }
@@ -576,7 +584,11 @@ class FakeD3rpcServerLauncher {
     Assert-True ($res.Output.Contains("no NSD3Recomp folder found")) "no folder gave the wrong error"
     Assert-True ($res.Output.Contains("-Recomp 'C:\path\to\NSD3Recomp'")) "no folder gave no -Recomp hint"
     Assert-True (-not $res.Output.Contains("At line:")) "no folder printed a raw PowerShell error record"
-    Ok "a missing NSD3Recomp folder gives a clear hint"
+    Assert-True ($resIex.Code -eq 0) ("an iex failure closed PowerShell: " + $resIex.Output.Trim())
+    Assert-True ($resIex.Output.Contains("D3RPC_SESSION_STILL_OPEN")) "an iex failure closed the PowerShell session"
+    Assert-True ($resIex.Output.Contains("no NSD3Recomp folder found")) "an iex failure gave the wrong error"
+    Assert-True (-not $resIex.Output.Contains("At line:")) "an iex failure printed a raw PowerShell error record"
+    Ok "a missing NSD3Recomp folder gives a clear hint and an iex failure keeps the session open"
 
     $rlRecomp = Join-Path $work "reclauncher\NSD3Recomp"
     $rlRoot = Join-Path $rlRecomp "recompdata"
