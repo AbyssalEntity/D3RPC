@@ -20,7 +20,6 @@ static const RawSocket kNoSocket = INVALID_SOCKET;
 #include <arpa/inet.h>
 #include <errno.h>
 #include <netinet/in.h>
-#include <signal.h>
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -37,6 +36,7 @@ static const RawSocket kNoSocket = -1;
 #define d3_close_socket close
 #endif
 
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
