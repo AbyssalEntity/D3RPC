@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "release": "0.4.77-4",
+  "release": "0.4.77-5",
   "parts": {
     "add-only": [
       "src/recomp/src/host/d3rpc_discord.inc",
@@ -136,7 +136,7 @@
     {
       "path": "src/recomp/src/mods/d3rpc_version.h",
       "source": "src/recomp/src/mods/d3rpc_version.h",
-      "sha256": "10b7eb402e17f05236c221a41ad9d167912c6b27bb396ad8f5e8227013b567ad"
+      "sha256": "b56c62040b6a4c1b13a39fd165a2a517d40a35a8689c18ecc7e9521af2d49727"
     },
     {
       "path": "src/recomp/src/mods/host_session.cpp",
