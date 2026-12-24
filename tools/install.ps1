@@ -205,6 +205,7 @@ function Find-Recomp {
     foreach ($drive in @(Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue)) {
         if ($drive.Root) {
             Add-SearchRoot $roots $seenRoots (Join-Path $drive.Root "Games") 3
+            Add-SearchRoot $roots $seenRoots (Join-Path $drive.Root "Recomp Library") 2
             Add-SearchRoot $roots $seenRoots (Join-Path $drive.Root "NSD3Recomp") 0
         }
     }
@@ -218,7 +219,7 @@ function Find-Recomp {
         }
     }
     if ($found.Count -eq 0) {
-        Fail ("no NSD3Recomp folder found.`nRun this from the NSD3Recomp folder, or give it with -Recomp 'C:\path\to\NSD3Recomp'.`nLooked in the current folder and its parents, Games folders, Desktop, Documents, Downloads and Steam folders.")
+        Fail ("no NSD3Recomp folder found.`nRun this from the NSD3Recomp folder, or give it with -Recomp 'C:\path\to\NSD3Recomp'.`nLooked in the current folder and its parents, Games folders, Recomp Library, Desktop, Documents, Downloads and Steam folders.")
     }
     if ($found.Count -gt 1) {
         $list = ($found -join "`n  ")
@@ -559,16 +560,22 @@ function Rebuild-AfterChange {
         Say "Skipped the build (-NoBuild). Build target d3 before you start the game."
         return
     }
-    $build = Join-Path $Data "build"
-    if (-not (Test-Path -LiteralPath (Join-Path $build "CMakeCache.txt") -PathType Leaf)) {
-        if ((Test-Path -LiteralPath (Join-Path $build "d3") -PathType Leaf) -or
-            (Test-Path -LiteralPath (Join-Path $build "d3.exe") -PathType Leaf)) {
-            Say "The build folder $build has d3 but no CMakeCache.txt. Rebuild target d3 with the NSD3Recomp toolchain, or run its setup again."
-        } else {
-            Say "No build folder found in $build. Finish the NSD3Recomp setup first; it makes the build tree before any game start."
-        }
-        return
+    $builds = @()
+    $res = Invoke-Support -SupportArgs @("build-dirs", "--data", $Data)
+    if ($res.Code -eq 0 -and $res.Output) {
+        $builds = @($res.Output -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     }
+    if ($builds.Count -eq 0) { $builds = @(Join-Path $Data "build") }
+    foreach ($build in $builds) {
+        if (-not (Test-Path -LiteralPath (Join-Path $build "CMakeCache.txt") -PathType Leaf)) {
+            if ((Test-Path -LiteralPath (Join-Path $build "d3") -PathType Leaf) -or
+                (Test-Path -LiteralPath (Join-Path $build "d3.exe") -PathType Leaf)) {
+                Say "The build folder $build has d3 but no CMakeCache.txt. Rebuild target d3 with the NSD3Recomp toolchain, or run its setup again."
+            } else {
+                Say "No build folder found in $build. Finish the NSD3Recomp setup first; it makes the build tree before any game start."
+            }
+            continue
+        }
     $cmake = Find-CMake
     if (-not $cmake) {
         Warn "cmake is not on PATH and no bundled cmake was found in $($script:Recomp)\toolchain; rebuild target d3 with CMake from the NSD3Recomp toolchain"
@@ -587,12 +594,15 @@ function Rebuild-AfterChange {
     } finally {
         $env:PATH = $oldPath
     }
-    if ($LASTEXITCODE -ne 0) { Fail "cmake --build failed; the files are changed but the game was not rebuilt" }
-    Say "Rebuild finished."
+        if ($LASTEXITCODE -ne 0) { Fail "cmake --build failed; the files are changed but the game was not rebuilt" }
+        Say "Rebuild finished."
+    }
 }
 
 function Apply-Drop([string]$Drop) {
     $stateDir = Join-Path $Data "d3rpc-installer"
+    $dropModule = Join-Path $Drop "tools\d3_data.py"
+    if (Test-Path -LiteralPath $dropModule -PathType Leaf) { $script:DataModule = $dropModule }
     Say "Checking D3RPC release files..."
     Verify-Manifest $Drop
     $releaseVersion = ([IO.File]::ReadAllText((Join-Path $Drop "VERSION"))).Trim()
@@ -624,7 +634,10 @@ function Apply-Drop([string]$Drop) {
     }
     Say "D3RPC $releaseVersion applied as an add-only overlay in $Recomp"
     Say "  added files and marked blocks are recorded in $stateDir\state.json"
-    Say "  settings file: $(Join-Path $Data 'saves\mods.txt')"
+    $modsFile = Join-Path $Data "saves\mods.txt"
+    $modsRes = Invoke-Support -SupportArgs @("mods-file", "--data", $Data)
+    if ($modsRes.Code -eq 0 -and $modsRes.Output) { $modsFile = $modsRes.Output.Trim() }
+    Say "  settings file: $modsFile"
     Rebuild-AfterChange
     Say "To undo: $Prog uninstall -Data `"$Data`""
     Say "Result: D3RPC $releaseVersion is installed in $Recomp."
@@ -636,6 +649,8 @@ function Do-Uninstall {
     if (-not (Test-Path -LiteralPath $stateFile -PathType Leaf)) {
         Fail "D3RPC is not installed by this installer (no $stateFile)"
     }
+    $stateModule = Join-Path $stateDir "drop\tools\d3_data.py"
+    if (Test-Path -LiteralPath $stateModule -PathType Leaf) { $script:DataModule = $stateModule }
     if (-not $script:Recomp) {
         $stateRecomp = ""
         try {

@@ -1,4 +1,5 @@
-# D3RPC: these lines go in <data folder>/saves/mods.txt
+# D3RPC: these lines go in the game's mods.txt
+# (<data folder>/saves/mods.txt; with RecompLauncher, <recompdata>/mods.txt)
 # (the installer and the game can make this file; keep any lines already in it).
 # Discord presence, Private presence, Hide in menus, ACT and Rift images, the
 # large picture, the difficulty language, Board sheet, Server invites and Send

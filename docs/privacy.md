@@ -16,7 +16,7 @@ you choose. The bot host stores the data below.
 ## What the mod sends
 
 The mod talks to Discord on the same computer. It sends a sheet only when you
-set `sheet_url` and `sheet_key` in `saves/mods.txt`. The sheet goes to the
+set `sheet_url` and `sheet_key` in `mods.txt`. The sheet goes to the
 board bot that you or your server uses.
 
 ## What the board bot stores

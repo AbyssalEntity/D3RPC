@@ -594,6 +594,61 @@ grep -q 'does not list' "$work/broken-extra.log" || fail "unlisted-file error is
 grep -q 'malformed line' "$work/broken-malformed.log" || fail "malformed-manifest error is unclear"
 ok "unlisted files and malformed manifest lines stop before any change"
 
+recomp_rl="$work/recomplauncher/NSD3Recomp"
+root_rl="$recomp_rl/recompdata"
+ps4_rl="$root_rl/ps4"
+switch_rl="$root_rl/switch"
+make_recomp "$recomp_rl" "$rel_base"
+mkdir -p "$ps4_rl/build" "$ps4_rl/saves" "$switch_rl/build" "$switch_rl/saves" "$recomp_rl/toolchain/cmake/bin"
+printf 'CMAKE_BUILD_TYPE:STRING=Release\n' > "$ps4_rl/build/CMakeCache.txt"
+printf 'CMAKE_BUILD_TYPE:STRING=Release\n' > "$switch_rl/build/CMakeCache.txt"
+: > "$ps4_rl/build/d3"
+: > "$switch_rl/build/d3"
+cat > "$root_rl/mods.txt" <<'EOF'
+# RecompLauncher settings
+discord = 1
+render_size = 1920x1080
+EOF
+printf 'ps4\nswitch\n' > "$root_rl/games.txt"
+cat > "$recomp_rl/toolchain/cmake/bin/cmake" <<EOF
+#!/bin/sh
+printf '%s\\n' "\$*" >> "$work/rl-rebuild.log"
+EOF
+chmod +x "$recomp_rl/toolchain/cmake/bin/cmake"
+rl_mods_before=$(sha "$root_rl/mods.txt")
+rl_src_before=$(snapdir "$recomp_rl/src/recomp")
+if ! out=$(bash "$root/tools/install.sh" install --recomp "$recomp_rl" \
+        --release-dir "$work/dist" 2>&1); then
+    printf '%s\n' "$out"
+    fail "RecompLauncher install failed"
+fi
+check_installed "$recomp_rl"
+echo "$out" | grep -qF "settings file: $root_rl/mods.txt" || \
+    fail "RecompLauncher settings file message is wrong: $out"
+grep -qx 'discord_app = 962491557716566056' "$root_rl/mods.txt" || \
+    fail "RecompLauncher shared mods.txt did not get discord_app"
+grep -qx 'discord_act_images = 0' "$root_rl/mods.txt" || \
+    fail "RecompLauncher shared mods.txt did not get discord_act_images"
+grep -qx 'render_size = 1920x1080' "$root_rl/mods.txt" || \
+    fail "RecompLauncher shared mods.txt lost its launcher line"
+[ ! -e "$ps4_rl/saves/mods.txt" ] || fail "RecompLauncher install wrote saves/mods.txt"
+[ -f "$ps4_rl/d3rpc-installer/state.json" ] || \
+    fail "RecompLauncher install state was not stored in the ps4 data folder"
+grep -qF -- "--build $ps4_rl/build --target d3" "$work/rl-rebuild.log" || \
+    fail "RecompLauncher install did not rebuild the ps4 build"
+grep -qF -- "--build $switch_rl/build --target d3" "$work/rl-rebuild.log" || \
+    fail "RecompLauncher install did not rebuild the switch build"
+if ! out=$(bash "$root/tools/install.sh" uninstall --recomp "$recomp_rl" --no-build 2>&1); then
+    printf '%s\n' "$out"
+    fail "RecompLauncher uninstall failed"
+fi
+[ "$(sha "$root_rl/mods.txt")" = "$rl_mods_before" ] || \
+    fail "RecompLauncher uninstall did not restore the shared mods.txt"
+[ "$(snapdir "$recomp_rl/src/recomp")" = "$rl_src_before" ] || \
+    fail "RecompLauncher uninstall did not restore the source files"
+[ ! -e "$ps4_rl/d3rpc-installer" ] || fail "RecompLauncher uninstall left state behind"
+ok "RecompLauncher shared mods.txt and both game builds"
+
 recomp9="$work/rebuild/NSD3Recomp"
 data9="$work/rebuild/data"
 make_recomp "$recomp9" "$rel_base"

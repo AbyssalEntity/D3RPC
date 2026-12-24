@@ -469,13 +469,16 @@ when `d3_data.py` is absent, and take `tools/d3_data.py` from the verified zip,
 so a piped install needs no checkout. The overlay checks every anchor, block
 hash and conflict before writing, writes atomically, records added items in
 `<data>/d3rpc-installer/state.json`, keeps release files under
-`<data>/d3rpc-installer/drop/`, adds only missing settings lines to
-`saves/mods.txt`, and never replaces a whole shared file. `repair` re-applies the
+`<data>/d3rpc-installer/drop/`, adds only missing settings lines to the game's
+`mods.txt` (`saves/mods.txt`, or `<recompdata>/mods.txt` with RecompLauncher),
+and never replaces a whole shared file. `repair` re-applies the
 saved drop; `uninstall` removes only unchanged added files, blocks and settings;
 `--dry-run` writes nothing; `--no-build` skips the rebuild. After install,
 repair or uninstall, the installer runs
-`cmake --build <data>/build --target d3` with the bundled toolchain when
-`<data>/build/CMakeCache.txt` exists. Release launchers have no `--rebuild` option.
+`cmake --build <build> --target d3` for each build with the bundled toolchain
+(the game's `build`, or both `ps4/build` and `switch/build` with
+RecompLauncher) when its `CMakeCache.txt` exists. Release launchers have no
+`--rebuild` option.
 
 ### Rebuild by hand
 

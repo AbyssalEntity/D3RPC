@@ -26,7 +26,7 @@ TO USE THEM ON YOUR OWN APPLICATION
        rift.webp              -> rift                 (only if discord_act_images = 1)
   3. General Information -> App Icon: upload game-1024.webp, then Save Changes.
      That is the icon beside your name in voice channels.
-  4. Put the new application's id in discord_app in saves/mods.txt.
+  4. Put the new application's id in discord_app in mods.txt.
 
   difficulty-sheet.webp shows all 20 difficulty pictures together; it is not uploaded.
 

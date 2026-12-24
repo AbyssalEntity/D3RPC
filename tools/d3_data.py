@@ -8,6 +8,56 @@ import sys
 import zipfile
 
 BUILD_MARKERS = ("CMakeCache.txt", "d3", "d3.exe")
+RECOMP_GAMES = ("ps4", "switch")
+
+
+def same_path(a, b):
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+def recomp_launcher_root(folder):
+    """Return RecompLauncher's shared data folder for a game data folder, or ''."""
+    if not folder:
+        return ""
+    folder = os.path.abspath(folder)
+    if os.path.basename(folder).lower() not in RECOMP_GAMES:
+        return ""
+    parent = os.path.dirname(folder)
+    if not parent or not os.path.isdir(parent):
+        return ""
+    env = os.environ.get("RECOMPLAUNCHER_DATA", "")
+    if env and same_path(env, parent):
+        return parent
+    if (os.path.isfile(os.path.join(parent, "games.txt")) or
+            os.path.isfile(os.path.join(parent, "mods.txt"))):
+        return parent
+    games = [kind for kind in RECOMP_GAMES if os.path.isdir(os.path.join(parent, kind))]
+    if len(games) > 1:
+        return parent
+    return ""
+
+
+def mods_file(folder):
+    """Return the mods.txt the game reads for this data folder."""
+    root = recomp_launcher_root(folder)
+    if root:
+        return os.path.join(root, "mods.txt")
+    return os.path.join(os.path.abspath(folder), "saves", "mods.txt")
+
+
+def build_folders(folder):
+    """Return the build folders to rebuild for this data folder."""
+    folder = os.path.abspath(folder)
+    root = recomp_launcher_root(folder)
+    if root:
+        found = []
+        for kind in RECOMP_GAMES:
+            build = os.path.join(root, kind, "build")
+            if any(os.path.exists(os.path.join(build, name)) for name in BUILD_MARKERS):
+                found.append(build)
+        if found:
+            return found
+    return [os.path.join(folder, "build")]
 
 
 def has_setup_build(folder):
@@ -22,6 +72,9 @@ def looks_like_data(folder):
         return True
     if not os.path.isdir(os.path.join(folder, "saves")):
         return False
+    root = recomp_launcher_root(folder)
+    if root and os.path.isfile(os.path.join(root, "mods.txt")):
+        return True
     return (os.path.isfile(os.path.join(folder, "saves", "mods.txt")) or
             os.path.isfile(os.path.join(folder, "logs", "d3.log")))
 
@@ -32,7 +85,7 @@ def is_data_folder(folder):
 
 
 def has_our_settings(folder):
-    path = os.path.join(folder, "saves", "mods.txt")
+    path = mods_file(folder)
     try:
         with open(path, "rb") as f:
             return b"discord_app" in f.read().lower()
@@ -72,6 +125,7 @@ def default_roots(cwd=None):
         os.path.dirname(here),
         os.path.join(home, "Games"),
         os.path.join(home, "games"),
+        os.path.join(home, "Games", "Recomp Library"),
         os.path.join(home, ".local", "share", "NSD3Recomp"),
         os.path.join(home, ".steam", "steam", "steamapps", "common"),
     ]
@@ -82,7 +136,10 @@ def default_roots(cwd=None):
         if pf:
             roots.append(os.path.join(pf, "NSD3Recomp"))
             roots.append(os.path.join(pf, "Steam", "steamapps", "common"))
-    if os.name != "nt":
+    if os.name == "nt":
+        system_drive = os.environ.get("SystemDrive", "C:")
+        roots.append(os.path.join(system_drive + os.sep, "Recomp Library"))
+    else:
         for d in sorted(glob.glob("/mnt/*")):
             if os.path.isdir(d):
                 roots.append(d)
@@ -144,6 +201,15 @@ def find_folders(roots=None, recomp=None, cwd=None):
         if looks_like_data(path) and path not in found:
             found.append(path)
 
+    def add_with_launcher_games(candidate):
+        if not os.path.isdir(candidate):
+            return
+        add(candidate)
+        if (os.path.isfile(os.path.join(candidate, "games.txt")) or
+                os.path.isfile(os.path.join(candidate, "mods.txt"))):
+            for kind in RECOMP_GAMES:
+                add(os.path.join(candidate, kind))
+
     if recomp:
         recomp = os.path.abspath(recomp)
         parent = os.path.dirname(recomp)
@@ -152,8 +218,7 @@ def find_folders(roots=None, recomp=None, cwd=None):
             candidates.append(os.path.join(parent, "recompdata"))
             candidates.append(os.path.join(parent, "data"))
         for candidate in candidates:
-            if os.path.isdir(candidate):
-                add(candidate)
+            add_with_launcher_games(candidate)
         if not found and os.path.isdir(parent):
             for saves in scan_saves_dirs(parent, limit=20, max_depth=4):
                 add(os.path.dirname(saves))
@@ -184,6 +249,10 @@ def choose_installer_data(found, action, flag, hint):
         with_settings = [c for c in found if has_our_settings(c)]
         if len(with_settings) == 1:
             return with_settings[0], ""
+        roots = set(recomp_launcher_root(c) for c in found)
+        if len(roots) == 1 and "" not in roots:
+            ordered = sorted(found, key=lambda c: (os.path.basename(c).lower() != "ps4", c))
+            return ordered[0], ""
     return "", "several game data folders found: %s. Choose one with %s %s" % (
         " ".join(found), flag, hint)
 
@@ -219,6 +288,31 @@ def cmd_find(args):
         print(error)
         return 1
     print(pick)
+    return 0
+
+
+def cmd_mods_file(args):
+    if not args.data or not os.path.isdir(args.data):
+        print("data folder not found: %s" % args.data)
+        return 1
+    path = os.path.abspath(args.data)
+    if not is_data_folder(path):
+        print("not a game data folder (no saves/ or setup build in it): %s" % path)
+        return 1
+    print(mods_file(path))
+    return 0
+
+
+def cmd_build_dirs(args):
+    if not args.data or not os.path.isdir(args.data):
+        print("data folder not found: %s" % args.data)
+        return 1
+    path = os.path.abspath(args.data)
+    if not is_data_folder(path):
+        print("not a game data folder (no saves/ or setup build in it): %s" % path)
+        return 1
+    for build in build_folders(path):
+        print(build)
     return 0
 
 
@@ -397,6 +491,10 @@ def main(argv=None):
     extract = sub.add_parser("extract-zip", help="unpack a release zip safely")
     extract.add_argument("--zip", required=True)
     extract.add_argument("--dest", required=True)
+    mods = sub.add_parser("mods-file", help="print the mods.txt file the game reads")
+    mods.add_argument("--data", required=True)
+    builds = sub.add_parser("build-dirs", help="print the build folders to rebuild")
+    builds.add_argument("--data", required=True)
     args = parser.parse_args(argv)
     if args.command == "find":
         return cmd_find(args)
@@ -406,6 +504,10 @@ def main(argv=None):
         return cmd_verify_manifest(args)
     if args.command == "extract-zip":
         return cmd_extract_zip(args)
+    if args.command == "mods-file":
+        return cmd_mods_file(args)
+    if args.command == "build-dirs":
+        return cmd_build_dirs(args)
     return 2
 
 

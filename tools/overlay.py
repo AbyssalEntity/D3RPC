@@ -489,6 +489,12 @@ class Applier:
         check_inside(path, root, rel)
         return path
 
+    def settings_path(self, rel):
+        safe_rel(rel, "setting file")
+        if rel == "saves/mods.txt":
+            return pathlib.Path(d3_data.mods_file(self.data))
+        return self.target(self.data, rel)
+
     def load_work(self, path):
         key = str(path)
         if key in self._files:
@@ -515,13 +521,13 @@ class Applier:
 
     def save_work(self, info):
         text = join_lines(info["lines"], info["newline"], info["final"])
-        return encode_text(text, info["newline"])
+        return text.encode("utf-8", "surrogateescape")
 
     def add_backup(self, path, root):
         try:
-            rel = str(path.relative_to(root))
+            rel = path.relative_to(root)
         except ValueError:
-            return
+            rel = pathlib.Path("external") / path.name
         backup = self.backup_dir / rel
         key = str(backup)
         if key not in self.backups and path.is_file():
@@ -677,7 +683,7 @@ class Applier:
                 records[(item["file"], item["key"])] = item["value"]
         handled = set()
         for item in self.manifest["setting"]:
-            path = self.target(self.data, item["file"])
+            path = self.settings_path(item["file"])
             info = self.load_work(path)
             found = False
             for line in info["lines"]:
@@ -703,6 +709,34 @@ class Applier:
         for (file_rel, key), value in sorted(records.items()):
             if (file_rel, key) not in handled:
                 self.new_settings.append({"key": key, "file": file_rel, "value": value})
+        self.clean_old_settings()
+
+    def clean_old_settings(self):
+        if not self.old_state:
+            return
+        shared = self.settings_path("saves/mods.txt").resolve()
+        legacy = (self.data / "saves" / "mods.txt").resolve()
+        if shared == legacy or not legacy.is_file():
+            return
+        old_items = [x for x in self.old_state["settings"] if x.get("file") == "saves/mods.txt"]
+        if not old_items:
+            return
+        wanted = set((x["key"], x.get("value", "")) for x in old_items)
+        info = self.load_work(legacy)
+        kept = []
+        removed = set()
+        for line in info["lines"]:
+            kv = setting_key_value(line)
+            if kv and kv in wanted:
+                removed.add(kv[0])
+                continue
+            kept.append(line)
+        if removed:
+            self.add_backup(legacy, self.data)
+            info["lines"] = kept
+            info["changed"] = True
+            for key in sorted(removed):
+                self.actions.append("setting %s: remove old copy from saves/mods.txt" % key)
 
     def run(self):
         if self.legacy_state.is_file() and not self.state_path.is_file():
@@ -851,32 +885,42 @@ def uninstall(recomp, data, dry_run=False):
 
     for item in state["settings"]:
         rel = safe_rel(item["file"], "state setting file")
-        path = data / rel
-        check_inside(path, data, rel)
-        if not path.is_file():
-            continue
-        work = work_for(path)
-        kept = []
-        removed = 0
-        for line in work["lines"]:
-            kv = setting_key_value(line)
-            if kv and kv[0] == item["key"] and kv[1] == item.get("value", ""):
-                removed += 1
+        paths = []
+        if rel == "saves/mods.txt":
+            paths.append(pathlib.Path(d3_data.mods_file(data)).resolve())
+            legacy = (data / "saves" / "mods.txt").resolve()
+            if legacy not in paths:
+                paths.append(legacy)
+        else:
+            path = data / rel
+            check_inside(path, data, rel)
+            paths.append(path.resolve())
+        for path in paths:
+            if not path.is_file():
                 continue
-            kept.append(line)
-        if removed:
-            work["lines"] = kept
-            work["changed"] = True
-            actions.append("remove setting %s from %s" % (item["key"], rel))
-        elif any((setting_key_value(line) or ("", ""))[0] == item["key"] for line in work["lines"]):
-            skipped.append("left changed setting %s in %s" % (item["key"], rel))
+            work = work_for(path)
+            kept = []
+            removed = 0
+            for line in work["lines"]:
+                kv = setting_key_value(line)
+                if kv and kv[0] == item["key"] and kv[1] == item.get("value", ""):
+                    removed += 1
+                    continue
+                kept.append(line)
+            if removed:
+                work["lines"] = kept
+                work["changed"] = True
+                actions.append("remove setting %s from %s" % (item["key"], rel))
+            elif any((setting_key_value(line) or ("", ""))[0] == item["key"] for line in work["lines"]):
+                skipped.append("left changed setting %s in %s" % (item["key"], rel))
 
     for work in work_files.values():
         if work["changed"]:
             path = work["path"]
             if work["exists"]:
                 mode = path.stat().st_mode & 0o7777 if path.is_file() else 0o644
-                writes[path] = (encode_text(join_lines(work["lines"], work["newline"], work["final"]), work["newline"]), mode)
+                payload = join_lines(work["lines"], work["newline"], work["final"]).encode("utf-8", "surrogateescape")
+                writes[path] = (payload, mode)
             else:
                 writes[path] = (b"\n".join(x.encode("utf-8", "surrogateescape") for x in work["lines"]) + b"\n", 0o644)
 

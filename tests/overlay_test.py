@@ -4,11 +4,13 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import pathlib
 import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OVERLAY_PY = ROOT / "tools" / "overlay.py"
@@ -455,6 +457,110 @@ class SharedAnchorHelperTests(unittest.TestCase):
         with self.assertRaises(overlay.Conflict):
             overlay.apply_anchor_block_text(manifest, "demo",
                                             "header\n// local\nANCHOR_LINE\nafter\ntail\n")
+
+
+class RecompLauncherTests(unittest.TestCase):
+    def test_shared_mods_file_and_build_dirs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            standalone = root / "standalone"
+            write(standalone / "build/d3", "")
+            solo = root / "solo/ps4"
+            write(solo / "saves/mods.txt", "")
+            self.assertEqual(overlay.d3_data.mods_file(standalone),
+                             str(standalone / "saves/mods.txt"))
+            self.assertEqual(overlay.d3_data.build_folders(standalone),
+                             [str(standalone / "build")])
+            self.assertEqual(overlay.d3_data.mods_file(solo),
+                             str(solo / "saves/mods.txt"))
+
+            launcher = root / "game/recompdata"
+            ps4 = launcher / "ps4"
+            switch = launcher / "switch"
+            write(ps4 / "build/CMakeCache.txt", "")
+            self.assertEqual(overlay.d3_data.mods_file(ps4),
+                             str(ps4 / "saves/mods.txt"))
+            write(switch / "build/d3", "")
+            self.assertEqual(overlay.d3_data.mods_file(ps4), str(launcher / "mods.txt"))
+            self.assertEqual(overlay.d3_data.build_folders(ps4),
+                             [str(ps4 / "build"), str(switch / "build")])
+            write(launcher / "mods.txt", "discord = 1\n")
+            self.assertEqual(overlay.d3_data.mods_file(ps4), str(launcher / "mods.txt"))
+            (launcher / "mods.txt").unlink()
+            (switch / "build/d3").unlink()
+            with mock.patch.dict(os.environ, {"RECOMPLAUNCHER_DATA": str(launcher)}):
+                self.assertEqual(overlay.d3_data.mods_file(ps4), str(launcher / "mods.txt"))
+
+    def test_shared_mods_file_apply_and_uninstall(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Fixture(tmp)
+            launcher = f.root / "recompdata"
+            data = launcher / "ps4"
+            write(data / "build/CMakeCache.txt", "x\n")
+            write(launcher / "games.txt", "ps4\n")
+            original_mods = b"# RecompLauncher settings\r\ndiscord = 1\r\nrender_size = 1920x1080\r\n"
+            write(launcher / "mods.txt", original_mods)
+            f.make_drop(setting=("discord_app", "962491557716566056"))
+            original_shared = (f.recomp / "src/recomp/shared.txt").read_bytes()
+
+            code, out = run_apply(f.drop, f.recomp, data, dry_run=True)
+            self.assertEqual(code, 0, out)
+            self.assertEqual((launcher / "mods.txt").read_bytes(), original_mods)
+            self.assertFalse((data / "d3rpc-installer").exists())
+
+            code, out = run_apply(f.drop, f.recomp, data)
+            self.assertEqual(code, 0, out)
+            mods = (launcher / "mods.txt").read_bytes()
+            self.assertIn(b"# RecompLauncher settings\r\n", mods)
+            self.assertIn(b"render_size = 1920x1080\r\n", mods)
+            self.assertIn(b"discord_app = 962491557716566056\r\n", mods)
+            self.assertFalse((data / "saves/mods.txt").exists())
+            state = json.loads((data / "d3rpc-installer/state.json").read_text())
+            self.assertEqual(state["settings"][0]["file"], "saves/mods.txt")
+            self.assertEqual((data / "d3rpc-installer/backup/external/mods.txt").read_bytes(),
+                             original_mods)
+
+            code, out = run_apply(f.drop, f.recomp, data)
+            self.assertEqual(code, 0, out)
+            self.assertIn("Already up to date", out)
+            code, out = run_uninstall(f.recomp, data)
+            self.assertEqual(code, 0, out)
+            self.assertEqual((launcher / "mods.txt").read_bytes(), original_mods)
+            self.assertEqual((f.recomp / "src/recomp/shared.txt").read_bytes(), original_shared)
+            self.assertFalse((data / "d3rpc-installer").exists())
+
+    def test_migrates_old_local_settings_to_shared_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Fixture(tmp)
+            launcher = f.root / "recompdata"
+            data = launcher / "ps4"
+            write(data / "build/CMakeCache.txt", "x\n")
+            write(data / "saves/mods.txt", "# old local\ndiscord = 1\nkeep = yes\n")
+            f.make_drop(setting=("discord_app", "962491557716566056"))
+            code, out = run_apply(f.drop, f.recomp, data)
+            self.assertEqual(code, 0, out)
+            self.assertIn("discord_app = 962491557716566056",
+                          (data / "saves/mods.txt").read_text())
+
+            shared_text = "# launcher\nrender_size = 1920x1080\ndiscord = 1\n"
+            write(launcher / "games.txt", "ps4\n")
+            write(launcher / "mods.txt", shared_text)
+            code, out = run_apply(f.drop, f.recomp, data)
+            self.assertEqual(code, 0, out)
+            shared = (launcher / "mods.txt").read_text()
+            self.assertIn("render_size = 1920x1080", shared)
+            self.assertIn("discord_app = 962491557716566056", shared)
+            local = (data / "saves/mods.txt").read_text()
+            self.assertIn("# old local", local)
+            self.assertIn("discord = 1", local)
+            self.assertIn("keep = yes", local)
+            self.assertNotIn("discord_app", local)
+
+            code, out = run_uninstall(f.recomp, data)
+            self.assertEqual(code, 0, out)
+            self.assertEqual((launcher / "mods.txt").read_text(), shared_text)
+            self.assertEqual((data / "saves/mods.txt").read_text(),
+                             "# old local\ndiscord = 1\nkeep = yes\n")
 
 
 class ReleaseManifestTests(unittest.TestCase):

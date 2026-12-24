@@ -372,7 +372,7 @@ def cmd_check(args):
         ]) + "\n")
         return 2
 
-    mods = os.path.join(data, "saves", "mods.txt")
+    mods = d3_data.mods_file(data)
     log = os.path.join(data, "logs", "d3.log")
     assets = os.path.join(here_dir(), "..", "assets")
     assets = os.path.normpath(assets) if os.path.isdir(assets) else ""
@@ -570,7 +570,7 @@ def cmd_doctor(args):
             return 2
         recomp = os.path.abspath(recomp)
 
-    mods = os.path.join(data, "saves", "mods.txt")
+    mods = d3_data.mods_file(data)
     log = os.path.join(data, "logs", "d3.log")
     missing = 0
     on = ""
@@ -1208,7 +1208,7 @@ def cmd_settings(args):
             sys.stdout.write("No data folder. Give its path: %s /path/to/data list\n" % tool)
             return 2
         data = path
-    mods = os.path.join(data, "saves", "mods.txt")
+    mods = d3_data.mods_file(data)
     command = args[0] if args else "menu"
     if not os.path.isfile(mods):
         if command == "check":

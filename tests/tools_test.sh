@@ -396,6 +396,39 @@ out=$("$root/tools/settings.sh" "$copy" get 2>&1) || status=$?
 [ "$status" -eq 2 ] || fail "settings get without a name exit was $status, wanted 2"
 ok "settings: errors"
 
+rl_recomp="$work/RecompLauncher/NSD3Recomp"
+rl_root="$rl_recomp/recompdata"
+rl_data="$rl_root/ps4"
+mkdir -p "$rl_data/saves" "$rl_data/logs" "$rl_data/build"
+: > "$rl_data/build/d3"
+cat > "$rl_root/mods.txt" <<'EOF'
+# RecompLauncher settings
+discord = 1
+discord_app = 962491557716566056
+discord_image = game
+discord_act_images = 0
+render_size = 1920x1080
+sheet_url = https://example.invalid/sheet
+sheet_key = SENTINEL_KEY_7f3a9
+EOF
+printf 'ps4\n' > "$rl_root/games.txt"
+printf 'discord: connected\n' > "$rl_data/logs/d3.log"
+out=$("$root/tools/find-data.sh" "$work/RecompLauncher")
+[ "$out" = "$rl_data" ] || fail "find-data did not find the RecompLauncher game folder: $out"
+out=$("$root/tools/check.sh" "$rl_data" "$recomp")
+printf '%s\n' "$out" | grep -Fq "discord_app        962491557716566056" || \
+    fail "check did not read the shared RecompLauncher mods.txt: $out"
+printf '%s\n' "$out" | grep -Fq "RESULT: discord on." || fail "check shared mods result missing"
+[ "$("$root/tools/settings.sh" "$rl_data" get discord_app)" = "962491557716566056" ] || \
+    fail "settings did not read the shared RecompLauncher mods.txt"
+"$root/tools/settings.sh" "$rl_data" set discord_image=act1 >/dev/null
+grep -qx 'discord_image = act1' "$rl_root/mods.txt" || \
+    fail "settings did not write the shared RecompLauncher mods.txt"
+[ ! -e "$rl_data/saves/mods.txt" ] || fail "settings wrote a local saves/mods.txt"
+grep -qx 'render_size = 1920x1080' "$rl_root/mods.txt" || \
+    fail "settings lost a RecompLauncher line"
+ok "recomp launcher shared mods.txt: find-data, check and settings"
+
 out=$(python3 "$root/tools/d3rpc.py" check "$data")
 printf '%s\n' "$out" | grep -Fq "RESULT: discord on." || fail "direct python check failed"
 [ "$(sha256sum "$root/settings/mods.txt")" = "$repo_settings_before" ] || fail "repo settings/mods.txt changed"

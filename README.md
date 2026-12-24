@@ -87,7 +87,8 @@ Use the first method that works for you.
 1. Start the game, load a hero, enter a world and pick a difficulty.
 2. Wait about 15 seconds, then open your own profile in Discord.
 3. Change the main settings on the in-game **Mods > D3RPC** page, or edit
-   `<data folder>/saves/mods.txt`.
+   `<data folder>/saves/mods.txt` (in a RecompLauncher install, the shared
+   `recompdata/mods.txt` next to `ps4/` and `switch/`).
 
 The application `962491557716566056` already holds every picture. Touch the
 Discord developer page only for your own application.
@@ -96,7 +97,7 @@ Discord developer page only for your own application.
 
 The [install guide](docs/install.md) has the full guide:
 
-- [Settings](docs/install.md#settings): all lines in `saves/mods.txt`, including
+- [Settings](docs/install.md#settings): all lines in `mods.txt`, including
   difficulty names in your language.
 - [The sheet for the bot](docs/install.md#the-sheet-for-the-bot): optional stats,
   gear, skills and session data for the board bot.

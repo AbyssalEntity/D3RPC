@@ -35,7 +35,8 @@ Usage:
 
 Options:
   --recomp DIR         the NSD3Recomp folder (holds release.txt and src/recomp)
-  --data DIR           the game data folder (holds saves/mods.txt and logs/)
+  --data DIR           the game data folder (holds saves/ or build/; with
+                       RecompLauncher it is recompdata/ps4 or recompdata/switch)
   --release-dir DIR    a folder with D3RPC-linux.zip / D3RPC-windows.zip and
                        SHA256SUMS.txt (offline use)
   --zip FILE           one release zip; SHA256SUMS.txt must be beside it or in
@@ -561,31 +562,41 @@ rebuild_after_change() {
         say "Skipped the build (--no-build). Build target d3 before you start the game."
         return 0
     fi
-    if [ ! -f "$data/build/CMakeCache.txt" ]; then
-        if [ -f "$data/build/d3" ] || [ -f "$data/build/d3.exe" ]; then
-            say "The build folder $data/build has d3 but no CMakeCache.txt. Rebuild target d3 with the NSD3Recomp toolchain, or run its setup again."
-        else
-            say "No build folder found in $data/build. Finish the NSD3Recomp setup first; it makes the build tree before any game start."
-        fi
-        return 0
+    local builds=() build out line cmake_cmd="" rebuild_path="" rel dir
+    if out=$(run_support build-dirs --data "$data" 2>/dev/null); then
+        while IFS= read -r line; do
+            [ -n "$line" ] && builds+=("$line")
+        done <<< "$out"
     fi
-    local cmake_cmd rebuild_path rel dir
-    if ! cmake_cmd=$(find_cmake); then
-        warn "cmake is not on PATH and no bundled cmake was found in $recomp/toolchain; rebuild target d3 with CMake from the NSD3Recomp toolchain"
-        return 0
-    fi
-    rebuild_path=$PATH
-    for rel in llvm-mingw/bin llvm/bin cmake/bin ninja python python/Scripts python/bin glslang/bin ffmpeg/bin protoc/bin; do
-        dir="$recomp/toolchain/$rel"
-        if [ -d "$dir" ]; then
-            rebuild_path="$dir:$rebuild_path"
+    [ ${#builds[@]} -gt 0 ] || builds=("$data/build")
+    for build in "${builds[@]}"; do
+        if [ ! -f "$build/CMakeCache.txt" ]; then
+            if [ -f "$build/d3" ] || [ -f "$build/d3.exe" ]; then
+                say "The build folder $build has d3 but no CMakeCache.txt. Rebuild target d3 with the NSD3Recomp toolchain, or run its setup again."
+            else
+                say "No build folder found in $build. Finish the NSD3Recomp setup first; it makes the build tree before any game start."
+            fi
+            continue
         fi
+        if [ -z "$cmake_cmd" ]; then
+            if ! cmake_cmd=$(find_cmake); then
+                warn "cmake is not on PATH and no bundled cmake was found in $recomp/toolchain; rebuild target d3 with CMake from the NSD3Recomp toolchain"
+                return 0
+            fi
+            rebuild_path=$PATH
+            for rel in llvm-mingw/bin llvm/bin cmake/bin ninja python python/Scripts python/bin glslang/bin ffmpeg/bin protoc/bin; do
+                dir="$recomp/toolchain/$rel"
+                if [ -d "$dir" ]; then
+                    rebuild_path="$dir:$rebuild_path"
+                fi
+            done
+        fi
+        say "Building only changed files in $build ..."
+        if ! PATH="$rebuild_path" "$cmake_cmd" --build "$build" --target d3; then
+            die "cmake --build failed; the files are changed but the game was not rebuilt"
+        fi
+        say "Rebuild finished."
     done
-    say "Building only changed files in $data/build ..."
-    if ! PATH="$rebuild_path" "$cmake_cmd" --build "$data/build" --target d3; then
-        die "cmake --build failed; the files are changed but the game was not rebuilt"
-    fi
-    say "Rebuild finished."
 }
 
 apply_overlay() {
@@ -616,7 +627,12 @@ apply_overlay() {
     fi
     say "D3RPC $release_version applied as an add-only overlay in $recomp"
     say "  added files and marked blocks are recorded in $state_dir/state.json"
-    say "  settings file: $data/saves/mods.txt"
+    local mods_file=""
+    if mods_file=$(run_support mods-file --data "$data" 2>/dev/null); then :; else
+        mods_file="$data/saves/mods.txt"
+    fi
+    [ -n "$mods_file" ] || mods_file="$data/saves/mods.txt"
+    say "  settings file: $mods_file"
     rebuild_after_change
     say "To undo: $PROG uninstall --data $(printf '%q' "$data")"
 }
@@ -653,6 +669,9 @@ do_uninstall() {
     local state_dir="$data/d3rpc-installer"
     local state_file="$state_dir/state.json" py overlay
     [ -f "$state_file" ] || die "D3RPC is not installed by this installer (no $state_file)"
+    if [ -f "$state_dir/drop/tools/d3_data.py" ]; then
+        data_module="$state_dir/drop/tools/d3_data.py"
+    fi
     py=$(find_python) || die "python3 is needed to remove the D3RPC overlay"
     if [ -z "$recomp" ]; then
         recomp=$(state_json_recomp "$state_file" || true)

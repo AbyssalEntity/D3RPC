@@ -197,7 +197,9 @@ changing any file if a hook point is missing or changed.
 #### Step 4: Rebuild only the changed files
 
 The installer runs `cmake --build <data folder>/build --target d3` with the
-NSD3Recomp toolchain. It compiles only changed files and links `d3` again.
+NSD3Recomp toolchain. In a RecompLauncher install, the game data folder is
+`recompdata/ps4` or `recompdata/switch`; the installer rebuilds each of those
+builds that exists. It compiles only changed files and links `d3` again.
 
 If you ran the overlay by hand or used `--no-build`, run that command yourself
 with the NSD3Recomp toolchain on `PATH` as the installer sets it (CMake, Ninja,
@@ -208,9 +210,10 @@ own build folder. The release launchers have no `--rebuild` option. If
 #### Step 5: Check the settings
 
 The installer and the overlay add the four main lines from `settings/mods.txt`
-to `<data folder>/saves/mods.txt` when they are missing. They keep your existing
-lines. The sheet lines are optional; use them only with the D3RPC board bot.
-See [Settings](#settings) for all lines.
+to the game's `mods.txt` when they are missing: `<data folder>/saves/mods.txt`,
+or with RecompLauncher `<recompdata>/mods.txt` next to `ps4/` and `switch/`.
+They keep your existing lines. The sheet lines are optional; use them only
+with the D3RPC board bot. See [Settings](#settings) for all lines.
 
 #### Step 6: Start the game
 
@@ -226,13 +229,15 @@ The in-game **Mods > D3RPC** page changes Discord presence, Private presence,
 Hide in menus, ACT and Rift images, Large picture, Difficulty language, Board
 sheet, Server invites and Send passcode. Server invites and Send passcode are
 reserved for the host join code menu, which NSD3Recomp v0.4.74 does not have.
-The sheet address and key, buttons and `discord_app` stay in `saves/mods.txt`.
+The sheet address and key, buttons and `discord_app` stay in the game's
+`mods.txt` (`saves/mods.txt` in the game data folder; with RecompLauncher, the
+shared `recompdata/mods.txt`).
 Private presence hides only the Discord card, also in the menus; Hide in menus
 wins when both are on. The board sheet is separate.
 
-Add or change these lines in `<data folder>/saves/mods.txt`; keep other lines as
-they are. The game rereads `mods.txt` within about a second, so no restart is
-needed. Spaces around a value are ignored. For on/off settings, empty, `0`, `-`,
+Add or change these lines in the game's `mods.txt` (`<data folder>/saves/mods.txt`;
+with RecompLauncher, `<recompdata>/mods.txt`); keep other lines as they are.
+The game rereads `mods.txt` within about a second, so no restart is needed. Spaces around a value are ignored. For on/off settings, empty, `0`, `-`,
 `off` and `false` mean off in any letter case; any other value means on.
 
 ### Main settings
@@ -396,7 +401,7 @@ remove any bot token or secret before you post it in an issue.
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| No presence at all | Discord is closed, not signed in, or the game cannot reach its socket | Open Discord, sign in, then start the game. The log must say `discord: connected`; a `discord: cannot connect:` line says why (no socket, refused, taken, empty or the handshake). Run doctor and read its `Fix:` line. |
+| No presence at all | Discord is closed, not signed in, or the game cannot reach its socket | Open Discord, sign in, then start the game. The log must say `discord: connected`; a `discord: cannot connect:` line says why (no socket, refused, taken, empty or the handshake). Run doctor and read its `Fix:` line. With RecompLauncher, make sure `discord_app` is in `recompdata/mods.txt` (the installer writes it there). |
 | The card stops updating | Discord stayed open but stopped showing the card | Wait up to 15 minutes: the mod rechecks Discord and resends the card. If it still fails, check Activity Sharing below. |
 | The Windows zip on Linux | A Windows named pipe cannot reach a Linux Discord socket | Use `D3RPC-linux.zip`. |
 | The build fails | The drop files do not match your NSD3Recomp source | Use the installer with the newest release (or `repair`), then rebuild changed files. |
@@ -410,7 +415,7 @@ The default application `962491557716566056` already holds every picture.
 `D3RPC-assets.zip` is only for your own Discord application. See the
 [picture guide](assets.md) for the file names and upload steps, or use
 `tools/check.sh` to see each key. Then put your application's id in
-`discord_app` in `saves/mods.txt`. The icon beside your name in a voice channel
+`discord_app` in `mods.txt`. The icon beside your name in a voice channel
 is that application's icon; the game cannot change it.
 
 ## License and more help

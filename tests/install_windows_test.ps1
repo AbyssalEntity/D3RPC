@@ -511,6 +511,35 @@ try {
     Assert-True (-not $res.Output.Contains("At line:")) "no folder printed a raw PowerShell error record"
     Ok "a missing NSD3Recomp folder gives a clear hint"
 
+    $rlRecomp = Join-Path $work "reclauncher\NSD3Recomp"
+    $rlRoot = Join-Path $rlRecomp "recompdata"
+    $rlData = Join-Path $rlRoot "ps4"
+    $rlSwitch = Join-Path $rlRoot "switch"
+    New-Recomp $rlRecomp $relBase
+    New-Item -ItemType Directory -Force -Path (Join-Path $rlData "build") | Out-Null
+    New-Item -ItemType Directory -Force -Path (Join-Path $rlSwitch "build") | Out-Null
+    Write-Text (Join-Path $rlData "build\CMakeCache.txt") "CMAKE_BUILD_TYPE:STRING=Release`n"
+    Write-Text (Join-Path $rlData "build\d3.exe") ""
+    Write-Text (Join-Path $rlSwitch "build\d3.exe") ""
+    $rlMods = Join-Path $rlRoot "mods.txt"
+    $rlModsText = "# RecompLauncher settings`ndiscord = 1`nrender_size = 1920x1080`n"
+    Write-Text $rlMods $rlModsText
+    Write-Text (Join-Path $rlRoot "games.txt") ("ps4`nswitch`n")
+    $res = Invoke-Installer @("install", "-Recomp", $rlRecomp, "-ReleaseDir", $dist, "-NoBuild")
+    Assert-True ($res.Code -eq 0) ("RecompLauncher install failed: " + $res.Output.Trim())
+    Assert-InstalledDrop $rlRecomp $drop
+    Assert-True ($res.Output.Contains("settings file: " + $rlMods)) "RecompLauncher settings path was not shown"
+    Assert-True (Has-Line $rlMods "discord_app = 962491557716566056") "RecompLauncher shared mods.txt has no discord_app"
+    Assert-True (Has-Line $rlMods "discord_act_images = 0") "RecompLauncher shared mods.txt has no discord_act_images"
+    Assert-True (Has-Line $rlMods "render_size = 1920x1080") "RecompLauncher shared mods.txt lost its launcher line"
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $rlData "saves\mods.txt"))) "RecompLauncher install wrote saves/mods.txt"
+    Assert-True (Test-Path -LiteralPath (Join-Path $rlData "d3rpc-installer\state.json") -PathType Leaf) "RecompLauncher install state is not in the ps4 data folder"
+    $res = Invoke-Installer @("uninstall", "-Recomp", $rlRecomp, "-NoBuild")
+    Assert-True ($res.Code -eq 0) ("RecompLauncher uninstall failed: " + $res.Output.Trim())
+    Assert-True ((Read-Text $rlMods) -eq $rlModsText) "RecompLauncher uninstall did not restore the shared mods.txt"
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $rlData "d3rpc-installer"))) "RecompLauncher uninstall left state behind"
+    Ok "RecompLauncher install uses the shared mods.txt and finds the ps4 data folder"
+
     $cmdBase = Join-Path $work "install cmd test"
     $cmdRecomp = Join-Path $cmdBase "Games\NSD3Recomp"
     $cmdData = Join-Path $cmdBase "Games\data folder"
