@@ -73,6 +73,7 @@
       "online-kind-enable",
       "online-kindof",
       "online-label",
+      "online-label-fit",
       "online-open-poll",
       "online-start",
       "online-update-poll",
@@ -152,17 +153,17 @@
     {
       "path": "src/recomp/src/mods/online_menu_host.inc",
       "source": "src/recomp/src/mods/online_menu_host.inc",
-      "sha256": "408c119ca3562b0aaf1398e8031c535a7ece353de0d6d621467bd0ce1c7a72f7"
+      "sha256": "98c66c2eb1d245e5328f3476df5d2af71c3f249b0208e2c6b957cb5a91786acd"
     },
     {
       "path": "src/recomp/src/mods/server_host.cpp",
       "source": "src/recomp/src/mods/server_host.cpp",
-      "sha256": "9025e69fb856909113e4bbd42887e954c95a57f3f55f597a8891207b04b53e90"
+      "sha256": "165d205c21e03f0fd961a23ae7ccd0c69e22cb806d17248bbc45c2027d6cb642"
     },
     {
       "path": "src/recomp/src/mods/server_host.h",
       "source": "src/recomp/src/mods/server_host.h",
-      "sha256": "4813060d27b3a4728a25a67e4c02202dd40abac2b23abb1ce09bbf5b2448b601"
+      "sha256": "e2a56169b3a5191f928faba86490276bb23fe1fbc3bfbd9945aca063ce455b62"
     },
     {
       "path": "src/recomp/src/nn/ldn/ldn_portmap.inc",
@@ -575,7 +576,7 @@
       "begin": "// D3RPC-BEGIN:online-includes",
       "end": "// D3RPC-END:online-includes",
       "source": "blocks/online-includes.txt",
-      "sha256": "5ead9090647c3fde0ae3a3daac8f95927d5a33b75d34f8ffea8f529fb47a96a1",
+      "sha256": "e5f099314c01bf53060044daa76c3809de633f5ce45ee196c843e4ad82bb7769",
       "anchor": "online-includes"
     },
     {
@@ -602,7 +603,7 @@
       "begin": "// D3RPC-BEGIN:online-kindof",
       "end": "// D3RPC-END:online-kindof",
       "source": "blocks/online-kindof.txt",
-      "sha256": "52552bbd5ee6a10584c5f85fdef5259ff0791765f7374295c5de86ddf90c75e2",
+      "sha256": "e928f01a09d9fb6f63af8dc633d803893c9318736404cf1f9c002629d9a64384",
       "anchor": "online-kindof"
     },
     {
@@ -611,8 +612,17 @@
       "begin": "// D3RPC-BEGIN:online-label",
       "end": "// D3RPC-END:online-label",
       "source": "blocks/online-label.txt",
-      "sha256": "ab4fe06b614a3b5a5be31a531322782e165c46ffada37e5d805c0f2c9271d2d3",
+      "sha256": "a8ca1b3c453a59c63191f100add2bada96f7cd96bf370b4f06a73282d3245ea2",
       "anchor": "online-label"
+    },
+    {
+      "id": "online-label-fit",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "begin": "// D3RPC-BEGIN:online-label-fit",
+      "end": "// D3RPC-END:online-label-fit",
+      "source": "blocks/online-label-fit.txt",
+      "sha256": "613f55f9ebd90b67c69069963f9e8a4a71ac0f48bb676cd00e2e2edfd06952f2",
+      "anchor": "online-label-fit"
     },
     {
       "id": "online-open-poll",
@@ -620,7 +630,7 @@
       "begin": "// D3RPC-BEGIN:online-open-poll",
       "end": "// D3RPC-END:online-open-poll",
       "source": "blocks/online-open-poll.txt",
-      "sha256": "e4a5045793fb739cf6376a95d573c1040469ca4c859e3400cef6b70df9552f44",
+      "sha256": "4484a604258f269aea33542f4801965f78b8873e1b662d78658e0ec009fa06b9",
       "anchor": "online-open-poll"
     },
     {
@@ -1235,6 +1245,18 @@
       "placement": "after",
       "context_after": [
         "    if (index < n)"
+      ]
+    },
+    {
+      "id": "online-label-fit",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "target": [
+        "void D3OnlineMenuLabel(int index, CRefString & sText)",
+        "{"
+      ],
+      "placement": "after",
+      "context_after": [
+        "    switch (KindOf(index))"
       ]
     },
     {

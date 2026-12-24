@@ -236,8 +236,10 @@ players on the same version. **Host online server** checks
 then starts the headless server as a hidden child with
 `D3_HEADLESS_HOST=ON`, `D3_SAVE_DIR=<data>/server-save`, protocol 4 and the
 server name and passcode. It reads the child's `ldn:` lines for the join port,
-key, fingerprint and router result. **Server details**, **Stop online server**,
-**Join this server on this PC** and **Join with bot code** use those details.
+key, fingerprint and router result. **Server details**, **Edit server**,
+**Stop online server**, **Join this server on this PC** and **Join with bot code**
+use those details. **Edit server** saves a new server name or passcode and
+restarts the live server so it and the bot session use them.
 The server requests UPnP mappings for TCP 41750 and UDP 41758 (UPnP, then PCP
 and NAT-PMP) and closes them when it stops. When the router refuses, **Server
 details** shows the router's error and the computer's local address so the ports

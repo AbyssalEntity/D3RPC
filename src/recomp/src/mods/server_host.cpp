@@ -9,6 +9,7 @@
 #include "host_session.h"
 
 #include "../nn/ldn/online.h"
+#include "../compat/d3_replace_file.h"
 
 #include <errno.h>
 #include <stdint.h>
@@ -75,6 +76,7 @@ std::string g_localAddress;
 std::string g_fingerprint;
 std::string g_publicKey;
 std::string g_router;
+const size_t kRouterMax = sizeof(D3HostServerInfo::router) - 1;
 std::string g_error;
 std::string g_joinCode;
 bool g_sessionStarted = false;
@@ -213,7 +215,12 @@ std::string CleanText(const char * text, size_t maxLen)
     }
     if (s.size() > maxLen)
     {
-        s.resize(maxLen);
+        size_t cut = maxLen;
+        while (cut > 0 && ((unsigned char)s[cut] & 0xc0) == 0x80)
+        {
+            cut--;
+        }
+        s.resize(cut);
     }
     return s;
 }
@@ -251,25 +258,39 @@ bool ReadFirstLine(const std::string & path, std::string * out)
 
 bool WriteTextFile(const std::string & path, const std::string & text, bool secret)
 {
-    FILE * f = std::fopen(path.c_str(), "wb");
+    const std::string temp = path + ".tmp";
+    FILE * f = std::fopen(temp.c_str(), "wb");
     if (!f)
     {
         return false;
     }
-    if (!text.empty())
+    bool written = text.empty() || std::fwrite(text.data(), 1, text.size(), f) == text.size();
+    if (std::fputc('\n', f) == EOF)
     {
-        std::fwrite(text.data(), 1, text.size(), f);
+        written = false;
     }
-    std::fputc('\n', f);
-    std::fclose(f);
+    if (std::fclose(f) != 0)
+    {
+        written = false;
+    }
+    if (!written)
+    {
+        std::remove(temp.c_str());
+        return false;
+    }
 #ifndef _WIN32
     if (secret)
     {
-        chmod(path.c_str(), 0600);
+        chmod(temp.c_str(), 0600);
     }
 #else
     (void)secret;
 #endif
+    if (!d3_replace_file(temp.c_str(), path.c_str()))
+    {
+        std::remove(temp.c_str());
+        return false;
+    }
     return true;
 }
 
@@ -416,15 +437,20 @@ void HandleLine(const std::string & raw)
                 g_localAddress = CleanText(line.substr(start, end - start).c_str(), 63);
             }
         }
-        const std::string text = CleanText(line.c_str(), 255);
-        if (!g_router.empty())
+        // The line starts with "ldn: router:"; keep the result as one display line.
+        const std::string text = CleanText(line.c_str() + 12, kRouterMax);
+        if (!text.empty() && g_router.size() < kRouterMax)
         {
-            g_router += "\n";
-        }
-        if (g_router.size() < 255)
-        {
-            const size_t room = 255 - g_router.size();
-            g_router += text.substr(0, room);
+            const size_t sep = g_router.empty() ? 0 : 1;
+            const size_t room = kRouterMax - g_router.size() - sep;
+            if (room > 0)
+            {
+                if (sep)
+                {
+                    g_router += " ";
+                }
+                g_router += text.substr(0, room);
+            }
         }
         if (line.find("did not give its public address") != std::string::npos ||
             line.find("its own internet address") != std::string::npos ||
@@ -1175,7 +1201,81 @@ extern "C" int D3HostServerStart(int controllerIndex)
         return 1;
     }
     StartChild();
-    return 1;
+    std::lock_guard<std::mutex> lock(g_lock);
+    return g_state == D3_HOST_SERVER_ERROR ? 0 : 1;
+}
+
+extern "C" int D3HostServerEdit(int controllerIndex, const char * name, const char * passcode, char * szError, int nErrorSize)
+{
+    if (szError && nErrorSize > 0)
+    {
+        szError[0] = 0;
+    }
+    auto fail = [&](const std::string & why)
+    {
+        if (szError && nErrorSize > 0)
+        {
+            std::snprintf(szError, static_cast<size_t>(nErrorSize), "%s", why.c_str());
+        }
+        return 0;
+    };
+    const std::string newName = CleanText(name, 32);
+    const std::string editedPasscode = CleanText(passcode, 64);
+    if (newName.empty())
+    {
+        return fail("A server name is needed.");
+    }
+    std::string oldName;
+    {
+        std::lock_guard<std::mutex> lock(g_lock);
+        if (g_state != D3_HOST_SERVER_READY || !g_childRunning)
+        {
+            return fail("The server is not ready.");
+        }
+        const bool nameChanged = newName != g_name;
+        const bool passcodeChanged = !editedPasscode.empty() && editedPasscode != g_passcode;
+        if (!passcodeChanged)
+        {
+            if (g_passcode.empty())
+            {
+                return fail("A passcode is needed.");
+            }
+        }
+        if (!nameChanged && !passcodeChanged)
+        {
+            return 1;
+        }
+        oldName = g_name;
+        const std::string serverSave = JoinPath(ParentDir(SaveDir()), "server-save");
+        if (nameChanged && !WriteTextFile(JoinPath(serverSave, "server-name.txt"), newName, false))
+        {
+            return fail("Cannot save the server name.");
+        }
+        if (passcodeChanged && !WriteTextFile(JoinPath(serverSave, "passcode.txt"), editedPasscode, true))
+        {
+            if (nameChanged)
+            {
+                WriteTextFile(JoinPath(serverSave, "server-name.txt"), oldName, false);
+            }
+            return fail("Cannot save the passcode.");
+        }
+    }
+    D3HostServerStop();
+    std::string why;
+    if (!D3HostServerStart(controllerIndex))
+    {
+        std::lock_guard<std::mutex> lock(g_lock);
+        why = g_error.empty() ? std::string("The server did not start.") : g_error;
+    }
+    else
+    {
+        std::lock_guard<std::mutex> lock(g_lock);
+        if (g_state == D3_HOST_SERVER_ERROR && !g_error.empty())
+        {
+            why = g_error;
+        }
+    }
+    return why.empty() ? 1 : fail(why);
 }
 
 extern "C" void D3HostServerStop()

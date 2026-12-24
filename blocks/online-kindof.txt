@@ -6,15 +6,12 @@
         D3HostServerStatus(&info);
         const int base = n + (n > 0 ? 2 : 1);
         const int rows = HostRows(info.state);
-        if (index >= base && index < base + rows)
+        const int row = index - base;
+        if (row >= 0 && row < rows)
         {
-            if (info.state == D3_HOST_SERVER_READY)
-            {
-                return index < base + 2 ? KIND_HOST_SERVER : KIND_HOST_JOIN;
-            }
-            return index == base ? KIND_HOST_SERVER : KIND_HOST_JOIN;
+            return HostRowKind(row, info.state);
         }
-        if (index >= base + rows)
+        if (row >= rows)
         {
             index -= rows;
         }

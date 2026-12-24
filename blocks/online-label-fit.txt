@@ -1,0 +1,25 @@
+// D3RPC-BEGIN:online-label-fit
+    if (KindOf(index) == KIND_SERVER)
+    {
+        // The item's text box holds about 32 characters at this font size.
+        const size_t kMaxBytes = 32;
+        const std::string & name = g_list[index].name;
+        const std::string address = Shown(g_list[index].address);
+        std::string label = (name.empty() || name == address) ? address : name + "  (" + address + ")";
+        if (label.size() > kMaxBytes && !name.empty() && name != address)
+        {
+            label = name;   // keep the name when the address does not fit with it
+        }
+        if (label.size() > kMaxBytes)
+        {
+            size_t cut = kMaxBytes - 2;
+            while (cut > 0 && ((unsigned char)label[cut] & 0xc0) == 0x80)
+            {
+                cut--;
+            }
+            label = label.substr(0, cut) + "..";
+        }
+        sText = label.c_str();
+        return;
+    }
+// D3RPC-END:online-label-fit

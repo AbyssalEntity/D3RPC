@@ -4,6 +4,7 @@ enum HostAction {
     HOST_ACTION_NONE = 0,
     HOST_ACTION_START,
     HOST_ACTION_DETAILS,
+    HOST_ACTION_EDIT,
     HOST_ACTION_STOP,
     HOST_ACTION_JOIN_LOCAL,
     HOST_ACTION_JOIN_BOT,
@@ -16,7 +17,57 @@ int HostBase(int n)
 
 int HostRows(int state)
 {
-    return state == D3_HOST_SERVER_READY ? 4 : 2;
+    return state == D3_HOST_SERVER_READY ? 5 : 2;
+}
+
+Kind HostRowKind(int row, int state)
+{
+    if (state == D3_HOST_SERVER_READY)
+    {
+        return row < 3 ? KIND_HOST_SERVER : KIND_HOST_JOIN;
+    }
+    return row == 0 ? KIND_HOST_SERVER : KIND_HOST_JOIN;
+}
+
+int HostRowAction(int row, const D3HostServerInfo & info)
+{
+    if (info.state == D3_HOST_SERVER_READY)
+    {
+        switch (row)
+        {
+        case 0: return HOST_ACTION_DETAILS;
+        case 1: return HOST_ACTION_EDIT;
+        case 2: return HOST_ACTION_STOP;
+        case 3: return HOST_ACTION_JOIN_LOCAL;
+        case 4: return HOST_ACTION_JOIN_BOT;
+        default: return HOST_ACTION_NONE;
+        }
+    }
+    if (row == 0)
+    {
+        return (info.state == D3_HOST_SERVER_OFF || info.state == D3_HOST_SERVER_ERROR) ? HOST_ACTION_START
+                                                                                       : HOST_ACTION_DETAILS;
+    }
+    return row == 1 ? HOST_ACTION_JOIN_BOT : HOST_ACTION_NONE;
+}
+
+const char * HostRowLabel(int row, const D3HostServerInfo & info)
+{
+    if (info.state == D3_HOST_SERVER_READY)
+    {
+        if (row == 0) return "Server details";
+        if (row == 1) return "Edit server";
+        if (row == 2) return "Stop online server";
+        if (row == 3) return "Join this server on this PC";
+        return "Join with bot code";
+    }
+    if (row == 0)
+    {
+        if (info.state == D3_HOST_SERVER_STARTING) return "Starting online server";
+        if (info.state == D3_HOST_SERVER_STOPPING) return "Stopping online server";
+        return "Host online server";
+    }
+    return "Join with bot code";
 }
 
 int HostActionAt(int index)
@@ -24,24 +75,7 @@ int HostActionAt(int index)
     D3HostServerInfo info;
     memset(&info, 0, sizeof info);
     D3HostServerStatus(&info);
-    const int base = HostBase((int)g_list.size());
-    if (info.state == D3_HOST_SERVER_READY)
-    {
-        if (index == base) return HOST_ACTION_DETAILS;
-        if (index == base + 1) return HOST_ACTION_STOP;
-        if (index == base + 2) return HOST_ACTION_JOIN_LOCAL;
-        if (index == base + 3) return HOST_ACTION_JOIN_BOT;
-    }
-    else
-    {
-        if (index == base)
-        {
-            return (info.state == D3_HOST_SERVER_OFF || info.state == D3_HOST_SERVER_ERROR) ? HOST_ACTION_START
-                                                                                           : HOST_ACTION_DETAILS;
-        }
-        if (index == base + 1) return HOST_ACTION_JOIN_BOT;
-    }
-    return HOST_ACTION_NONE;
+    return HostRowAction(index - HostBase((int)g_list.size()), info);
 }
 
 void ShowHostDetails()
@@ -74,6 +108,88 @@ void ShowHostDetails()
     Tell("Server details", msg, Button<Nothing>(), NULL);
 }
 
+std::string g_hostEditName;
+
+bool HostEditInfo(D3HostServerInfo & info)
+{
+    memset(&info, 0, sizeof info);
+    D3HostServerStatus(&info);
+    if (info.state == D3_HOST_SERVER_READY)
+    {
+        return true;
+    }
+    Tell("Edit server", "The server is not live.", Button<Nothing>(), NULL);
+    return false;
+}
+
+void OnHostEditPasscode(bool accepted, const char * text)
+{
+    if (!accepted)
+    {
+        return;
+    }
+    D3HostServerInfo info;
+    if (!HostEditInfo(info))
+    {
+        return;
+    }
+    const std::string passcode = Clean(text);
+    if (g_hostEditName == info.name && (passcode.empty() || passcode == info.passcode))
+    {
+        Tell("Edit server", "Nothing changed.", Button<Nothing>(), NULL);
+        return;
+    }
+    char error[256] = "";
+    if (!D3HostServerEdit(g.controller, g_hostEditName.c_str(), passcode.c_str(), error, sizeof error))
+    {
+        Tell("Cannot edit server", error[0] ? error : "Cannot change the server settings.", Button<Nothing>(), NULL);
+        return;
+    }
+    Tell("Edit server", "The server is restarting with the new settings.", Button<Nothing>(), NULL);
+}
+
+void OnHostEditName(bool accepted, const char * text)
+{
+    if (!accepted)
+    {
+        return;
+    }
+    D3HostServerInfo info;
+    if (!HostEditInfo(info))
+    {
+        return;
+    }
+    const std::string name = Clean(text);
+    if (name.empty())
+    {
+        Tell("Edit server", "Type a server name.", Button<Nothing>(), NULL);
+        return;
+    }
+    g_hostEditName = name;
+    if (!D3TextPromptShow(g.controller, "Edit server",
+                          "Type a new passcode, or leave it empty to keep the current one.", "", 64, true,
+                          OnHostEditPasscode))
+    {
+        Tell("Edit server", "Cannot show the passcode dialog now.", Button<Nothing>(), NULL);
+    }
+}
+
+void EditHostServer()
+{
+    D3HostServerInfo info;
+    if (!HostEditInfo(info))
+    {
+        return;
+    }
+    g_hostEditName = info.name;
+    if (!D3TextPromptShow(g.controller, "Edit server",
+                          "Type the new server name. The server restarts and connected players are disconnected.",
+                          info.name, 32, false, OnHostEditName))
+    {
+        Tell("Edit server", "Cannot show the server name dialog now.", Button<Nothing>(), NULL);
+    }
+}
+
 void OnBotTrust(const UIID &);
 void OnBotCode(bool accepted, const char * text);
 
@@ -94,6 +210,9 @@ void StartHostAction()
         break;
     case HOST_ACTION_DETAILS:
         ShowHostDetails();
+        break;
+    case HOST_ACTION_EDIT:
+        EditHostServer();
         break;
     case HOST_ACTION_STOP:
         D3HostServerStop();

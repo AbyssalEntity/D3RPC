@@ -66,6 +66,7 @@ SHARED_BLOCKS = [
     ('src/mods/online_menu.cpp', 'D3RPC-BEGIN:online-kind-enable'),
     ('src/mods/online_menu.cpp', 'D3RPC-BEGIN:online-kindof'),
     ('src/mods/online_menu.cpp', 'D3RPC-BEGIN:online-label'),
+    ('src/mods/online_menu.cpp', 'D3RPC-BEGIN:online-label-fit'),
     ('src/mods/online_menu.cpp', 'D3RPC-BEGIN:online-open-poll'),
     ('src/mods/online_menu.cpp', 'D3RPC-BEGIN:online-start'),
     ('src/mods/online_menu.cpp', 'D3RPC-BEGIN:online-update-poll'),

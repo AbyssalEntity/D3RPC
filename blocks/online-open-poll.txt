@@ -2,4 +2,19 @@
 #ifdef D3_MOD_HOST_SERVER
     D3HostServerPoll();
 #endif
+    if (UI_TestID(UILIST_CONSOLE_NETWORK_OPTIONS))
+    {
+        // ConsoleNetworkOptions layout (UI/274849.ui): rows are 32 high and the footer
+        // starts below six rows. The game's list box scrolls the rest.
+        UIConsoleListBox & tList = UI_GetConsoleListBoxFromID(UILIST_CONSOLE_NETWORK_OPTIONS);
+        Vector2D vecTL, vecDim;
+        tList.GetRelativePosition(vecTL, vecDim);
+        const float flRowHeight = 32.0f;
+        const float flRowsHeight = 6.0f * flRowHeight;
+        if (vecDim.y > flRowsHeight)
+        {
+            vecDim.y = flRowsHeight;
+            tList.SetRelativePosition(vecTL, vecDim);
+        }
+    }
 // D3RPC-END:online-open-poll

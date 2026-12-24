@@ -25,13 +25,17 @@ struct D3HostServerInfo {
     char fingerprint[24];      // XXXX-XXXX-XXXX-XXXX
     char passcode[128];        // for the game UI only; never write it to a log
     char joinCode[16];         // bot join code, when the host session is registered
-    char router[256];          // router result or error, for the details screen
+    char router[512];          // router result or error, for the details screen
     char error[256];           // why start or join failed
 };
 
 // Starts the server. If the name or passcode file is missing, asks for it with the
 // game's text dialog first. Returns 1 when the start is under way, 0 on an error.
 int D3HostServerStart(int controllerIndex);
+
+// Changes the live server's name or passcode and restarts it. An empty passcode keeps
+// the current one. Returns 1 on success; on failure writes why to szError and returns 0.
+int D3HostServerEdit(int controllerIndex, const char * name, const char * passcode, char * szError, int nErrorSize);
 
 // Stops the server: writes "stop" to its stdin, waits up to 10 seconds, then ends it.
 void D3HostServerStop();

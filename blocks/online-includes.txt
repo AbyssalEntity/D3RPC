@@ -3,4 +3,7 @@
 #include "host_session.h"
 #include "server_host.h"
 #endif
+#include "X/Client/UserInterface/UI.h"
+#include "X/Client/UserInterface/UIIDs.h"
+#include "X/Client/UserInterface/Controls/UIConsoleListboxControl.h"
 // D3RPC-END:online-includes

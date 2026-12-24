@@ -317,7 +317,10 @@ sheet for five minutes. Missing either line sends nothing. The sheet needs
 
 D3RPC adds online server host and join menus to NSD3Recomp **Network Settings**
 (NSD3Recomp v0.4.77 and later): **Host online server**, **Server details**,
-**Stop online server**, **Join this server on this PC** and **Join with bot code**.
+**Edit server**, **Stop online server**, **Join this server on this PC** and
+**Join with bot code**. **Edit server** changes the server name or passcode
+while the server is live; it restarts the server and disconnects connected
+players.
 The server is a headless copy of the game in `<data folder>/build-server`; its
 saves and name/passcode are in `<data folder>/server-save`. After the normal
 NSD3Recomp setup, the installer runs the server setup automatically when a hero

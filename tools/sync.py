@@ -501,7 +501,7 @@ SHARED_ANCHORS = {a["path"][len("src/recomp/"):] for a in make_manifest.ANCHORS
 CONFLICT_TOKENS = [
     "d3_presence", "d3_sheet", "d3_sheet_enabled", "d3_discord_user_id", "d3_sheet_host",
     "D3PresenceActivity", "D3Sheet", "D3ModPresenceUpdate", "kD3RpcRows", "PAGE_D3RPC",
-    "D3HostServerStart", "D3HostServerStatus", "D3HostServerJoin", "D3HostServerInfo",
+    "D3HostServerStart", "D3HostServerEdit", "D3HostServerStatus", "D3HostServerJoin", "D3HostServerInfo",
     "D3_MOD_HOST_SERVER", "d3portmap", "D3RpcVersionText",
 ]
 CONFLICT_HEADERS = sorted({pathlib.PurePosixPath(rel).name for rel in ADD_ONLY_PATHS
