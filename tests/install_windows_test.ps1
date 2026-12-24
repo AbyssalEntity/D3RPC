@@ -451,13 +451,23 @@ try {
     New-Recomp $srvRecomp $relBase
     New-Data $srvData
     Write-Text (Join-Path $srvData "build\CMakeCache.txt") "CMAKE_BUILD_TYPE:STRING=Release`n"
+    Write-Text (Join-Path $srvData "build\build.ninja") ""
     Write-Text (Join-Path $srvData "build\d3.exe") ""
     Write-Text (Join-Path $srvData "built.txt") "test build stamp`n"
     New-Item -ItemType Directory -Force -Path (Join-Path $srvRecomp "toolchain\cmake\bin") | Out-Null
     $fakeCmakeSource = @'
 using System;
+using System.IO;
 class FakeD3rpcCmake {
-    static int Main(string[] args) { return 0; }
+    static int Main(string[] args) {
+        string log = Environment.GetEnvironmentVariable("D3RPC_TEST_CMAKE_LOG");
+        if (log != null && log.Length > 0) File.AppendAllText(log, string.Join(" ", args) + "\n");
+        if (args.Length >= 2 && args[0] == "--build" && !File.Exists(Path.Combine(args[1], "build.ninja"))) {
+            Console.Error.WriteLine("ninja: error: loading 'build.ninja': The system cannot find the file specified.");
+            return 1;
+        }
+        return 0;
+    }
 }
 '@
     Add-Type -TypeDefinition $fakeCmakeSource -OutputType ConsoleApplication -OutputAssembly (Join-Path $srvRecomp "toolchain\cmake\bin\cmake.exe")
@@ -476,6 +486,7 @@ class FakeD3rpcServerLauncher {
             Directory.CreateDirectory(Path.Combine(data, "build-server"));
             Directory.CreateDirectory(Path.Combine(data, "server-save"));
             File.WriteAllText(Path.Combine(data, "build-server", "d3.exe"), "");
+            File.WriteAllText(Path.Combine(data, "build-server", "build.ninja"), "");
             File.WriteAllText(Path.Combine(data, "built-server.txt"), "");
         }
         return 0;
@@ -507,9 +518,43 @@ class FakeD3rpcServerLauncher {
     Assert-True ($srvArgs -contains "--server") "server setup is missing --server"
     Assert-True ($srvArgs -contains ("--data=" + $srvDataAbs)) "server setup got the wrong data folder"
     Assert-True (Test-Path -LiteralPath (Join-Path $srvData "build-server\d3.exe") -PathType Leaf) "server setup did not make build-server/d3.exe"
+    Assert-True (Test-Path -LiteralPath (Join-Path $srvData "build-server\build.ninja") -PathType Leaf) "server setup did not make build-server/build.ninja"
     Assert-True (Test-Path -LiteralPath (Join-Path $srvData "built-server.txt") -PathType Leaf) "server setup did not make built-server.txt"
     Assert-True (Test-Path -LiteralPath (Join-Path $srvData "server-save") -PathType Container) "server setup did not make server-save"
     Ok "installer runs NSD3Recomp --prepare --server when a hero save exists"
+
+    Remove-Item -LiteralPath (Join-Path $srvData "build-server") -Recurse -Force
+    New-Item -ItemType Directory -Force -Path (Join-Path $srvData "build-server") | Out-Null
+    Write-Text (Join-Path $srvData "build-server\CMakeCache.txt") "CMAKE_BUILD_TYPE:STRING=Release`n"
+    $cmakeLog = Join-Path $work "server-partial-cmake.log"
+    $partialSetupLog = Join-Path $work "server-partial-setup.args"
+    $oldCmakeLog = $env:D3RPC_TEST_CMAKE_LOG
+    $oldSetupLog = $env:D3RPC_TEST_SERVER_LOG
+    try {
+        $env:D3RPC_TEST_CMAKE_LOG = $cmakeLog
+        $env:D3RPC_TEST_SERVER_LOG = $partialSetupLog
+        $res = Invoke-Installer @("repair", "-Recomp", $srvRecomp, "-Data", $srvData)
+    } finally {
+        $env:D3RPC_TEST_CMAKE_LOG = $oldCmakeLog
+        $env:D3RPC_TEST_SERVER_LOG = $oldSetupLog
+    }
+    Assert-True ($res.Code -eq 0) ("repair with a half-made server build failed: " + $res.Output.Trim())
+    Assert-True ($res.Output.Contains("has CMakeCache.txt but no build.ninja")) "half-made server build did not explain the missing build.ninja"
+    Assert-True (-not $res.Output.Contains("cmake --build failed")) "installer tried to build the half-made server tree"
+    Assert-True (Test-Path -LiteralPath $cmakeLog -PathType Leaf) "repair did not run cmake"
+    $cmakeLines = @(Get-Lines $cmakeLog)
+    Assert-True (@($cmakeLines | Where-Object { $_ -like ("*" + $srvDataAbs + "\build *") }).Count -ge 1) "repair did not rebuild the game build"
+    Assert-True (@($cmakeLines | Where-Object { $_ -like "*build-server*" }).Count -eq 0) "repair ran cmake on the half-made server build"
+    Assert-True (Test-Path -LiteralPath $partialSetupLog -PathType Leaf) "repair did not run NSD3Recomp.exe for the half-made server build"
+    Assert-True (Test-Path -LiteralPath (Join-Path $srvData "build-server\build.ninja") -PathType Leaf) "server setup did not make build.ninja"
+    Assert-True ($res.Output.Contains("Online host/join server setup is ready.")) "repair did not report the server setup ready"
+    Ok "a half-made server build is skipped and fixed by NSD3Recomp --prepare --server"
+
+    Remove-Item -LiteralPath (Join-Path $srvData "build-server\build.ninja") -Force
+    $res = Invoke-Installer @("repair", "-Recomp", $srvRecomp, "-Data", $srvData)
+    Assert-True ($res.Code -ne 0) "repair passed with a complete server build missing build.ninja"
+    Assert-True ($res.Output.Contains("has CMakeCache.txt but no build.ninja")) "a complete server build without build.ninja gave the wrong error"
+    Ok "a complete server build without build.ninja stops with a clear error"
 
     $autoBase = Join-Path $work "autofind"
     $autoRecomp = Join-Path $autoBase "mygames\NSD3Recomp"

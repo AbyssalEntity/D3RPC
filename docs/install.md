@@ -204,20 +204,25 @@ changing any file if a hook point is missing or changed.
 #### Step 4: Rebuild only the changed files
 
 The installer runs `cmake --build <data folder>/build --target d3` with the
-NSD3Recomp toolchain. When `<data folder>/build-server` exists (the online
-server setup), it also runs `cmake --build <data folder>/build-server --target d3`.
+NSD3Recomp toolchain. When `<data folder>/build-server` exists and has its
+`build.ninja` build file (the online server setup), it also runs
+`cmake --build <data folder>/build-server --target d3`.
 In a RecompLauncher install, the game data folder is `recompdata/ps4` or
 `recompdata/switch`; the installer rebuilds each of those builds and server
-builds that exists. It compiles only changed files and links `d3` again.
+builds that exist. It compiles only changed files and links `d3` again.
+If a build folder has `CMakeCache.txt` but no `build.ninja`, the installer never
+runs Ninja there. It skips a half-made tree so `--prepare --server` can remake
+it, and stops with instructions if a built server has lost its `build.ninja`.
+Custom build folders that do not use Ninja are left for their owner to rebuild.
 
 If you ran the overlay by hand or used `--no-build`, run that command yourself
 with the NSD3Recomp toolchain on `PATH` as the installer sets it (CMake, Ninja,
 compiler and helper folders). If you built NSD3Recomp yourself, rebuild your
 own build folder. The release launchers have no `--rebuild` option. If
-`<data folder>/build/CMakeCache.txt` is missing, finish setup first. For the
-online server, the installer runs `--prepare --server` when `build-server` or
-`server-save` is missing and a hero save exists; without a hero save it explains
-that one is needed. To run the setup yourself, use
+`<data folder>/build/CMakeCache.txt` or `build.ninja` is missing, finish setup
+first. For the online server, the installer runs `--prepare --server` when
+`build-server` or `server-save` is missing and a hero save exists; without a
+hero save it explains that one is needed. To run the setup yourself, use
 `./NSD3Recomp.sh --prepare --server --data=<data folder>` (after a hero exists),
 then run the installer `repair`.
 
@@ -333,7 +338,8 @@ run the installer `repair`. To run the setup yourself:
 ```
 
 On Windows use the release's Host Server shortcut or `NSD3Recomp.exe --prepare --server`.
-The installer rebuilds `build-server` when it exists and runs `--prepare --server`
+The installer rebuilds `build-server` when it has `build.ninja`, and skips a
+half-made server build so the setup can make it. It runs `--prepare --server`
 when the server setup is incomplete and a hero save exists. The server asks once
 for a server name and passcode and uses UPnP (then PCP and NAT-PMP) to open TCP
 41750 and UDP 41758. If the router refuses or UPnP is unavailable, **Server

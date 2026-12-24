@@ -580,6 +580,19 @@ rebuild_after_change() {
             fi
             continue
         fi
+        if [ ! -f "$build/build.ninja" ]; then
+            if [ -f "$build/d3" ] || [ -f "$build/d3.exe" ]; then
+                if [ "${build##*/}" = "build-server" ]; then
+                    die "The build folder $build has CMakeCache.txt but no build.ninja. Rebuild the server with NSD3Recomp's --prepare --server setup (delete $data/built-server.txt first if setup says it is already built), then run repair again."
+                fi
+                say "The build folder $build has CMakeCache.txt but no build.ninja. Rebuild target d3 with the NSD3Recomp setup, or run its setup again."
+            elif [ "${build##*/}" = "build-server" ]; then
+                say "The build folder $build has CMakeCache.txt but no build.ninja; the installer will try the server setup to make the build tree."
+            else
+                say "The build folder $build has CMakeCache.txt but no build.ninja. Finish the NSD3Recomp setup first; it makes the build tree. Then run repair again."
+            fi
+            continue
+        fi
         if [ -z "$cmake_cmd" ]; then
             if ! cmake_cmd=$(find_cmake); then
                 warn "cmake is not on PATH and no bundled cmake was found in $recomp/toolchain; rebuild target d3 with CMake from the NSD3Recomp toolchain"
@@ -595,7 +608,7 @@ rebuild_after_change() {
         fi
         say "Building only changed files in $build ..."
         if ! PATH="$rebuild_path" "$cmake_cmd" --build "$build" --target d3; then
-            die "cmake --build failed; the files are changed but the game was not rebuilt"
+            die "cmake --build failed in $build; the files are changed but the build did not finish"
         fi
         say "Rebuild finished."
     done
