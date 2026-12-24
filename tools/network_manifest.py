@@ -228,7 +228,13 @@ ANCHORS = [{'id': 'cmake-headless-define',
   'path': 'src/recomp/src/nn/ldn/upnp.h',
   'target': ['}  // namespace d3upnp'],
   'placement': 'after',
-  'context_after': []}]
+  'context_after': []},
+ {'id': 'release-keep-d3rpc',
+  'path': 'src/recomp/tools/release.py',
+  'target': ['        listed = (src / "files.txt").read_text(encoding="utf-8").splitlines()'],
+  'placement': 'after',
+  'context_before': ['    try:'],
+  'context_after': ['    except FileNotFoundError:']}]
 
 BLOCKS = [('cmake-headless-define', 'src/recomp/CMakeLists.txt', 'cmake-headless-define'),
  ('cmake-headless-source', 'src/recomp/CMakeLists.txt', 'cmake-headless-source'),
@@ -266,6 +272,7 @@ BLOCKS = [('cmake-headless-define', 'src/recomp/CMakeLists.txt', 'cmake-headless
  ('online-open-poll', 'src/recomp/src/mods/online_menu.cpp', 'online-open-poll'),
  ('online-start', 'src/recomp/src/mods/online_menu.cpp', 'online-start'),
  ('online-update-poll', 'src/recomp/src/mods/online_menu.cpp', 'online-update-poll'),
+ ('release-keep-d3rpc', 'src/recomp/tools/release.py', 'release-keep-d3rpc'),
  ('upnp-cpp-disable', 'src/recomp/src/nn/ldn/upnp.cpp', 'upnp-cpp-disable'),
  ('upnp-cpp-enable', 'src/recomp/src/nn/ldn/upnp.cpp', 'upnp-cpp-enable'),
  ('upnp-h-disable', 'src/recomp/src/nn/ldn/upnp.h', 'upnp-h-disable'),

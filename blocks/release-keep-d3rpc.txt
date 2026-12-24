@@ -1,0 +1,26 @@
+# D3RPC-BEGIN:release-keep-d3rpc
+        listed += [
+            # Files D3RPC adds; keep them out of src/old-files during server setup.
+            "recomp/src/host/d3rpc_discord.inc",
+            "recomp/src/host/d3rpc_mod_settings.inc",
+            "recomp/src/host/d3rpc_settings.h",
+            "recomp/src/host/presence_activity.h",
+            "recomp/src/host/server_control.cpp",
+            "recomp/src/host/server_control.h",
+            "recomp/src/host/sheet_json.h",
+            "recomp/src/host/sheet_post.h",
+            "recomp/src/mods/d3rpc_options.h",
+            "recomp/src/mods/d3rpc_presence.inc",
+            "recomp/src/mods/d3rpc_version.h",
+            "recomp/src/mods/host_session.cpp",
+            "recomp/src/mods/host_session.h",
+            "recomp/src/mods/online_menu_host.inc",
+            "recomp/src/mods/server_host.cpp",
+            "recomp/src/mods/server_host.h",
+            "recomp/src/nn/ldn/ldn_portmap.inc",
+            "recomp/src/nn/ldn/portmap.cpp",
+            "recomp/src/nn/ldn/portmap.h",
+            "recomp/src/nn/ldn/upnp_network.inc",
+            "recomp/src/nn/ldn/upnp_network_api.inc",
+        ]
+# D3RPC-END:release-keep-d3rpc

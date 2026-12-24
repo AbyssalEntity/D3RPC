@@ -42,10 +42,12 @@ Discord closed, the game and the host/join menus play as before.
 4. **About 40 GB free** for the setup, plus the build.
 5. **Discord** open and signed in on the same computer.
 
-To host an online server, also run the NSD3Recomp server setup (`--prepare --server`); see [Host join codes](#host-join-codes).
+To host an online server, the installer runs the NSD3Recomp server setup
+(`--prepare --server`) when a hero save exists; see [Host join codes](#host-join-codes).
+Without a hero save, it explains that you need to make a hero first.
 Finish the NSD3Recomp setup first. You do not need to start the game or load a
-hero. If setup does not work, fix it first; D3RPC cannot make a broken install
-work. A PS4 setup makes `<data folder>/saves`; a Switch setup may not. The
+hero to install D3RPC. If setup does not work, fix it first; D3RPC cannot make a
+broken install work. A PS4 setup makes `<data folder>/saves`; a Switch setup may not. The
 installer makes that folder when the build tree exists but saves does not, and
 the game accepts a settings-only saves folder before first start.
 
@@ -71,7 +73,9 @@ from GitHub. If the latest release is for another NSD3Recomp version, the
 installer finds and downloads the newest D3RPC release for your version. It
 checks checksums, adds new files, marked blocks and missing settings lines, then
 rebuilds changed files with NSD3Recomp's Python and CMake. You do not need to
-run setup again.
+run the game setup again. For online hosting, it also runs the NSD3Recomp
+server setup when a hero save exists; without a hero save it prints why it
+cannot set the server up yet.
 
 **Linux.** Run this from the NSD3Recomp folder, or from the folder that holds
 it:
@@ -112,8 +116,9 @@ download `tools/install.ps1` and run it directly, or download
 `<data>/d3rpc-installer/` and never changes save files.
 
 - `install --dry-run` / `-DryRun`: show changes without writing files.
-- `--no-build` / `-NoBuild`: skip the rebuild. Rebuild target `d3` in the game
-  build and, when present, the server build before you start the game.
+- `--no-build` / `-NoBuild`: skip the rebuild and the automatic server setup.
+  Rebuild target `d3` in the game build and, when present, the server build
+  before you start the game.
 - `--version TAG` / `-Version TAG`: pin a release tag instead of `latest`.
   With `latest`, a version mismatch selects the newest D3RPC release for your
   NSD3Recomp version.
@@ -210,9 +215,11 @@ with the NSD3Recomp toolchain on `PATH` as the installer sets it (CMake, Ninja,
 compiler and helper folders). If you built NSD3Recomp yourself, rebuild your
 own build folder. The release launchers have no `--rebuild` option. If
 `<data folder>/build/CMakeCache.txt` is missing, finish setup first. For the
-online server, run `./NSD3Recomp.sh --prepare --server --data=<data folder>`
-(after a hero exists), then run the installer `repair`; the installer prints a
-reminder if `build-server` or `server-save` is missing.
+online server, the installer runs `--prepare --server` when `build-server` or
+`server-save` is missing and a hero save exists; without a hero save it explains
+that one is needed. To run the setup yourself, use
+`./NSD3Recomp.sh --prepare --server --data=<data folder>` (after a hero exists),
+then run the installer `repair`.
 
 #### Step 5: Check the settings
 
@@ -313,18 +320,26 @@ D3RPC adds online server host and join menus to NSD3Recomp **Network Settings**
 **Stop online server**, **Join this server on this PC** and **Join with bot code**.
 The server is a headless copy of the game in `<data folder>/build-server`; its
 saves and name/passcode are in `<data folder>/server-save`. After the normal
-NSD3Recomp setup and a hero save, make the server setup with:
+NSD3Recomp setup, the installer runs the server setup automatically when a hero
+save exists in `<data folder>/saves`. Without a hero save it prints that the
+server cannot be set up yet: start the game, make a hero, close the game, then
+run the installer `repair`. To run the setup yourself:
 
 ```sh
 ./NSD3Recomp.sh --prepare --server --data=<data folder>
 ```
 
 On Windows use the release's Host Server shortcut or `NSD3Recomp.exe --prepare --server`.
-The installer rebuilds `build-server` when it exists and prints a reminder if the
-server setup is missing. The server asks once for a server name and passcode and
-uses UPnP to open TCP 41750 and UDP 41758; if UPnP is unavailable, forward those
-ports by hand. Traffic uses protocol 4, encrypted and relayed through the server.
-The host/join menus connect players on the same version.
+The installer rebuilds `build-server` when it exists and runs `--prepare --server`
+when the server setup is incomplete and a hero save exists. The server asks once
+for a server name and passcode and uses UPnP (then PCP and NAT-PMP) to open TCP
+41750 and UDP 41758. If the router refuses or UPnP is unavailable, **Server
+details** shows the error and the local address to use: enable UPnP on the
+router, or forward TCP 41750 and UDP 41758 to that local address by hand.
+Traffic uses protocol 4, encrypted and relayed through the server. The host/join menus connect players on
+the same version. Players who only join do not need the server setup: use
+**Add online server** with the host's server address and passcode, or **Join
+with bot code**.
 
 **All players must use the same D3RPC version, the same NSD3Recomp version and
 the same game data kind (PS4 or Switch).** Older versions do not get the host/join
@@ -429,8 +444,8 @@ remove any bot token or secret before you post it in an issue.
 | No presence at all | Discord is closed, not signed in, or the game cannot reach its socket | Open Discord, sign in, then start the game. The log must say `discord: connected`; a `discord: cannot connect:` line says why (no socket, refused, taken, empty or the handshake). Run doctor and read its `Fix:` line. With RecompLauncher, make sure `discord_app` is in `recompdata/mods.txt` (the installer writes it there). |
 | The card stops updating | Discord stayed open but stopped showing the card | Wait up to 15 minutes: the mod rechecks Discord and resends the card. If it still fails, check Activity Sharing below. |
 | The Windows zip on Linux | A Windows named pipe cannot reach a Linux Discord socket | Use `D3RPC-linux.zip`. |
-| The build fails | The drop files do not match your NSD3Recomp source | Use the installer with the newest release (or `repair`), then rebuild changed files. |
-| Host online server says the server is not set up | `build-server`, `server-save` or `built-server.txt` is missing | Run the NSD3Recomp `--prepare --server` setup after a hero exists, then run the installer `repair` (or rebuild `build-server` target `d3`). |
+| The build fails | The drop files do not match your NSD3Recomp source, or an older server setup moved D3RPC files to `src/old-files` | Use the installer with the newest release (or `repair`), which restores missing D3RPC files and patches `release.py`; then rebuild changed files. |
+| Host online server says the server is not set up | `build-server`, `server-save` or `built-server.txt` is missing | The installer runs `--prepare --server` when a hero save exists. If it says a hero is needed, start the game, make a hero, close it, then run the installer `repair` (or run `--prepare --server` yourself / rebuild `build-server` target `d3`). |
 | `/player` shows no gear | `sheet_url` or `sheet_key` is missing or wrong, `sheet_enabled = 0`, or the mod has no Discord user id | Set both sheet lines and keep `sheet_enabled` on; `sheet_url` must use `https://` (except localhost). The log says `sheet: sheet is off` when a line is missing, `sheet: sheet is off (sheet_enabled is 0 in mods.txt)` when turned off, and `sheet: posted the sheet (HTTP 200)` on success. HTTP 403 means the key or signature does not match `BOARD_SHEET_KEY`. |
 | The bot cannot see a card | Discord activity sharing is off for the server | In Discord, open User Settings -> Activity Sharing, turn on "Share my activity", and use "Friends & All Servers". In a large server, also check the server's Privacy Settings -> Activity Status. |
 | A button does not show | The line is not `Label \| https://url`, or the URL is not HTTPS | Fix the line in `mods.txt`; a wrong line adds no button and logs one message. |

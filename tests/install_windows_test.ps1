@@ -445,6 +445,72 @@ try {
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $swbData "saves"))) "uninstall created the saves folder"
     Ok "a build-only setup is found, gets saves, and uninstall does not make saves"
 
+    $srvBase = Join-Path $work "server auto"
+    $srvRecomp = Join-Path $srvBase "NSD3Recomp"
+    $srvData = Join-Path $srvBase "data folder"
+    New-Recomp $srvRecomp $relBase
+    New-Data $srvData
+    Write-Text (Join-Path $srvData "build\CMakeCache.txt") "CMAKE_BUILD_TYPE:STRING=Release`n"
+    Write-Text (Join-Path $srvData "build\d3.exe") ""
+    Write-Text (Join-Path $srvData "built.txt") "test build stamp`n"
+    New-Item -ItemType Directory -Force -Path (Join-Path $srvRecomp "toolchain\cmake\bin") | Out-Null
+    $fakeCmakeSource = @'
+using System;
+class FakeD3rpcCmake {
+    static int Main(string[] args) { return 0; }
+}
+'@
+    Add-Type -TypeDefinition $fakeCmakeSource -OutputType ConsoleApplication -OutputAssembly (Join-Path $srvRecomp "toolchain\cmake\bin\cmake.exe")
+    $fakeLauncherSource = @'
+using System;
+using System.IO;
+class FakeD3rpcServerLauncher {
+    static int Main(string[] args) {
+        string log = Environment.GetEnvironmentVariable("D3RPC_TEST_SERVER_LOG");
+        if (log != null && log.Length > 0) File.WriteAllLines(log, args);
+        string data = null;
+        foreach (string a in args) {
+            if (a.StartsWith("--data=")) data = a.Substring(7);
+        }
+        if (data != null) {
+            Directory.CreateDirectory(Path.Combine(data, "build-server"));
+            Directory.CreateDirectory(Path.Combine(data, "server-save"));
+            File.WriteAllText(Path.Combine(data, "build-server", "d3.exe"), "");
+            File.WriteAllText(Path.Combine(data, "built-server.txt"), "");
+        }
+        return 0;
+    }
+}
+'@
+    Add-Type -TypeDefinition $fakeLauncherSource -OutputType ConsoleApplication -OutputAssembly (Join-Path $srvRecomp "NSD3Recomp.exe")
+    $res = Invoke-Installer @("install", "-Recomp", $srvRecomp, "-Data", $srvData, "-ReleaseDir", $dist)
+    Assert-True ($res.Code -eq 0) ("install without a hero save failed: " + $res.Output.Trim())
+    Assert-True ($res.Output.Contains("Cannot set up the online server without a hero save")) "install without a hero did not explain the server setup"
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $srvData "build-server"))) "install made build-server without a hero save"
+    $srvProfile = Join-Path $srvData "saves\44330000000000000000000000000001"
+    Write-Text (Join-Path $srvProfile "prefs.dat") ""
+    Write-Text (Join-Path $srvProfile "heroes\hero.dat") ""
+    $srvLog = Join-Path $work "server-setup.args"
+    $srvDataAbs = (Resolve-Path -LiteralPath $srvData).Path
+    $oldLog = $env:D3RPC_TEST_SERVER_LOG
+    try {
+        $env:D3RPC_TEST_SERVER_LOG = $srvLog
+        $res = Invoke-Installer @("repair", "-Recomp", $srvRecomp, "-Data", $srvData)
+    } finally {
+        $env:D3RPC_TEST_SERVER_LOG = $oldLog
+    }
+    Assert-True ($res.Code -eq 0) ("repair with a hero save failed: " + $res.Output.Trim())
+    Assert-True ($res.Output.Contains("Online host/join server setup is ready.")) "repair did not report the server setup ready"
+    Assert-True (Test-Path -LiteralPath $srvLog -PathType Leaf) "repair did not run NSD3Recomp.exe"
+    $srvArgs = @(Get-Lines $srvLog)
+    Assert-True ($srvArgs -contains "--prepare") "server setup is missing --prepare"
+    Assert-True ($srvArgs -contains "--server") "server setup is missing --server"
+    Assert-True ($srvArgs -contains ("--data=" + $srvDataAbs)) "server setup got the wrong data folder"
+    Assert-True (Test-Path -LiteralPath (Join-Path $srvData "build-server\d3.exe") -PathType Leaf) "server setup did not make build-server/d3.exe"
+    Assert-True (Test-Path -LiteralPath (Join-Path $srvData "built-server.txt") -PathType Leaf) "server setup did not make built-server.txt"
+    Assert-True (Test-Path -LiteralPath (Join-Path $srvData "server-save") -PathType Container) "server setup did not make server-save"
+    Ok "installer runs NSD3Recomp --prepare --server when a hero save exists"
+
     $autoBase = Join-Path $work "autofind"
     $autoRecomp = Join-Path $autoBase "mygames\NSD3Recomp"
     $autoData = Join-Path $autoBase "mygames\data"

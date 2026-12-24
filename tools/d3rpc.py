@@ -97,6 +97,7 @@ SHARED_BLOCKS = [
     ('src/nn/ldn/upnp.cpp', 'D3RPC-BEGIN:upnp-cpp-enable'),
     ('src/nn/ldn/upnp.h', 'D3RPC-BEGIN:upnp-h-disable'),
     ('src/nn/ldn/upnp.h', 'D3RPC-BEGIN:upnp-h-enable'),
+    ('tools/release.py', 'D3RPC-BEGIN:release-keep-d3rpc'),
 ]
 
 def here_dir():

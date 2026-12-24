@@ -89,6 +89,7 @@ mod's edit conflict with an anchor or a recorded hash, it stops and changes no f
 | `src/nn/ldn/ldn.cpp` | enables protocol 4, passcode encryption/relay and the router hooks |
 | `src/nn/ldn/upnp.cpp`, `.h` | disables the old UPnP copy with `#if 0` and includes the network API |
 | `src/host/main.cpp` | starts and stops `server_control` around the platform build |
+| `tools/release.py` | keeps D3RPC's added files when setup moves old files to `src/old-files` |
 
 The D3RPC page is appended after every NSD3Recomp page and starts with the
 version line. Other pages, their rows and their option ids stay as NSD3Recomp made them.
@@ -237,12 +238,16 @@ then starts the headless server as a hidden child with
 server name and passcode. It reads the child's `ldn:` lines for the join port,
 key, fingerprint and router result. **Server details**, **Stop online server**,
 **Join this server on this PC** and **Join with bot code** use those details.
-The server requests UPnP mappings for TCP 41750 and UDP 41758 and closes them
-when it stops; without UPnP they must be forwarded by hand. Traffic is
-encrypted and relayed through the server. The server setup is
-`NSD3Recomp.sh --prepare --server --data=<data>` after a hero save; the D3RPC
-installer rebuilds `<data>/build-server` when present and prints a reminder if
-it or `<data>/server-save` is missing.
+The server requests UPnP mappings for TCP 41750 and UDP 41758 (UPnP, then PCP
+and NAT-PMP) and closes them when it stops. When the router refuses, **Server
+details** shows the router's error and the computer's local address so the ports
+can be forwarded by hand. Traffic is encrypted and relayed through the server. The server setup is
+`NSD3Recomp.sh --prepare --server --data=<data>` after a hero save. The D3RPC
+installer runs that setup when `<data>/build-server` or `<data>/server-save` is
+missing and a hero save exists; without one it explains that a hero is needed.
+It also rebuilds `<data>/build-server` when present. Joining does not need the
+server setup: use **Add online server** with the host's address and passcode, or
+**Join with bot code**.
 
 All players must use the same D3RPC and NSD3Recomp version and the same game
 data kind (PS4 or Switch); older versions do not get updates. The bot's `/host`

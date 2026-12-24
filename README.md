@@ -58,8 +58,9 @@ Paragon bar barely moves. All 20 difficulties have their own medallion.
 
 1. A copy of **NSD3Recomp** and your own copy of the game.
 2. A finished NSD3Recomp setup, so `<data folder>/build` holds the built game.
-   The installer makes `<data folder>/saves` if it is missing. To host an online
-   server, add the NSD3Recomp server setup (`--prepare --server`); see the
+   The installer makes `<data folder>/saves` if it is missing. It also runs the
+   NSD3Recomp server setup (`--prepare --server`) for online hosting when a hero
+   save exists; without one it tells you to make a hero first. See the
    [install guide](docs/install.md#host-join-codes).
 3. About 40 GB free for the setup, plus the build.
 4. The Discord program open and signed in on the same computer.

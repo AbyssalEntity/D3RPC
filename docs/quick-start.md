@@ -42,6 +42,8 @@ QUICK START
      https://github.com/AbyssalEntity/D3RPC/blob/main/docs/install.md#one-line-installer
      It checks the release, adds files, marked blocks and settings, and rebuilds
      changed files. It makes <data folder>/saves if a finished setup has none.
+     It also runs NSD3Recomp's server setup for online hosting when a hero save
+     exists; without one it says a hero is needed first.
 
   3. If that does not work, use the manual method (fallback).
      Download D3RPC-linux.zip or D3RPC-windows.zip from:
@@ -62,9 +64,9 @@ QUICK START
 SETTINGS AND HELP
   The main settings are on the in-game Mods > D3RPC page. Its top line shows
   the D3RPC and NSD3Recomp versions. For online host/join, use Network Settings
-  (NSD3Recomp v0.4.77 server setup needed); all players need the same D3RPC and
-  NSD3Recomp version and same PS4/Switch data kind. Older versions do not get
-  updates. See:
+  (NSD3Recomp v0.4.77; the installer runs server setup when a hero save exists).
+  All players need the same D3RPC and NSD3Recomp version and same PS4/Switch data
+  kind. Older versions do not get updates. See:
   https://github.com/AbyssalEntity/D3RPC/blob/main/docs/install.md#host-join-codes
   The Discord application 962491557716566056 already holds every picture;
   D3RPC-assets.zip is only for your own application. The optional board bot

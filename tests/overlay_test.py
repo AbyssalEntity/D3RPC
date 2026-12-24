@@ -568,6 +568,35 @@ class RecompLauncherTests(unittest.TestCase):
 
 
 class ReleaseManifestTests(unittest.TestCase):
+    def test_release_block_keeps_every_added_file_out_of_old_files(self):
+        m = overlay.load_manifest(ROOT / "PATCHES.json", ROOT)
+        block = m["block"].get("release-keep-d3rpc")
+        self.assertIsNotNone(block)
+        self.assertEqual(block["path"], "src/recomp/tools/release.py")
+        text = (ROOT / block["source"]).read_text(encoding="utf-8")
+        kept = set()
+        for line in text.splitlines():
+            line = line.strip()
+            if line.startswith('"recomp/') and line.endswith('",'):
+                kept.add("src/recomp/" + line[1:-2][len("recomp/"):])
+        self.assertEqual(kept, set(m["parts"]["add-only"]))
+
+        anchor = m["anchor"][block["anchor"]]
+        target = anchor["target"] if isinstance(anchor["target"], list) else [anchor["target"]]
+        source = "\n".join(
+            ["import pathlib", "", "def clear_leftovers(src=None):"] +
+            anchor["context_before"] + target + anchor["context_after"] +
+            ["        return", "    return listed"]) + "\n"
+        patched = overlay.apply_anchor_block_text(m, "release-keep-d3rpc", source)
+        namespace = {}
+        exec(compile(patched, "release.py", "exec"), namespace)
+        with tempfile.TemporaryDirectory() as tmp:
+            src = pathlib.Path(tmp) / "src"
+            write(src / "files.txt", "decomp/CMakeLists.txt\nrecomp/CMakeLists.txt\n")
+            listed = namespace["clear_leftovers"](src)
+        self.assertEqual(listed[:2], ["decomp/CMakeLists.txt", "recomp/CMakeLists.txt"])
+        self.assertEqual(set(listed[2:]), {"recomp/" + rel[len("src/recomp/"):] for rel in kept})
+
     def test_repo_manifest_loads_and_applies_directly(self):
         m = overlay.load_manifest(ROOT / "PATCHES.json", ROOT)
         self.assertEqual(m["release"], (ROOT / "VERSION").read_text().strip())

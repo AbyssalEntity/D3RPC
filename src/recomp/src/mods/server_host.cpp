@@ -405,6 +405,17 @@ void HandleLine(const std::string & raw)
         {
             return;
         }
+        const std::string where = "to this computer (";
+        const size_t hint = line.find(where);
+        if (hint != std::string::npos && g_localAddress.empty())
+        {
+            const size_t start = hint + where.size();
+            const size_t end = line.find(')', start);
+            if (end != std::string::npos && end > start)
+            {
+                g_localAddress = CleanText(line.substr(start, end - start).c_str(), 63);
+            }
+        }
         const std::string text = CleanText(line.c_str(), 255);
         if (!g_router.empty())
         {

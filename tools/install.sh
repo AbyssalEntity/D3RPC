@@ -56,6 +56,8 @@ changed files and settings stay. It also removes settings lines that D3RPC added
 and still match the saved state.   The installer rebuilds target d3 with the
 NSD3Recomp toolchain after a change, when the setup's <data>/build folder exists.
 A finished setup with <data>/build but no <data>/saves gets a saves folder.
+When the game setup and a hero save exist, it also runs NSD3Recomp's
+--prepare --server setup if the online server build is missing.
 You do not need to start the game first.
 EOF
 }
@@ -599,14 +601,62 @@ rebuild_after_change() {
     done
 }
 
-note_server_setup() {
+server_setup_complete() {
     local server_build="$data/build-server" server_save="$data/server-save" server_stamp="$data/built-server.txt"
-    if [ -d "$server_save" ] && [ -f "$server_stamp" ] &&
-       { [ -f "$server_build/d3" ] || [ -f "$server_build/d3.exe" ]; }; then
+    [ -d "$server_save" ] && [ -f "$server_stamp" ] &&
+        { [ -f "$server_build/d3" ] || [ -f "$server_build/d3.exe" ]; }
+}
+
+has_saved_hero() {
+    local profile="$data/saves/44330000000000000000000000000001" hero
+    [ -f "$profile/prefs.dat" ] || return 1
+    [ -d "$profile/heroes" ] || return 1
+    for hero in "$profile/heroes/"*.dat; do
+        [ -f "$hero" ] && return 0
+    done
+    return 1
+}
+
+ensure_server_setup() {
+    local server_build="$data/build-server" server_save="$data/server-save" server_stamp="$data/built-server.txt"
+    local game_exe="$data/build/d3" launcher="$recomp/NSD3Recomp.sh" rc=0
+    server_setup_complete && return 0
+    say "Online host/join server setup is incomplete: $server_build/d3 (or d3.exe), $server_stamp and $server_save are needed."
+    if ! has_saved_hero; then
+        say "  Cannot set up the online server without a hero save in $data/saves."
+        say "  Start the game, make a hero, close the game, then run this installer repair again."
         return 0
     fi
-    say "Online host/join server setup is incomplete: $server_build/d3 (or d3.exe), $server_stamp and $server_save are needed."
-    say "  Run NSD3Recomp's --prepare --server setup (after a hero exists), then run this installer repair, or build target d3 in build-server."
+    if [ "$no_build" = 1 ]; then
+        say "  Skipped the server setup because --no-build was given. Run NSD3Recomp's --prepare --server setup, then run this installer repair."
+        return 0
+    fi
+    [ -f "$game_exe" ] || game_exe="$data/build/d3.exe"
+    if [ ! -f "$data/built.txt" ] || [ ! -f "$data/build/CMakeCache.txt" ] || [ ! -f "$game_exe" ]; then
+        say "  Cannot set up the online server automatically: the game setup build in $data/build is not ready."
+        say "  Finish the NSD3Recomp setup first, then run this installer repair."
+        return 0
+    fi
+    if [ ! -f "$launcher" ] && [ -f "$recomp/AppRun" ]; then
+        launcher="$recomp/AppRun"
+    fi
+    if [ ! -f "$launcher" ]; then
+        say "  Cannot find NSD3Recomp.sh in $recomp to run the server setup automatically."
+        say "  Run NSD3Recomp's --prepare --server setup from its folder, then run this installer repair."
+        return 0
+    fi
+    say "Building the online host/join server with NSD3Recomp (--prepare --server)..."
+    if [ -x "$launcher" ]; then
+        "$launcher" --prepare --server "--data=$data" || rc=$?
+    else
+        bash "$launcher" --prepare --server "--data=$data" || rc=$?
+    fi
+    if [ "$rc" -eq 0 ] && server_setup_complete; then
+        say "Online host/join server setup is ready."
+    else
+        warn "NSD3Recomp server setup did not finish (exit code $rc)."
+        say "  Run NSD3Recomp's --prepare --server setup, then run this installer repair."
+    fi
 }
 
 apply_overlay() {
@@ -644,7 +694,7 @@ apply_overlay() {
     [ -n "$mods_file" ] || mods_file="$data/saves/mods.txt"
     say "  settings file: $mods_file"
     rebuild_after_change
-    note_server_setup
+    ensure_server_setup
     say "To undo: $PROG uninstall --data $(printf '%q' "$data")"
 }
 

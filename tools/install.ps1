@@ -555,18 +555,74 @@ function Find-CMake {
     return ""
 }
 
-function Show-ServerSetupNote {
+function Test-ServerSetupComplete {
     $serverBuild = Join-Path $Data "build-server"
     $serverSave = Join-Path $Data "server-save"
     $serverStamp = Join-Path $Data "built-server.txt"
     $serverExe = Join-Path $serverBuild "d3.exe"
     $serverExeUnix = Join-Path $serverBuild "d3"
-    if (((Test-Path -LiteralPath $serverExe -PathType Leaf) -or
-         (Test-Path -LiteralPath $serverExeUnix -PathType Leaf)) -and
-        (Test-Path -LiteralPath $serverStamp -PathType Leaf) -and
-        (Test-Path -LiteralPath $serverSave -PathType Container)) { return }
+    return (((Test-Path -LiteralPath $serverExe -PathType Leaf) -or
+             (Test-Path -LiteralPath $serverExeUnix -PathType Leaf)) -and
+            (Test-Path -LiteralPath $serverStamp -PathType Leaf) -and
+            (Test-Path -LiteralPath $serverSave -PathType Container))
+}
+
+function Test-SavedHero {
+    $profile = Join-Path $Data "saves\44330000000000000000000000000001"
+    if (-not (Test-Path -LiteralPath (Join-Path $profile "prefs.dat") -PathType Leaf)) { return $false }
+    $heroes = Join-Path $profile "heroes"
+    if (-not (Test-Path -LiteralPath $heroes -PathType Container)) { return $false }
+    $hero = @(Get-ChildItem -LiteralPath $heroes -Filter "*.dat" -File -ErrorAction SilentlyContinue | Select-Object -First 1)
+    return ($hero.Count -gt 0)
+}
+
+function Show-ServerSetupNote {
+    $serverBuild = Join-Path $Data "build-server"
+    $serverSave = Join-Path $Data "server-save"
+    $serverStamp = Join-Path $Data "built-server.txt"
+    if (Test-ServerSetupComplete) { return }
     Say "Online host/join server setup is incomplete: $serverBuild/d3 (or d3.exe), $serverStamp and $serverSave are needed."
-    Say "  Run NSD3Recomp's --prepare --server setup (after a hero exists), then run this installer repair, or build target d3 in build-server."
+    if (-not (Test-SavedHero)) {
+        Say "  Cannot set up the online server without a hero save in $(Join-Path $Data 'saves')."
+        Say "  Start the game, make a hero, close the game, then run this installer repair again."
+        return
+    }
+    if ($NoBuild) {
+        Say "  Skipped the server setup because -NoBuild was given. Run NSD3Recomp's --prepare --server setup, then run this installer repair."
+        return
+    }
+    $gameBuilt = Test-Path -LiteralPath (Join-Path $Data "built.txt") -PathType Leaf
+    $gameCache = Test-Path -LiteralPath (Join-Path $Data "build\CMakeCache.txt") -PathType Leaf
+    $gameExe = ((Test-Path -LiteralPath (Join-Path $Data "build\d3.exe") -PathType Leaf) -or
+                (Test-Path -LiteralPath (Join-Path $Data "build\d3") -PathType Leaf))
+    if (-not ($gameBuilt -and $gameCache -and $gameExe)) {
+        Say "  Cannot set up the online server automatically: the game setup build in $(Join-Path $Data 'build') is not ready."
+        Say "  Finish the NSD3Recomp setup first, then run this installer repair."
+        return
+    }
+    $launcher = Join-Path $Recomp "NSD3Recomp.exe"
+    if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
+        Say "  Cannot find NSD3Recomp.exe in $Recomp to run the server setup automatically."
+        Say "  Run NSD3Recomp's --prepare --server setup from its folder, then run this installer repair."
+        return
+    }
+    Say "Building the online host/join server with NSD3Recomp (--prepare --server)..."
+    $dataArg = $Data.TrimEnd([char[]]@('\', '/'))
+    $code = 1
+    try {
+        & $launcher --prepare --server ("--data=" + $dataArg) | Out-Host
+        if ($null -ne $LASTEXITCODE) { $code = $LASTEXITCODE }
+    } catch {
+        Warn "could not run NSD3Recomp server setup: $($_.Exception.Message)"
+        Say "  Run NSD3Recomp's --prepare --server setup, then run this installer repair."
+        return
+    }
+    if (Test-ServerSetupComplete) {
+        Say "Online host/join server setup is ready."
+    } else {
+        Warn "NSD3Recomp server setup did not finish (exit code $code)."
+        Say "  Run NSD3Recomp's --prepare --server setup, then run this installer repair."
+    }
 }
 
 function Rebuild-AfterChange {

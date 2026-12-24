@@ -76,6 +76,7 @@
       "online-open-poll",
       "online-start",
       "online-update-poll",
+      "release-keep-d3rpc",
       "upnp-cpp-disable",
       "upnp-cpp-enable",
       "upnp-h-disable",
@@ -156,7 +157,7 @@
     {
       "path": "src/recomp/src/mods/server_host.cpp",
       "source": "src/recomp/src/mods/server_host.cpp",
-      "sha256": "9990d7f5493650779cdfc91422b3324c30b9c4fbccb769c8d82c3292c0fc63ec"
+      "sha256": "9025e69fb856909113e4bbd42887e954c95a57f3f55f597a8891207b04b53e90"
     },
     {
       "path": "src/recomp/src/mods/server_host.h",
@@ -171,12 +172,12 @@
     {
       "path": "src/recomp/src/nn/ldn/portmap.cpp",
       "source": "src/recomp/src/nn/ldn/portmap.cpp",
-      "sha256": "5d04143cad17a048e7479e9bfcbfde090edfa89b73d83515ee57ee050136db2e"
+      "sha256": "2631f8dea11d71e207a0b1959b11b4a0bc5b76f6821cecbf772e2e939056ff43"
     },
     {
       "path": "src/recomp/src/nn/ldn/portmap.h",
       "source": "src/recomp/src/nn/ldn/portmap.h",
-      "sha256": "2c9a0e8f9036872c7b6a07d1401b463f1573de4c1f68739c1ee809c77a7f7b66"
+      "sha256": "44acac675451bb6e605efbdc1f78c1cae045fb7811b9cb4692edd6431ccdad0c"
     },
     {
       "path": "src/recomp/src/nn/ldn/upnp_network.inc",
@@ -639,6 +640,15 @@
       "source": "blocks/online-update-poll.txt",
       "sha256": "a3fa17f618807635022117d7f3dd5ff33499c441de02286d1bb21dfbc0b6bf6c",
       "anchor": "online-update-poll"
+    },
+    {
+      "id": "release-keep-d3rpc",
+      "path": "src/recomp/tools/release.py",
+      "begin": "# D3RPC-BEGIN:release-keep-d3rpc",
+      "end": "# D3RPC-END:release-keep-d3rpc",
+      "source": "blocks/release-keep-d3rpc.txt",
+      "sha256": "19be098bdebc385667f6509433704b0099e9286785eeda246c63d90f7036f54e",
+      "anchor": "release-keep-d3rpc"
     },
     {
       "id": "upnp-cpp-disable",
@@ -1322,6 +1332,20 @@
       ],
       "placement": "after",
       "context_after": []
+    },
+    {
+      "id": "release-keep-d3rpc",
+      "path": "src/recomp/tools/release.py",
+      "target": [
+        "        listed = (src / \"files.txt\").read_text(encoding=\"utf-8\").splitlines()"
+      ],
+      "placement": "after",
+      "context_before": [
+        "    try:"
+      ],
+      "context_after": [
+        "    except FileNotFoundError:"
+      ]
     }
   ],
   "setting": [

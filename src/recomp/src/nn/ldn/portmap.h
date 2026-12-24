@@ -61,7 +61,8 @@ std::string DefaultGatewayIpv4();
 MapResult PcpMapAt(const std::string & gateway, uint16_t gatewayPort, const Port & port,
                    const std::string & localAddress, const std::string & description,
                    unsigned lifetime, const uint8_t * nonce = nullptr);
-// One NAT-PMP map request to gateway:gatewayPort. The NAT-PMP lifetime is 7200 s.
+// One NAT-PMP map request to gateway:gatewayPort. lifetime is the requested lease
+// in seconds (Start() asks for 7200 s by default); the reply's granted lifetime is used.
 MapResult NatPmpMapAt(const std::string & gateway, uint16_t gatewayPort, const Port & port,
                       const std::string & localAddress, unsigned lifetime);
 // Remove one PCP or NAT-PMP mapping (PCP lifetime 0; NAT-PMP suggested outside port 0).

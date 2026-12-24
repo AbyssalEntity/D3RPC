@@ -364,7 +364,7 @@ std::vector<uint8_t> PcpRequest(const Port & port, uint16_t suggestedExternalPor
     return bytes;
 }
 
-std::vector<uint8_t> NatPmpRequest(const Port & port, uint16_t suggestedExternalPort)
+std::vector<uint8_t> NatPmpRequest(const Port & port, uint16_t suggestedExternalPort, uint32_t lifetime)
 {
     std::vector<uint8_t> bytes;
     bytes.push_back(0);       // version
@@ -373,10 +373,7 @@ std::vector<uint8_t> NatPmpRequest(const Port & port, uint16_t suggestedExternal
     bytes.push_back(0);
     Put16(bytes, port.port);
     Put16(bytes, suggestedExternalPort);
-    bytes.push_back(0);
-    bytes.push_back(0);
-    bytes.push_back(0);
-    bytes.push_back(0);
+    Put32(bytes, lifetime);
     return bytes;
 }
 
@@ -661,7 +658,6 @@ bool PcpDeleteAt(const std::string & gateway, uint16_t gatewayPort, const Port &
 MapResult NatPmpMapAt(const std::string & gateway, uint16_t gatewayPort, const Port & port,
                       const std::string & localAddress, unsigned lifetime)
 {
-    (void)lifetime;
     MapResult result;
     const std::string local = localAddress.empty() ? LocalAddressFor(gateway, gatewayPort) : localAddress;
     in_addr clientIp;
@@ -670,7 +666,8 @@ MapResult NatPmpMapAt(const std::string & gateway, uint16_t gatewayPort, const P
         result.why = "no local IPv4 address";
         return result;
     }
-    const std::vector<uint8_t> request = NatPmpRequest(port, port.port);
+    const uint32_t requested = lifetime ? lifetime : kNatPmpLeaseS;
+    const std::vector<uint8_t> request = NatPmpRequest(port, port.port, requested);
     std::vector<uint8_t> reply;
     std::string why;
     if (!UdpExchange(gateway, gatewayPort, local, request, reply, TimeoutMs(), &why))
@@ -687,22 +684,22 @@ MapResult NatPmpMapAt(const std::string & gateway, uint16_t gatewayPort, const P
     const uint16_t code = Get16(reply.data() + 2);
     const uint16_t internal = Get16(reply.data() + 8);
     const uint16_t assigned = Get16(reply.data() + 10);
+    const uint32_t granted = std::min<uint32_t>(requested, Get32(reply.data() + 12));
     if (internal != port.port)
     {
         result.why = "NAT-PMP reply does not match the request";
         return result;
     }
     result.externalPort = assigned;
-    // NAT-PMP has no lifetime field: RFC 6886 says 7200 s. The test can shorten it.
-    long natLifetime = EnvInt("D3_PORTMAP_NATPMP_LIFETIME_SECONDS", kNatPmpLeaseS);
-    if (natLifetime < 2)
-    {
-        natLifetime = 2;
-    }
-    result.lifetime = static_cast<unsigned>(natLifetime);
+    result.lifetime = granted;
     if (code != 0)
     {
         result.why = "refused (code " + std::to_string(code) + ")";
+        return result;
+    }
+    if (granted == 0)
+    {
+        result.why = "router granted no lifetime";
         return result;
     }
     if (assigned != port.port)
@@ -724,7 +721,7 @@ bool NatPmpDeleteAt(const std::string & gateway, uint16_t gatewayPort, const Por
     {
         return false;
     }
-    const std::vector<uint8_t> request = NatPmpRequest(port, 0);
+    const std::vector<uint8_t> request = NatPmpRequest(port, 0, 0);
     std::vector<uint8_t> reply;
     std::string why;
     if (!UdpExchange(gateway, gatewayPort, local, request, reply, TimeoutMs(), &why))
@@ -934,6 +931,7 @@ void Run(std::vector<Port> ports, std::string description, std::function<void(co
     }
     const uint16_t gatewayPort = static_cast<uint16_t>(gatewayPortValue);
     const unsigned lease = LeaseSeconds();
+    const unsigned natLease = static_cast<unsigned>(std::max(2L, EnvInt("D3_PORTMAP_NATPMP_LIFETIME_SECONDS", kNatPmpLeaseS)));
     std::string local = gateway.empty() ? std::string() : LocalAddressFor(gateway, gatewayPort);
     if (local.empty())
     {
@@ -971,7 +969,7 @@ void Run(std::vector<Port> ports, std::string description, std::function<void(co
                 out.mapped.push_back(p);
                 continue;
             }
-            const MapResult natpmp = NatPmpMapAt(gateway, gatewayPort, p, local, lease);
+            const MapResult natpmp = NatPmpMapAt(gateway, gatewayPort, p, local, natLease);
             answered = answered || natpmp.answered;
             if (natpmp.ok)
             {
@@ -1054,7 +1052,7 @@ void Run(std::vector<Port> ports, std::string description, std::function<void(co
             }
             const MapResult r = m.method == Mapping::PCP
                                     ? PcpMapAt(gateway, gatewayPort, m.port, local, description, lease, m.nonce)
-                                    : NatPmpMapAt(gateway, gatewayPort, m.port, local, lease);
+                                    : NatPmpMapAt(gateway, gatewayPort, m.port, local, natLease);
             if (r.ok)
             {
                 m.lifetime = r.lifetime;

@@ -694,6 +694,56 @@ grep -qF "$recomp9/toolchain/ninja" "$work/rebuild.path" || \
     fail "rebuild did not put the bundled ninja folder on PATH"
 ok "rebuild uses the bundled cmake and toolchain PATH"
 
+recomp14="$work/server/NSD3Recomp"
+data14="$work/server/auto data"
+make_recomp "$recomp14" "$rel_base"
+make_data "$data14"
+mkdir -p "$recomp14/toolchain/cmake/bin" "$data14/build"
+printf 'CMAKE_BUILD_TYPE:STRING=Release\n' > "$data14/build/CMakeCache.txt"
+: > "$data14/build/d3"
+printf 'test build stamp\n' > "$data14/built.txt"
+cat > "$recomp14/toolchain/cmake/bin/cmake" <<EOF
+#!/bin/sh
+exit 0
+EOF
+chmod +x "$recomp14/toolchain/cmake/bin/cmake"
+cat > "$recomp14/NSD3Recomp.sh" <<EOF
+#!/bin/sh
+for arg in "\$@"; do printf '%s\\n' "\$arg"; done > "$work/server-setup.args"
+mkdir -p "$data14/build-server" "$data14/server-save"
+: > "$data14/build-server/d3"
+: > "$data14/built-server.txt"
+EOF
+chmod +x "$recomp14/NSD3Recomp.sh"
+if ! out=$(bash "$root/tools/install.sh" install --recomp "$recomp14" --data "$data14" \
+        --release-dir "$work/dist" 2>&1); then
+    printf '%s\n' "$out"
+    fail "install without a hero save failed"
+fi
+check_installed "$recomp14"
+printf '%s\n' "$out" | grep -qF "Cannot set up the online server without a hero save" || \
+    fail "install without a hero did not explain the server setup"
+[ ! -e "$work/server-setup.args" ] || fail "install ran server setup without a hero save"
+[ ! -e "$data14/build-server" ] || fail "install made build-server without a hero save"
+profile14="$data14/saves/44330000000000000000000000000001"
+mkdir -p "$profile14/heroes"
+: > "$profile14/prefs.dat"
+: > "$profile14/heroes/hero.dat"
+if ! out=$(bash "$root/tools/install.sh" repair --recomp "$recomp14" --data "$data14" 2>&1); then
+    printf '%s\n' "$out"
+    fail "repair with a hero save failed"
+fi
+[ -f "$work/server-setup.args" ] || fail "repair did not run NSD3Recomp server setup"
+grep -qxF -- "--prepare" "$work/server-setup.args" || fail "server setup is missing --prepare"
+grep -qxF -- "--server" "$work/server-setup.args" || fail "server setup is missing --server"
+grep -qxF -- "--data=$data14" "$work/server-setup.args" || \
+    fail "server setup got the wrong data folder"
+printf '%s\n' "$out" | grep -qF "Online host/join server setup is ready." || \
+    fail "repair did not report the server setup ready"
+[ -f "$data14/build-server/d3" ] && [ -f "$data14/built-server.txt" ] && \
+    [ -d "$data14/server-save" ] || fail "server setup files are incomplete"
+ok "installer runs NSD3Recomp --prepare --server when a hero save exists"
+
 if command -v pwsh >/dev/null 2>&1; then
     D3RPC_INSTALL_PS1="$root/tools/install.ps1" pwsh -NoProfile -NonInteractive -Command \
         '$t = $null; $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($env:D3RPC_INSTALL_PS1, [ref]$t, [ref]$e); if ($e -and $e.Count) { $e | ForEach-Object { [Console]::Error.WriteLine($_.Message) }; exit 1 }' \
