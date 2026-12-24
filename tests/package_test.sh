@@ -259,6 +259,7 @@ assets_dir = os.path.join(root, "assets")
 assets_zip = os.path.join(dist, "D3RPC-assets.zip")
 want_assets = ["README.txt", "NOTICE.txt", "game.webp", "game-1024.webp", "difficulty-sheet.webp"]
 want_assets += ["act%d.webp" % i for i in range(1, 6)]
+want_assets += ["rift.webp"]
 want_assets += ["diff_%s.webp" % name for name in ("normal", "hard", "expert", "master")]
 want_assets += ["diff_torment%d.webp" % i for i in range(1, 17)]
 if os.path.isfile(os.path.join(assets_dir, "diff_normal.webp")):

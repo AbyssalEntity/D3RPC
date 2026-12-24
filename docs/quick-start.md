@@ -77,7 +77,8 @@ TROUBLESHOOTING
 
 LICENSE
   D3RPC is GPL-3.0-or-later; see LICENSE for the full text. It includes
-  modified NSD3Recomp source files under the same license. The pictures come
-  from the owner's own copy of the game, are not covered by the GPL, and must
-  not be sold; see NOTICE.txt for the picture terms. To request removal of a
-  picture, open an issue in the repository.
+  modified NSD3Recomp source files under the same license. The pictures are
+  cut from screens of Diablo III or from official Blizzard Diablo III
+  screenshots. They are not covered by the GPL and must not be sold; see
+  NOTICE.txt for the picture terms. To request removal of a picture, open an
+  issue in the repository.

@@ -419,9 +419,10 @@ D3RPC is **GPL-3.0-or-later**. Modified NSD3Recomp files stay under that
 license and keep their notices; see [LICENSE](../LICENSE). The bot source in `bot/`
 is GPL-3.0-or-later too; its deploy zip includes the bot's LICENSE and NOTICE.txt.
 
-The pictures are from the owner's own copy of the game. They are not covered by
-the GPL; do not sell them. See [NOTICE.txt](../NOTICE.txt). The drop-in zips
-include both files; the assets zip includes NOTICE.txt.
+The pictures are cut from screens of Diablo III or from official Blizzard
+Diablo III screenshots. They are not covered by the GPL; do not sell them. See
+[NOTICE.txt](../NOTICE.txt). The drop-in zips include both files; the assets zip
+includes NOTICE.txt.
 
 - [Releases](https://github.com/AbyssalEntity/D3RPC/releases)
 - [Support](SUPPORT.md)

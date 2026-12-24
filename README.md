@@ -141,7 +141,7 @@ checks, see [contributing](docs/CONTRIBUTING.md).
 D3RPC is **GPL-3.0-or-later**. Modified NSD3Recomp source files stay under that
 license and keep their notices. See [LICENSE](LICENSE) for the full text.
 
-The pictures are from the owner's own copy of the game. They are not covered by
-the GPL; do not sell them. See [NOTICE.txt](NOTICE.txt). Both drop-in zips
-include both files; the assets zip includes NOTICE.txt. To request removal of a
-picture, open an issue.
+The pictures are cut from screens of Diablo III or from official Blizzard
+Diablo III screenshots. They are not covered by the GPL; do not sell them. See
+[NOTICE.txt](NOTICE.txt). Both drop-in zips include both files; the assets zip
+includes NOTICE.txt. To request removal of a picture, open an issue.

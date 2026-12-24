@@ -23,6 +23,7 @@ TO USE THEM ON YOUR OWN APPLICATION
        ...
        diff_torment16.webp    -> diff_torment16     (Torment XVI)
        act1.webp ... act5.webp -> act1 ... act5      (only if discord_act_images = 1)
+       rift.webp              -> rift                 (only if discord_act_images = 1)
   3. General Information -> App Icon: upload game-1024.webp, then Save Changes.
      That is the icon beside your name in voice channels.
   4. Put the new application's id in discord_app in saves/mods.txt.
@@ -31,8 +32,8 @@ TO USE THEM ON YOUR OWN APPLICATION
 
 LICENSE AND OWNERSHIP
   These pictures are not covered by the GPL. They are cut from screens of the
-  owner's own copy of the game, for their own profile and for anyone playing the
-  same game. Diablo III and its art are property of Blizzard Entertainment. Do
-  not sell the pictures. To request removal of a picture, open an issue at
-  https://github.com/AbyssalEntity/D3RPC/issues.
+  game or from official Blizzard Diablo III screenshots, for their own profile
+  and for anyone playing the same game. Diablo III and its art are property of
+  Blizzard Entertainment. Do not sell the pictures. To request removal of a
+  picture, open an issue at https://github.com/AbyssalEntity/D3RPC/issues.
   See NOTICE.txt in this zip (or at the repository root).

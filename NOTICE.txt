@@ -19,11 +19,11 @@ Pictures (assets/)
 ------------------
 
 The pictures in assets/ are not covered by the GPL. They are cut from screens
-of the author's own copy of Diablo III for their own Discord profile and for
-anyone playing the same game. They are not game data and are not needed to
-play. Diablo III and its art are property of Blizzard Entertainment. Do not
-sell the pictures. To request removal of a picture, open an issue at
-https://github.com/AbyssalEntity/D3RPC/issues.
+of Diablo III or from official Blizzard Diablo III screenshots, for their own
+Discord profile and for anyone playing the same game. They are not game data
+and are not needed to play. Diablo III and its art are property of Blizzard
+Entertainment. Do not sell the pictures. To request removal of a picture, open
+an issue at https://github.com/AbyssalEntity/D3RPC/issues.
 
 This notice is in D3RPC-linux.zip, D3RPC-windows.zip and D3RPC-assets.zip.
 The board bot in bot/ is GPL-3.0-or-later too; its deploy zip includes
