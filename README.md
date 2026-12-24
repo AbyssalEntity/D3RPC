@@ -9,9 +9,9 @@ Entertainment. This repository does not include game files. You need your own
 copy of the game.
 
 D3RPC changes what Discord shows on your profile while the game runs, and adds
-optional online server host/join menus. Nothing else: no items, no cheats, no
-levels, no settings, no save files. With Discord closed, the game and the
-host/join menus play as before.
+optional online server host/join menus that connect players on the same version.
+Nothing else: no items, no cheats, no levels, no settings, no save files. With
+Discord closed, the game and the host/join menus play as before.
 
 ## On this page
 
@@ -103,9 +103,9 @@ The [install guide](docs/install.md) has the full guide:
 - [The sheet for the bot](docs/install.md#the-sheet-for-the-bot): optional stats,
   gear, skills and session data for the board bot.
 - [Host join codes](docs/install.md#host-join-codes): the Network Settings host
-  and join menus, server setup, and board bot join codes. All players need the
-  same D3RPC and NSD3Recomp version and the same PS4/Switch data kind; older
-  versions do not get updates.
+  and join menus connect players on the same D3RPC and NSD3Recomp version, plus
+  server setup and board bot join codes. All players also need the same
+  PS4/Switch data kind; older versions do not get updates.
 - [Buttons on the card](docs/install.md#buttons-on-the-card): up to two links
   under the Discord card.
 - [Helper tools](docs/install.md#helper-tools): check, doctor, settings and

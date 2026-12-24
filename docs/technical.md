@@ -13,10 +13,11 @@ In short, D3RPC has five parts:
 - The **optional sheet** sends extra data over HTTPS to the D3RPC board bot,
   and only when the player sets the matching lines in `mods.txt`.
 - The **online server host/join** part adds the Network Settings host and join
-  menus, starts the headless server copy as a hidden child process, and adds
-  UPnP port mapping and protocol 4 encryption/relay to the local network code.
-  All players need the same D3RPC and NSD3Recomp version and the same game data
-  kind (PS4 or Switch); older versions do not get updates.
+  menus that connect players on the same version. It starts the headless server
+  copy as a hidden child process and adds UPnP port mapping and protocol 4
+  encryption/relay for the connection. All players need the same D3RPC and
+  NSD3Recomp version and the same game data kind (PS4 or Switch); older
+  versions do not get updates.
 - The **updater** follows new NSD3Recomp releases, syncs the drop, runs the checks
   and publishes a new D3RPC release.
 
@@ -65,7 +66,7 @@ mod's edit conflict with an anchor or a recorded hash, it stops and changes no f
 | `src/mods/d3rpc_presence.inc` | reads the area, act, class, level, Paragon, experience, party and difficulty from the game; builds the sheet |
 | `src/mods/d3rpc_version.h` | generated from `VERSION`; the D3RPC version shown at the top of Mods > D3RPC |
 | `src/host/server_control.cpp`, `.h` | starts the headless server source in the platform build |
-| `src/host/server_host.cpp`, `.h` | host/join child process control, server details and local join check |
+| `src/host/server_host.cpp`, `.h` | host/join child process control, server details and join check on this PC |
 | `src/mods/online_menu_host.inc` | Network Settings rows for hosting, server details, stopping and joining |
 | `src/mods/host_session.h` | the host-session client API: start, stop, heartbeat, join, configured, active and poll |
 | `src/mods/host_session.cpp` | the host-session client: signs host routes with `host_key` and posts them through `sheet_post.h` |
@@ -228,9 +229,10 @@ system HTTP library. The address must be `https://`, except `http://` for
 ## Host join codes
 
 The host/join part is wired into NSD3Recomp v0.4.77 Network Settings
-(`D3_MOD_ONLINE_MENU` and `D3_MOD_HOST_SERVER`, on by default). **Host online
-server** checks `<data>/build-server/d3`, `<data>/built-server.txt` and
-`<data>/server-save`, then starts the headless server as a hidden child with
+(`D3_MOD_ONLINE_MENU` and `D3_MOD_HOST_SERVER`, on by default) and connects
+players on the same version. **Host online server** checks
+`<data>/build-server/d3`, `<data>/built-server.txt` and `<data>/server-save`,
+then starts the headless server as a hidden child with
 `D3_HEADLESS_HOST=ON`, `D3_SAVE_DIR=<data>/server-save`, protocol 4 and the
 server name and passcode. It reads the child's `ldn:` lines for the join port,
 key, fingerprint and router result. **Server details**, **Stop online server**,

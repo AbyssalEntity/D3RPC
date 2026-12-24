@@ -258,10 +258,11 @@ The sheet endpoint: how gear reaches the bot
 Host join codes: /host and /join
   The bot includes the /host and /join commands and the host routes. D3RPC
   adds Host online server and Join with bot code to NSD3Recomp v0.4.77 Network
-  Settings (protocol 4; all players need the same D3RPC and NSD3Recomp version
-  and the same PS4/Switch data kind). Set host_url and host_key in mods.txt and
-  match host_key to BOARD_HOST_KEY, different from sheet_key. Sessions and codes
-  stay in memory only, never in board_state.json; each session is sealed with
+  Settings to connect players on the same version (protocol 4; all players need
+  the same D3RPC and NSD3Recomp version and the same PS4/Switch data kind). Set
+  host_url and host_key in mods.txt and match host_key to BOARD_HOST_KEY,
+  different from sheet_key. Sessions and codes stay in memory only, never in
+  board_state.json; each session is sealed with
   ChaCha20-Poly1305 under host_key. A session ends after 120 seconds without a
   heartbeat (host_session in bot.txt or BOARD_HOST_SESSION on the host; minimum
   90). A host join code lasts 300 seconds; a guest game code lasts 120 seconds

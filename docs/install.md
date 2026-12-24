@@ -2,9 +2,9 @@
 
 D3RPC is a custom Discord Rich Presence drop-in for **Diablo III** on
 **NSD3Recomp**. It changes what Discord shows on your profile while the game
-runs, and adds optional online server host/join menus. It does not change
-items, cheats, levels or save files. With Discord closed, the game and the
-host/join menus play as before.
+runs, and adds optional online server host/join menus that connect players on
+the same version. It does not change items, cheats, levels or save files. With
+Discord closed, the game and the host/join menus play as before.
 
 - [Project overview](../README.md)
 - [How D3RPC works](technical.md)
@@ -324,6 +324,7 @@ The installer rebuilds `build-server` when it exists and prints a reminder if th
 server setup is missing. The server asks once for a server name and passcode and
 uses UPnP to open TCP 41750 and UDP 41758; if UPnP is unavailable, forward those
 ports by hand. Traffic uses protocol 4, encrypted and relayed through the server.
+The host/join menus connect players on the same version.
 
 **All players must use the same D3RPC version, the same NSD3Recomp version and
 the same game data kind (PS4 or Switch).** Older versions do not get the host/join
