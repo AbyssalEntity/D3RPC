@@ -13,9 +13,6 @@ optional online server host/join menus. Nothing else: no items, no cheats, no
 levels, no settings, no save files. With Discord closed, the game and the
 host/join menus play as before.
 
-**Will it get me banned?** D3RPC reads game state, sets your Discord profile
-card, and adds the host/join menus. It does not change items, saves or gameplay.
-
 ## On this page
 
 - [What it shows](#what-it-shows)
