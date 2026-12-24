@@ -1,0 +1,3 @@
+// D3RPC-BEGIN:ldn-close-reset
+    g_outsideDataPort = 0;
+// D3RPC-END:ldn-close-reset

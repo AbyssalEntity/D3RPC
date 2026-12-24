@@ -1,0 +1,4 @@
+// D3RPC-BEGIN:ldn-prologue-enable
+#endif
+const char kPrologue[] = "D3LN online 2";
+// D3RPC-END:ldn-prologue-enable

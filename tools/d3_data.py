@@ -45,19 +45,39 @@ def mods_file(folder):
     return os.path.join(os.path.abspath(folder), "saves", "mods.txt")
 
 
-def build_folders(folder):
-    """Return the build folders to rebuild for this data folder."""
+def server_build_folders(folder):
+    """Return the server build folders that are present for this data folder."""
     folder = os.path.abspath(folder)
     root = recomp_launcher_root(folder)
+    found = []
     if root:
-        found = []
+        for kind in RECOMP_GAMES:
+            build = os.path.join(root, kind, "build-server")
+            if os.path.isdir(build) and build not in found:
+                found.append(build)
+    else:
+        build = os.path.join(folder, "build-server")
+        if os.path.isdir(build):
+            found.append(build)
+    return found
+
+
+def build_folders(folder):
+    """Return the game and server build folders to rebuild for this data folder."""
+    folder = os.path.abspath(folder)
+    root = recomp_launcher_root(folder)
+    builds = []
+    if root:
         for kind in RECOMP_GAMES:
             build = os.path.join(root, kind, "build")
             if any(os.path.exists(os.path.join(build, name)) for name in BUILD_MARKERS):
-                found.append(build)
-        if found:
-            return found
-    return [os.path.join(folder, "build")]
+                builds.append(build)
+    if not builds:
+        builds = [os.path.join(folder, "build")]
+    for build in server_build_folders(folder):
+        if build not in builds:
+            builds.append(build)
+    return builds
 
 
 def has_setup_build(folder):

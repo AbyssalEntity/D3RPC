@@ -1,0 +1,8 @@
+// D3RPC-BEGIN:online-start
+#ifdef D3_MOD_HOST_SERVER
+    case KIND_HOST_SERVER:
+    case KIND_HOST_JOIN:
+        StartHostAction();
+        break;
+#endif
+// D3RPC-END:online-start

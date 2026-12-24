@@ -1,0 +1,5 @@
+// D3RPC-BEGIN:online-flow
+#ifdef D3_MOD_HOST_SERVER
+    int pendingHostAction = 0;
+#endif
+// D3RPC-END:online-flow

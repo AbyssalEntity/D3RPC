@@ -1,0 +1,3 @@
+// D3RPC-BEGIN:ldn-put-peers
+    w.Put16(g_outsideDataPort ? g_outsideDataPort : g_dataPort);
+// D3RPC-END:ldn-put-peers

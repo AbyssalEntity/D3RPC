@@ -1,0 +1,3 @@
+// D3RPC-BEGIN:main-server-control-include
+#include "server_control.h"
+// D3RPC-END:main-server-control-include

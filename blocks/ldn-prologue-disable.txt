@@ -1,0 +1,3 @@
+// D3RPC-BEGIN:ldn-prologue-disable
+#if 0
+// D3RPC-END:ldn-prologue-disable

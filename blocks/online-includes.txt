@@ -1,0 +1,6 @@
+// D3RPC-BEGIN:online-includes
+#ifdef D3_MOD_HOST_SERVER
+#include "host_session.h"
+#include "server_host.h"
+#endif
+// D3RPC-END:online-includes

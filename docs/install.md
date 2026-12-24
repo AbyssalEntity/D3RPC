@@ -2,8 +2,9 @@
 
 D3RPC is a custom Discord Rich Presence drop-in for **Diablo III** on
 **NSD3Recomp**. It changes what Discord shows on your profile while the game
-runs. It does not change items, cheats, levels, settings or save files. With
-Discord closed, the game plays as before.
+runs, and adds optional online server host/join menus. It does not change
+items, cheats, levels or save files. With Discord closed, the game and the
+host/join menus play as before.
 
 - [Project overview](../README.md)
 - [How D3RPC works](technical.md)
@@ -41,6 +42,7 @@ Discord closed, the game plays as before.
 4. **About 40 GB free** for the setup, plus the build.
 5. **Discord** open and signed in on the same computer.
 
+To host an online server, also run the NSD3Recomp server setup (`--prepare --server`); see [Host join codes](#host-join-codes).
 Finish the NSD3Recomp setup first. You do not need to start the game or load a
 hero. If setup does not work, fix it first; D3RPC cannot make a broken install
 work. A PS4 setup makes `<data folder>/saves`; a Switch setup may not. The
@@ -110,8 +112,8 @@ download `tools/install.ps1` and run it directly, or download
 `<data>/d3rpc-installer/` and never changes save files.
 
 - `install --dry-run` / `-DryRun`: show changes without writing files.
-- `--no-build` / `-NoBuild`: skip the rebuild. Rebuild target `d3` before you
-  start the game.
+- `--no-build` / `-NoBuild`: skip the rebuild. Rebuild target `d3` in the game
+  build and, when present, the server build before you start the game.
 - `--version TAG` / `-Version TAG`: pin a release tag instead of `latest`.
   With `latest`, a version mismatch selects the newest D3RPC release for your
   NSD3Recomp version.
@@ -197,15 +199,20 @@ changing any file if a hook point is missing or changed.
 #### Step 4: Rebuild only the changed files
 
 The installer runs `cmake --build <data folder>/build --target d3` with the
-NSD3Recomp toolchain. In a RecompLauncher install, the game data folder is
-`recompdata/ps4` or `recompdata/switch`; the installer rebuilds each of those
+NSD3Recomp toolchain. When `<data folder>/build-server` exists (the online
+server setup), it also runs `cmake --build <data folder>/build-server --target d3`.
+In a RecompLauncher install, the game data folder is `recompdata/ps4` or
+`recompdata/switch`; the installer rebuilds each of those builds and server
 builds that exists. It compiles only changed files and links `d3` again.
 
 If you ran the overlay by hand or used `--no-build`, run that command yourself
 with the NSD3Recomp toolchain on `PATH` as the installer sets it (CMake, Ninja,
 compiler and helper folders). If you built NSD3Recomp yourself, rebuild your
 own build folder. The release launchers have no `--rebuild` option. If
-`<data folder>/build/CMakeCache.txt` is missing, finish setup first.
+`<data folder>/build/CMakeCache.txt` is missing, finish setup first. For the
+online server, run `./NSD3Recomp.sh --prepare --server --data=<data folder>`
+(after a hero exists), then run the installer `repair`; the installer prints a
+reminder if `build-server` or `server-save` is missing.
 
 #### Step 5: Check the settings
 
@@ -225,10 +232,10 @@ the Discord developer page only for your own application.
 
 ## Settings
 
-The in-game **Mods > D3RPC** page changes Discord presence, Private presence,
+The top of the in-game **Mods > D3RPC** page shows a version line with the D3RPC
+build and NSD3Recomp version. The page changes Discord presence, Private presence,
 Hide in menus, ACT and Rift images, Large picture, Difficulty language, Board
-sheet, Server invites and Send passcode. Server invites and Send passcode are
-reserved for the host join code menu, which NSD3Recomp v0.4.74 does not have.
+sheet, Server invites and Send passcode.
 The sheet address and key, buttons and `discord_app` stay in the game's
 `mods.txt` (`saves/mods.txt` in the game data folder; with RecompLauncher, the
 shared `recompdata/mods.txt`).
@@ -301,26 +308,43 @@ sheet for five minutes. Missing either line sends nothing. The sheet needs
 
 ### Host join codes
 
-Host join codes are reserved. The mod includes the host-session client, and
-the board bot has `/host` and `/join`. NSD3Recomp v0.4.74 has no Network
-Settings server-host or bot-join menu hooks, so these settings do not start a
-session in the game yet. A `/join` game code cannot be entered in the game.
-Keep these lines for a later NSD3Recomp build that has those menus.
+D3RPC adds online server host and join menus to NSD3Recomp **Network Settings**
+(NSD3Recomp v0.4.77 and later): **Host online server**, **Server details**,
+**Stop online server**, **Join this server on this PC** and **Join with bot code**.
+The server is a headless copy of the game in `<data folder>/build-server`; its
+saves and name/passcode are in `<data folder>/server-save`. After the normal
+NSD3Recomp setup and a hero save, make the server setup with:
+
+```sh
+./NSD3Recomp.sh --prepare --server --data=<data folder>
+```
+
+On Windows use the release's Host Server shortcut or `NSD3Recomp.exe --prepare --server`.
+The installer rebuilds `build-server` when it exists and prints a reminder if the
+server setup is missing. The server asks once for a server name and passcode and
+uses UPnP to open TCP 41750 and UDP 41758; if UPnP is unavailable, forward those
+ports by hand. Traffic uses protocol 4, encrypted and relayed through the server.
+
+**All players must use the same D3RPC version, the same NSD3Recomp version and
+the same game data kind (PS4 or Switch).** Older versions do not get the host/join
+changes or updates, and cannot play with this version.
+
+The board bot's `/host` and `/join` commands use these `mods.txt` lines. Direct
+join by address and passcode works without `host_url` and `host_key`.
 
 | Line | Meaning |
 | --- | --- |
-| `host_url = https://...` | Reserved: the board bot's web address for host join codes. |
-| `host_key = ...` | Reserved: the host secret the bot checks (`BOARD_HOST_KEY`). It must be different from `sheet_key`. |
-| `host_invites = 1` | Reserved: `0` keeps the passcode off the bot and refuses guest joins. |
-| `host_passcode = 0` | Reserved: `1` also sends the server passcode to the bot. Off by default. |
+| `host_url = https://...` | The board bot's web address for host join codes. |
+| `host_key = ...` | The host secret the bot checks (`BOARD_HOST_KEY`). It must be different from `sheet_key`. |
+| `host_invites = 1` | `0` keeps the passcode off the bot and refuses guest joins. |
+| `host_passcode = 0` | `1` also sends the server passcode to the bot. Off by default. |
 
-When a game build has the menu hooks, host sessions and codes stay in memory
-only. A session ends after 120 seconds without a heartbeat; a host code lasts
-300 seconds; a guest game code lasts 120 seconds and works once. Set
-`BOARD_HOST_KEY` on the bot to the same word as `host_key`; it must differ from
-`sheet_key`. With `host_invites = 0`, the bot sends no passcode and refuses guest
-joins. With `host_passcode` off (default), the guest game asks for the passcode;
-`host_passcode = 1` sends it.
+Host sessions and codes stay in memory only. A session ends after 120 seconds
+without a heartbeat; a host code lasts 300 seconds; a guest game code lasts 120
+seconds and works once. Set `BOARD_HOST_KEY` on the bot to the same word as
+`host_key`; it must differ from `sheet_key`. With `host_invites = 0`, the bot
+sends no passcode and refuses guest joins. With `host_passcode` off (default),
+the guest game asks for the passcode; `host_passcode = 1` sends it.
 
 The mod sends a hashed owner tag, not your Discord user id. The bot never shows
 or logs passcodes, keys or tokens, and encrypts saved state; see the
@@ -405,6 +429,7 @@ remove any bot token or secret before you post it in an issue.
 | The card stops updating | Discord stayed open but stopped showing the card | Wait up to 15 minutes: the mod rechecks Discord and resends the card. If it still fails, check Activity Sharing below. |
 | The Windows zip on Linux | A Windows named pipe cannot reach a Linux Discord socket | Use `D3RPC-linux.zip`. |
 | The build fails | The drop files do not match your NSD3Recomp source | Use the installer with the newest release (or `repair`), then rebuild changed files. |
+| Host online server says the server is not set up | `build-server`, `server-save` or `built-server.txt` is missing | Run the NSD3Recomp `--prepare --server` setup after a hero exists, then run the installer `repair` (or rebuild `build-server` target `d3`). |
 | `/player` shows no gear | `sheet_url` or `sheet_key` is missing or wrong, `sheet_enabled = 0`, or the mod has no Discord user id | Set both sheet lines and keep `sheet_enabled` on; `sheet_url` must use `https://` (except localhost). The log says `sheet: sheet is off` when a line is missing, `sheet: sheet is off (sheet_enabled is 0 in mods.txt)` when turned off, and `sheet: posted the sheet (HTTP 200)` on success. HTTP 403 means the key or signature does not match `BOARD_SHEET_KEY`. |
 | The bot cannot see a card | Discord activity sharing is off for the server | In Discord, open User Settings -> Activity Sharing, turn on "Share my activity", and use "Friends & All Servers". In a large server, also check the server's Privacy Settings -> Activity Status. |
 | A button does not show | The line is not `Label \| https://url`, or the URL is not HTTPS | Fix the line in `mods.txt`; a wrong line adds no button and logs one message. |

@@ -1,0 +1,7 @@
+// D3RPC-BEGIN:ldn-read-peers-outside
+    const uint16_t outsideDataPort = r.Get16();
+    if (outsideDataPort == 0)
+    {
+        return false;
+    }
+// D3RPC-END:ldn-read-peers-outside

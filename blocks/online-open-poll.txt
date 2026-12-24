@@ -1,0 +1,5 @@
+// D3RPC-BEGIN:online-open-poll
+#ifdef D3_MOD_HOST_SERVER
+    D3HostServerPoll();
+#endif
+// D3RPC-END:online-open-poll

@@ -256,29 +256,27 @@ The sheet endpoint: how gear reaches the bot
   Discord running for the user id.
 
 Host join codes: /host and /join
-  The bot includes the /host and /join commands and the host routes, but
-  NSD3Recomp v0.4.74 has no Host online server or Join with bot code menu and
-  no host-session call sites. A game on that release cannot start a host
-  session, so host_url, host_key, host_invites and host_passcode have no
-  effect until a game build wires those menus. The rules below apply when a
-  game build has those hooks: host_key matches BOARD_HOST_KEY and differs from
-  sheet_key. Sessions and codes stay in memory only, never in board_state.json;
-  each session is sealed with ChaCha20-Poly1305 under host_key. A session ends
-  after 120 seconds without a heartbeat (host_session in bot.txt or
-  BOARD_HOST_SESSION on the host; minimum 90). A host join code lasts 300
-  seconds; a guest game code lasts 120 seconds and works once. Host join
-  replies include Cache-Control: no-store. See docs/technical.md for owner
-  tags, signing and routes.
+  The bot includes the /host and /join commands and the host routes. D3RPC
+  adds Host online server and Join with bot code to NSD3Recomp v0.4.77 Network
+  Settings (protocol 4; all players need the same D3RPC and NSD3Recomp version
+  and the same PS4/Switch data kind). Set host_url and host_key in mods.txt and
+  match host_key to BOARD_HOST_KEY, different from sheet_key. Sessions and codes
+  stay in memory only, never in board_state.json; each session is sealed with
+  ChaCha20-Poly1305 under host_key. A session ends after 120 seconds without a
+  heartbeat (host_session in bot.txt or BOARD_HOST_SESSION on the host; minimum
+  90). A host join code lasts 300 seconds; a guest game code lasts 120 seconds
+  and works once. Host join replies include Cache-Control: no-store. See
+  docs/technical.md for owner tags, signing and routes.
 
   /join code:<host code> is private to the person who asked. It shows the
   server name, fingerprint and one-time game code, never the passcode, and
-  never posts in a channel or sends a DM. With host_invites = 0, the server
-  sends no passcode and guest join is refused. The passcode is off by default:
-  set both host_passcode = 1 and BOARD_HOST_PASSCODE = 1 to send and return it;
-  otherwise the bot stores none, omits it from /host/join, and the guest game
-  asks for it. The current game cannot open the Join with bot code menu yet;
-  /join says so in its reply. The bot logs host sessions by id and action only,
-  never names, owner tags, raw ids, passcodes, keys or tokens.
+  never posts in a channel or sends a DM. Enter that game code under Network
+  Settings -> Join with bot code. With host_invites = 0, the server sends no
+  passcode and guest join is refused. The passcode is off by default: set both
+  host_passcode = 1 and BOARD_HOST_PASSCODE = 1 to send and return it; otherwise
+  the bot stores none, omits it from /host/join, and the guest game asks for it.
+  The bot logs host sessions by id and action only, never names, owner tags,
+  raw ids, passcodes, keys or tokens.
 
 Run it on this computer
   1  Applications -> your app -> Bot -> Reset Token -> Copy. Keep it private.
@@ -458,7 +456,8 @@ Deploy checklist
        /diagnose, /lfg, /host and /join work as listed above. /forget-me warns;
        confirm: true deletes sheet, totals, ranks, /lfg request and host share,
        then hides you. /join answers privately with server name, fingerprint and
-       game code, no passcode, and says the game menu is not in this release yet.
+       game code, no passcode, and tells the guest to use Network Settings ->
+       Join with bot code.
 
   If something is wrong
    11  A filter misses a player: run /presence and read the card line under

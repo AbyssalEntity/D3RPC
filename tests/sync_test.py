@@ -212,6 +212,9 @@ class SyncCommandTests(unittest.TestCase):
               "}\n")
         for rel, lines in by_path.items():
             write(tree, rel, "\n".join(lines) + "\n")
+        cmake = tree / "CMakeLists.txt"
+        text = cmake.read_text(encoding="utf-8") if cmake.is_file() else ""
+        write(tree, "CMakeLists.txt", "set(PLATFORM src/host/zar.cpp src/host/discord.cpp)\n" + text)
 
     def run_sync(self, *args):
         return subprocess.run(
@@ -234,6 +237,11 @@ class SyncCommandTests(unittest.TestCase):
             self.assertTrue((out / "src/host/d3rpc_discord.inc").is_file())
             self.assertTrue((out / "src/mods/d3rpc_options.h").is_file())
             self.assertTrue((out / "src/mods/d3rpc_presence.inc").is_file())
+            self.assertEqual(
+                (out / "src/mods/d3rpc_version.h").read_text(encoding="utf-8"),
+                sync.version_header_text((ROOT / "VERSION").read_text(encoding="utf-8").strip()))
+            self.assertTrue((out / "src/mods/server_host.cpp").is_file())
+            self.assertTrue((out / "src/nn/ldn/portmap.cpp").is_file())
             self.assertTrue((out / "src/host/d3rpc_mod_settings.inc").is_file())
             self.assertTrue((out / "src/host/d3rpc_settings.h").is_file())
             self.assertIn('#include "d3rpc_settings.h"',

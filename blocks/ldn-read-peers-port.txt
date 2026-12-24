@@ -1,0 +1,3 @@
+// D3RPC-BEGIN:ldn-read-peers-port
+    peers[0].port = outsideDataPort;
+// D3RPC-END:ldn-read-peers-port

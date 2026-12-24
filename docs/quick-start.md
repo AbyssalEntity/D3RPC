@@ -6,10 +6,10 @@ sponsored by Blizzard Entertainment. Diablo III and its art belong to Blizzard
 Entertainment. This package does not include game files. You need your own copy
 of the game.
 
-D3RPC changes only what Discord shows while the game runs. It only reads game
-state and sets your Discord profile card. It does not change items, cheats,
-levels, settings, saves, gameplay or network play. With Discord closed, the
-game plays as before.
+D3RPC changes what Discord shows while the game runs and adds optional online
+server host/join menus. It reads game state, sets your Discord profile card and
+adds the host/join menus. It does not change items, cheats, levels, settings or
+saves. With Discord closed, the game and the host/join menus play as before.
 
 CONTENTS
   What is in this zip
@@ -60,10 +60,15 @@ QUICK START
   4. Start the game, load a hero and enter a world.
 
 SETTINGS AND HELP
-  The main settings are on the in-game Mods > D3RPC page. The Discord
-  application 962491557716566056 already holds every picture; D3RPC-assets.zip
-  is only for your own application. The optional board bot source is in bot/;
-  build it with bot/build.sh.
+  The main settings are on the in-game Mods > D3RPC page. Its top line shows
+  the D3RPC and NSD3Recomp versions. For online host/join, use Network Settings
+  (NSD3Recomp v0.4.77 server setup needed); all players need the same D3RPC and
+  NSD3Recomp version and same PS4/Switch data kind. Older versions do not get
+  updates. See:
+  https://github.com/AbyssalEntity/D3RPC/blob/main/docs/install.md#host-join-codes
+  The Discord application 962491557716566056 already holds every picture;
+  D3RPC-assets.zip is only for your own application. The optional board bot
+  source is in bot/; build it with bot/build.sh.
 
   Install, settings, the bot sheet, buttons and picture keys:
   https://github.com/AbyssalEntity/D3RPC/blob/main/docs/install.md

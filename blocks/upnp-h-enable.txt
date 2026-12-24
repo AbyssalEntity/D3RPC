@@ -1,0 +1,4 @@
+// D3RPC-BEGIN:upnp-h-enable
+#endif
+#include "upnp_network_api.inc"
+// D3RPC-END:upnp-h-enable

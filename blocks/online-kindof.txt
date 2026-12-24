@@ -1,0 +1,23 @@
+// D3RPC-BEGIN:online-kindof
+#ifdef D3_MOD_HOST_SERVER
+    {
+        D3HostServerInfo info;
+        memset(&info, 0, sizeof info);
+        D3HostServerStatus(&info);
+        const int base = n + (n > 0 ? 2 : 1);
+        const int rows = HostRows(info.state);
+        if (index >= base && index < base + rows)
+        {
+            if (info.state == D3_HOST_SERVER_READY)
+            {
+                return index < base + 2 ? KIND_HOST_SERVER : KIND_HOST_JOIN;
+            }
+            return index == base ? KIND_HOST_SERVER : KIND_HOST_JOIN;
+        }
+        if (index >= base + rows)
+        {
+            index -= rows;
+        }
+    }
+#endif
+// D3RPC-END:online-kindof

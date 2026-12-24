@@ -1,0 +1,9 @@
+// D3RPC-BEGIN:online-accept
+#ifdef D3_MOD_HOST_SERVER
+    g.pendingHostAction = HOST_ACTION_NONE;
+    if (kind == KIND_HOST_SERVER || kind == KIND_HOST_JOIN)
+    {
+        g.pendingHostAction = HostActionAt(index);
+    }
+#endif
+// D3RPC-END:online-accept

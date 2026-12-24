@@ -2,7 +2,9 @@
 import datetime
 import hashlib
 import importlib.util
+import json
 import pathlib
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -339,13 +341,38 @@ class VerifyReleaseTests(unittest.TestCase):
         self.assertTrue(any("asset names" in p for p in problems), problems)
         self.assertFalse(updater.is_release_complete(gh, release, "0.4.66-4")[0])
 
+class VersionMarkTests(unittest.TestCase):
+    def test_set_version_updates_header_and_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            header = root / updater.VERSION_HEADER
+            header.parent.mkdir(parents=True)
+            header.write_text(updater.version_header_text("0.4.77-3"), encoding="utf-8")
+            manifest = {
+                "format": 1,
+                "release": "0.4.77-3",
+                "add": [{"path": updater.VERSION_HEADER,
+                         "sha256": "old"}],
+                "block": [], "anchor": [], "setting": [],
+            }
+            patches = root / "PATCHES.json"
+            patches.write_text(json.dumps(manifest), encoding="utf-8")
+            updater.set_version(root, "0.4.77-4")
+            self.assertEqual((root / "VERSION").read_text(encoding="utf-8"), "0.4.77-4\n")
+            text = header.read_text(encoding="utf-8")
+            self.assertEqual(text, updater.version_header_text("0.4.77-4"))
+            data = json.loads(patches.read_text(encoding="utf-8"))
+            self.assertEqual(data["release"], "0.4.77-4")
+            self.assertEqual(data["add"][0]["sha256"],
+                             hashlib.sha256(text.encode("utf-8")).hexdigest())
+
 class ReleasePathsTests(unittest.TestCase):
     def test_tools_and_installers_are_release_paths(self):
         for rel in ("tools/d3rpc.py", "tools/windows", "tools/install.sh", "tools/install.ps1", "tools/install.cmd"):
             self.assertIn(rel, updater.RELEASE_PATHS)
 
     def test_package_tools_are_release_paths(self):
-        for rel in ("tools/package.sh", "tools/make-zip.py"):
+        for rel in ("tools/package.sh", "tools/make-zip.py", "tools/network_manifest.py"):
             self.assertIn(rel, updater.RELEASE_PATHS)
         for rel in ("docs/quick-start.md", "docs/assets.md"):
             self.assertIn(rel, updater.RELEASE_PATHS)

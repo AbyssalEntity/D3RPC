@@ -1456,8 +1456,8 @@ async def host_checks():
     check("join command: creates one guest code", len(guest_codes), 1)
     guest = guest_codes[0]
     check("join command: guest code in reply", guest in content, True)
-    check("join command: says the game menu is not in this release yet",
-          "NSD3Recomp v0.4.74" in content, True)
+    check("join command: says where to enter the game code",
+          "Join with bot code" in content, True)
     session2 = Session()
     await dispatch(session2, "", interaction("host", [], user="123456789012345678"),
                    {}, {}, APP, host_state=state)

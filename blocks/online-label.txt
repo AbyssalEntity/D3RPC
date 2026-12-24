@@ -1,0 +1,38 @@
+// D3RPC-BEGIN:online-label
+#ifdef D3_MOD_HOST_SERVER
+    case KIND_HOST_SERVER:
+    {
+        D3HostServerInfo info;
+        memset(&info, 0, sizeof info);
+        D3HostServerStatus(&info);
+        const int base = HostBase((int)g_list.size());
+        if (info.state == D3_HOST_SERVER_READY)
+        {
+            sText = index == base ? "Server details" : "Stop online server";
+        }
+        else if (info.state == D3_HOST_SERVER_STARTING)
+        {
+            sText = "Starting online server";
+        }
+        else if (info.state == D3_HOST_SERVER_STOPPING)
+        {
+            sText = "Stopping online server";
+        }
+        else
+        {
+            sText = "Host online server";
+        }
+        break;
+    }
+    case KIND_HOST_JOIN:
+    {
+        D3HostServerInfo info;
+        memset(&info, 0, sizeof info);
+        D3HostServerStatus(&info);
+        const int base = HostBase((int)g_list.size());
+        sText = (info.state == D3_HOST_SERVER_READY && index == base + 2) ? "Join this server on this PC"
+                                                                          : "Join with bot code";
+        break;
+    }
+#endif
+// D3RPC-END:online-label

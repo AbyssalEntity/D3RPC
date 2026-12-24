@@ -1,0 +1,3 @@
+// D3RPC-BEGIN:ldn-create-outside-port
+    g_outsideDataPort = g_dataPort;
+// D3RPC-END:ldn-create-outside-port

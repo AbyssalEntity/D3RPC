@@ -7,12 +7,23 @@
       "src/recomp/src/host/d3rpc_mod_settings.inc",
       "src/recomp/src/host/d3rpc_settings.h",
       "src/recomp/src/host/presence_activity.h",
+      "src/recomp/src/host/server_control.cpp",
+      "src/recomp/src/host/server_control.h",
       "src/recomp/src/host/sheet_json.h",
       "src/recomp/src/host/sheet_post.h",
       "src/recomp/src/mods/d3rpc_options.h",
       "src/recomp/src/mods/d3rpc_presence.inc",
+      "src/recomp/src/mods/d3rpc_version.h",
       "src/recomp/src/mods/host_session.cpp",
-      "src/recomp/src/mods/host_session.h"
+      "src/recomp/src/mods/host_session.h",
+      "src/recomp/src/mods/online_menu_host.inc",
+      "src/recomp/src/mods/server_host.cpp",
+      "src/recomp/src/mods/server_host.h",
+      "src/recomp/src/nn/ldn/ldn_portmap.inc",
+      "src/recomp/src/nn/ldn/portmap.cpp",
+      "src/recomp/src/nn/ldn/portmap.h",
+      "src/recomp/src/nn/ldn/upnp_network.inc",
+      "src/recomp/src/nn/ldn/upnp_network_api.inc"
     ],
     "glue": [
       "host-session-cmake",
@@ -26,7 +37,49 @@
       "discord-disable",
       "discord-d3rpc",
       "mod-settings-disable",
-      "mod-settings-d3rpc"
+      "mod-settings-d3rpc",
+      "d3rpc-version-row",
+      "d3rpc-recomp-version-cmake",
+      "cmake-headless-define",
+      "cmake-headless-source",
+      "decomp-host-server",
+      "ldn-close-reset",
+      "ldn-close-stop",
+      "ldn-create-outside-port",
+      "ldn-destroy-stop-disable",
+      "ldn-destroy-stop-enable",
+      "ldn-include-portmap",
+      "ldn-outside-port-state",
+      "ldn-prologue-disable",
+      "ldn-prologue-enable",
+      "ldn-protocol-check",
+      "ldn-put-peers",
+      "ldn-read-peers-outside",
+      "ldn-read-peers-port",
+      "ldn-router-disable",
+      "ldn-router-enable",
+      "ldn-version-disable",
+      "ldn-version-enable",
+      "main-server-control-include",
+      "main-server-control-start",
+      "online-accept",
+      "online-count-disable",
+      "online-count-enable",
+      "online-flow",
+      "online-globals",
+      "online-host-inc",
+      "online-includes",
+      "online-kind-disable",
+      "online-kind-enable",
+      "online-kindof",
+      "online-label",
+      "online-open-poll",
+      "online-start",
+      "online-update-poll",
+      "upnp-cpp-disable",
+      "upnp-cpp-enable",
+      "upnp-h-disable",
+      "upnp-h-enable"
     ]
   },
   "add": [
@@ -51,6 +104,16 @@
       "sha256": "66de34481ac6b2f7a904dc1e793f129ddf195704226c2ea17920de9be2a916f4"
     },
     {
+      "path": "src/recomp/src/host/server_control.cpp",
+      "source": "src/recomp/src/host/server_control.cpp",
+      "sha256": "3c92dcc51f4c3073b59cc7320dfad32239d3850c70f3c8e1af19de8ac02da94b"
+    },
+    {
+      "path": "src/recomp/src/host/server_control.h",
+      "source": "src/recomp/src/host/server_control.h",
+      "sha256": "99f89110f062f48029ab28a3b5000917dc8a276b5b038d36e3a44c4f5bea63e3"
+    },
+    {
       "path": "src/recomp/src/host/sheet_json.h",
       "source": "src/recomp/src/host/sheet_json.h",
       "sha256": "2e3b30f96febf1530428d88bfac15484d6318ad28d2f7a30ea7acdfd478df7d9"
@@ -63,12 +126,17 @@
     {
       "path": "src/recomp/src/mods/d3rpc_options.h",
       "source": "src/recomp/src/mods/d3rpc_options.h",
-      "sha256": "404067cdb867bfed50fad009fe9f1bb1c187656ed173a1fcbe71dff7de885ec0"
+      "sha256": "f635d311f39cebf7ec31c7cc03e2e67aff4199b93a1817cd68e68de3a75b2f4d"
     },
     {
       "path": "src/recomp/src/mods/d3rpc_presence.inc",
       "source": "src/recomp/src/mods/d3rpc_presence.inc",
       "sha256": "31bedc70c2273e90ef3948bf617125a041af472e2b1380864c6d135141e69788"
+    },
+    {
+      "path": "src/recomp/src/mods/d3rpc_version.h",
+      "source": "src/recomp/src/mods/d3rpc_version.h",
+      "sha256": "28ae3c0fe1f95579d2f5f2e79f0e95b7f700acab7f92b0a55031467a92e7846c"
     },
     {
       "path": "src/recomp/src/mods/host_session.cpp",
@@ -79,6 +147,46 @@
       "path": "src/recomp/src/mods/host_session.h",
       "source": "src/recomp/src/mods/host_session.h",
       "sha256": "5c9e0300dc277f52c87976b0298f649f07b4fb389827e80400dc32e77874a930"
+    },
+    {
+      "path": "src/recomp/src/mods/online_menu_host.inc",
+      "source": "src/recomp/src/mods/online_menu_host.inc",
+      "sha256": "408c119ca3562b0aaf1398e8031c535a7ece353de0d6d621467bd0ce1c7a72f7"
+    },
+    {
+      "path": "src/recomp/src/mods/server_host.cpp",
+      "source": "src/recomp/src/mods/server_host.cpp",
+      "sha256": "9990d7f5493650779cdfc91422b3324c30b9c4fbccb769c8d82c3292c0fc63ec"
+    },
+    {
+      "path": "src/recomp/src/mods/server_host.h",
+      "source": "src/recomp/src/mods/server_host.h",
+      "sha256": "4813060d27b3a4728a25a67e4c02202dd40abac2b23abb1ce09bbf5b2448b601"
+    },
+    {
+      "path": "src/recomp/src/nn/ldn/ldn_portmap.inc",
+      "source": "src/recomp/src/nn/ldn/ldn_portmap.inc",
+      "sha256": "3935145fe497ec90322b47d080bc0171b3fe7ce6f745a5c897033a666ec33661"
+    },
+    {
+      "path": "src/recomp/src/nn/ldn/portmap.cpp",
+      "source": "src/recomp/src/nn/ldn/portmap.cpp",
+      "sha256": "af89c8b46b41066be80593db6e076ae65819c6f5778cad34bb81508b526b5262"
+    },
+    {
+      "path": "src/recomp/src/nn/ldn/portmap.h",
+      "source": "src/recomp/src/nn/ldn/portmap.h",
+      "sha256": "2c9a0e8f9036872c7b6a07d1401b463f1573de4c1f68739c1ee809c77a7f7b66"
+    },
+    {
+      "path": "src/recomp/src/nn/ldn/upnp_network.inc",
+      "source": "src/recomp/src/nn/ldn/upnp_network.inc",
+      "sha256": "8eaa4dc6c75b5e38338afc2c7ad0c8f51f15e58eb0cbfcf69857adb20c5a4bf9"
+    },
+    {
+      "path": "src/recomp/src/nn/ldn/upnp_network_api.inc",
+      "source": "src/recomp/src/nn/ldn/upnp_network_api.inc",
+      "sha256": "80e1f4beaacbcbbca67a07c9fcdd2a5fd7f0b36494e86271c899c02b9b3094a5"
     }
   ],
   "block": [
@@ -189,6 +297,384 @@
       "source": "blocks/mod-settings-d3rpc.txt",
       "sha256": "fb32716798736fb92dbf130ca066ccef647f734ade31afd73d04401493f74393",
       "anchor": "mod-settings-end"
+    },
+    {
+      "id": "d3rpc-version-row",
+      "path": "src/recomp/src/mods/options_page.inc",
+      "begin": "// D3RPC-BEGIN:d3rpc-version-row",
+      "end": "// D3RPC-END:d3rpc-version-row",
+      "source": "blocks/d3rpc-version-row.txt",
+      "sha256": "7ba12d1716e921180abf6eec7082b9ee5bd7f755d447b52b77c4a3f8390aa283",
+      "anchor": "options-page-version"
+    },
+    {
+      "id": "d3rpc-recomp-version-cmake",
+      "path": "src/recomp/CMakeLists.txt",
+      "begin": "# D3RPC-BEGIN:d3rpc-recomp-version-cmake",
+      "end": "# D3RPC-END:d3rpc-recomp-version-cmake",
+      "source": "blocks/d3rpc-recomp-version-cmake.txt",
+      "sha256": "63872e50ea43e8f8f3a4ccf6eae02f899cf19f8bd41329d9fb44bbdde4f67f36",
+      "anchor": "recomp-version-cmake"
+    },
+    {
+      "id": "cmake-headless-define",
+      "path": "src/recomp/CMakeLists.txt",
+      "begin": "# D3RPC-BEGIN:cmake-headless-define",
+      "end": "# D3RPC-END:cmake-headless-define",
+      "source": "blocks/cmake-headless-define.txt",
+      "sha256": "35980066b35ade8e59b4e81a3119f3623703463a8be923029a28b6222ff48b8e",
+      "anchor": "cmake-headless-define"
+    },
+    {
+      "id": "cmake-headless-source",
+      "path": "src/recomp/CMakeLists.txt",
+      "begin": "# D3RPC-BEGIN:cmake-headless-source",
+      "end": "# D3RPC-END:cmake-headless-source",
+      "source": "blocks/cmake-headless-source.txt",
+      "sha256": "09c260bec0fe233f6f1c49197b094423aff66e2df23acb44cae02e638c18230d",
+      "anchor": "cmake-headless-source"
+    },
+    {
+      "id": "decomp-host-server",
+      "path": "src/recomp/cmake/DecompSources.cmake",
+      "begin": "# D3RPC-BEGIN:decomp-host-server",
+      "end": "# D3RPC-END:decomp-host-server",
+      "source": "blocks/decomp-host-server.txt",
+      "sha256": "3520e80aa82c44ab16f61ee1d894fc790eb2832a93be795f1d8021eed8a6c1c0",
+      "anchor": "decomp-host-server"
+    },
+    {
+      "id": "ldn-close-reset",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "begin": "// D3RPC-BEGIN:ldn-close-reset",
+      "end": "// D3RPC-END:ldn-close-reset",
+      "source": "blocks/ldn-close-reset.txt",
+      "sha256": "307b3fd4f868208186c68cdb2d7d6c0e90eff56995b7f2a0bea0b5b521ab2a33",
+      "anchor": "ldn-close-reset"
+    },
+    {
+      "id": "ldn-close-stop",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "begin": "// D3RPC-BEGIN:ldn-close-stop",
+      "end": "// D3RPC-END:ldn-close-stop",
+      "source": "blocks/ldn-close-stop.txt",
+      "sha256": "e8f3339d622832a610eb119fa8d9dfecbdaec375769bd514eadced9644fec50d",
+      "anchor": "ldn-close-stop"
+    },
+    {
+      "id": "ldn-create-outside-port",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "begin": "// D3RPC-BEGIN:ldn-create-outside-port",
+      "end": "// D3RPC-END:ldn-create-outside-port",
+      "source": "blocks/ldn-create-outside-port.txt",
+      "sha256": "31029ef89dd19875cd689b4d403cf9a21cded2b1757a5f93a9591fe38b96208f",
+      "anchor": "ldn-create-outside-port"
+    },
+    {
+      "id": "ldn-destroy-stop-disable",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "begin": "// D3RPC-BEGIN:ldn-destroy-stop-disable",
+      "end": "// D3RPC-END:ldn-destroy-stop-disable",
+      "source": "blocks/ldn-destroy-stop-disable.txt",
+      "sha256": "0a01f023213251aaae943cacbe7b4104bc2d59a590a86c76a3a3bd312195c34a",
+      "anchor": "ldn-destroy-stop-disable"
+    },
+    {
+      "id": "ldn-destroy-stop-enable",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "begin": "// D3RPC-BEGIN:ldn-destroy-stop-enable",
+      "end": "// D3RPC-END:ldn-destroy-stop-enable",
+      "source": "blocks/ldn-destroy-stop-enable.txt",
+      "sha256": "f1aaf954798fdde497e11b52e1daca1d095182f35fc34a758c4018ec72188edb",
+      "anchor": "ldn-destroy-stop-enable"
+    },
+    {
+      "id": "ldn-include-portmap",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "begin": "// D3RPC-BEGIN:ldn-include-portmap",
+      "end": "// D3RPC-END:ldn-include-portmap",
+      "source": "blocks/ldn-include-portmap.txt",
+      "sha256": "a448a7c47fa80bd6a72632b38f1ef92528fdc81845deaa8b0fde008a4807481d",
+      "anchor": "ldn-include-portmap"
+    },
+    {
+      "id": "ldn-outside-port-state",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "begin": "// D3RPC-BEGIN:ldn-outside-port-state",
+      "end": "// D3RPC-END:ldn-outside-port-state",
+      "source": "blocks/ldn-outside-port-state.txt",
+      "sha256": "e0080445e7b534f85625bd780b2a947075dae3ecd7aa73d3cbd6c1faa36021ec",
+      "anchor": "ldn-outside-port-state"
+    },
+    {
+      "id": "ldn-prologue-disable",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "begin": "// D3RPC-BEGIN:ldn-prologue-disable",
+      "end": "// D3RPC-END:ldn-prologue-disable",
+      "source": "blocks/ldn-prologue-disable.txt",
+      "sha256": "02afff913c6765906e8e297293d3b0df4e7a83a73bbc21f99bd70f4ed9317880",
+      "anchor": "ldn-prologue-disable"
+    },
+    {
+      "id": "ldn-prologue-enable",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "begin": "// D3RPC-BEGIN:ldn-prologue-enable",
+      "end": "// D3RPC-END:ldn-prologue-enable",
+      "source": "blocks/ldn-prologue-enable.txt",
+      "sha256": "e5d988c1137e6d3868fe694dbff2b13f2aaa1995d9eb762d2af50c12730e6819",
+      "anchor": "ldn-prologue-enable"
+    },
+    {
+      "id": "ldn-protocol-check",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "begin": "// D3RPC-BEGIN:ldn-protocol-check",
+      "end": "// D3RPC-END:ldn-protocol-check",
+      "source": "blocks/ldn-protocol-check.txt",
+      "sha256": "de50dc189c6b53da083d91f221a51575ed8bb8f5e6450b0ffd7ee680e3cd73a4",
+      "anchor": "ldn-protocol-check"
+    },
+    {
+      "id": "ldn-put-peers",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "begin": "// D3RPC-BEGIN:ldn-put-peers",
+      "end": "// D3RPC-END:ldn-put-peers",
+      "source": "blocks/ldn-put-peers.txt",
+      "sha256": "531febd6af26ff319e0f70c23f35f0df4fd6b06459de5ec5211e445001a66c7b",
+      "anchor": "ldn-put-peers"
+    },
+    {
+      "id": "ldn-read-peers-outside",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "begin": "// D3RPC-BEGIN:ldn-read-peers-outside",
+      "end": "// D3RPC-END:ldn-read-peers-outside",
+      "source": "blocks/ldn-read-peers-outside.txt",
+      "sha256": "7a1ba4677f2a363cf1a2330b676315644249483754a720483918152ff3255009",
+      "anchor": "ldn-read-peers-outside"
+    },
+    {
+      "id": "ldn-read-peers-port",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "begin": "// D3RPC-BEGIN:ldn-read-peers-port",
+      "end": "// D3RPC-END:ldn-read-peers-port",
+      "source": "blocks/ldn-read-peers-port.txt",
+      "sha256": "d182afbbd50b8845c17767e3a523b2ed5df31ee1190318e489fb91b4072580c9",
+      "anchor": "ldn-read-peers-port"
+    },
+    {
+      "id": "ldn-router-disable",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "begin": "// D3RPC-BEGIN:ldn-router-disable",
+      "end": "// D3RPC-END:ldn-router-disable",
+      "source": "blocks/ldn-router-disable.txt",
+      "sha256": "721935d6f92d1fdfb24ed0160a2c9fae3a346c9a279704a7c5245a6f9ae5e144",
+      "anchor": "ldn-router-disable"
+    },
+    {
+      "id": "ldn-router-enable",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "begin": "// D3RPC-BEGIN:ldn-router-enable",
+      "end": "// D3RPC-END:ldn-router-enable",
+      "source": "blocks/ldn-router-enable.txt",
+      "sha256": "d7cc81266de0ccf5d099e52be85c6929dd56108dca51bcdf18c24d20c8c5d2ad",
+      "anchor": "ldn-router-enable"
+    },
+    {
+      "id": "ldn-version-disable",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "begin": "// D3RPC-BEGIN:ldn-version-disable",
+      "end": "// D3RPC-END:ldn-version-disable",
+      "source": "blocks/ldn-version-disable.txt",
+      "sha256": "9f7dbeeb8310f117f7708858b2cd4864ae6ffb4187fbd242778a789d9ca2236d",
+      "anchor": "ldn-version-disable"
+    },
+    {
+      "id": "ldn-version-enable",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "begin": "// D3RPC-BEGIN:ldn-version-enable",
+      "end": "// D3RPC-END:ldn-version-enable",
+      "source": "blocks/ldn-version-enable.txt",
+      "sha256": "7ac80151935919f7ccced7c3345872cd67dc47ef0a238e54ffd1584cc1d0341c",
+      "anchor": "ldn-version-enable"
+    },
+    {
+      "id": "main-server-control-include",
+      "path": "src/recomp/src/host/main.cpp",
+      "begin": "// D3RPC-BEGIN:main-server-control-include",
+      "end": "// D3RPC-END:main-server-control-include",
+      "source": "blocks/main-server-control-include.txt",
+      "sha256": "3fdd13627acab99bd446afab05281016a14901e64ef7000785787dba965cb06c",
+      "anchor": "main-server-control-include"
+    },
+    {
+      "id": "main-server-control-start",
+      "path": "src/recomp/src/host/main.cpp",
+      "begin": "// D3RPC-BEGIN:main-server-control-start",
+      "end": "// D3RPC-END:main-server-control-start",
+      "source": "blocks/main-server-control-start.txt",
+      "sha256": "df57a4deb00c89c86019bc067ff0cebf76541c3b9e2b582854a8cc6051790fb9",
+      "anchor": "main-server-control-start"
+    },
+    {
+      "id": "online-accept",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "begin": "// D3RPC-BEGIN:online-accept",
+      "end": "// D3RPC-END:online-accept",
+      "source": "blocks/online-accept.txt",
+      "sha256": "3fb7d9267cf065164d10780c005d5ecaf1faa2a88e4e70300869117241d5e342",
+      "anchor": "online-accept"
+    },
+    {
+      "id": "online-count-disable",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "begin": "// D3RPC-BEGIN:online-count-disable",
+      "end": "// D3RPC-END:online-count-disable",
+      "source": "blocks/online-count-disable.txt",
+      "sha256": "23fb0461dddad6b392564d1e8e3d66a3dd746748cfdbd8c94634ee8f376974ae",
+      "anchor": "online-count-disable"
+    },
+    {
+      "id": "online-count-enable",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "begin": "// D3RPC-BEGIN:online-count-enable",
+      "end": "// D3RPC-END:online-count-enable",
+      "source": "blocks/online-count-enable.txt",
+      "sha256": "037414c058f63f2c1a43ac1d215addb52484940b1848408995649de0f463e07a",
+      "anchor": "online-count-enable"
+    },
+    {
+      "id": "online-flow",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "begin": "// D3RPC-BEGIN:online-flow",
+      "end": "// D3RPC-END:online-flow",
+      "source": "blocks/online-flow.txt",
+      "sha256": "0e13291b8d43f19070d9360b1e0849981edb178ab67bd79649421d804c6e632a",
+      "anchor": "online-flow"
+    },
+    {
+      "id": "online-globals",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "begin": "// D3RPC-BEGIN:online-globals",
+      "end": "// D3RPC-END:online-globals",
+      "source": "blocks/online-globals.txt",
+      "sha256": "6941499902ad88182376fe41c1aa43e502cbf50d40545f7d3cd6f4dc77861296",
+      "anchor": "online-globals"
+    },
+    {
+      "id": "online-host-inc",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "begin": "// D3RPC-BEGIN:online-host-inc",
+      "end": "// D3RPC-END:online-host-inc",
+      "source": "blocks/online-host-inc.txt",
+      "sha256": "4dc151387186cc8bb15eacdeb27dfb3a0d292c0633299f70927b2f75f113433c",
+      "anchor": "online-host-inc"
+    },
+    {
+      "id": "online-includes",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "begin": "// D3RPC-BEGIN:online-includes",
+      "end": "// D3RPC-END:online-includes",
+      "source": "blocks/online-includes.txt",
+      "sha256": "5ead9090647c3fde0ae3a3daac8f95927d5a33b75d34f8ffea8f529fb47a96a1",
+      "anchor": "online-includes"
+    },
+    {
+      "id": "online-kind-disable",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "begin": "// D3RPC-BEGIN:online-kind-disable",
+      "end": "// D3RPC-END:online-kind-disable",
+      "source": "blocks/online-kind-disable.txt",
+      "sha256": "5734f2f89d021ca68d8bc36241a4a4beb0259b5c64242bca98c3259c3c9fe21a",
+      "anchor": "online-kind-disable"
+    },
+    {
+      "id": "online-kind-enable",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "begin": "// D3RPC-BEGIN:online-kind-enable",
+      "end": "// D3RPC-END:online-kind-enable",
+      "source": "blocks/online-kind-enable.txt",
+      "sha256": "f05ba3dd2f8437db645202e8651ce7c9d69e0664707c604ed81fae5274f8a3fe",
+      "anchor": "online-kind-enable"
+    },
+    {
+      "id": "online-kindof",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "begin": "// D3RPC-BEGIN:online-kindof",
+      "end": "// D3RPC-END:online-kindof",
+      "source": "blocks/online-kindof.txt",
+      "sha256": "52552bbd5ee6a10584c5f85fdef5259ff0791765f7374295c5de86ddf90c75e2",
+      "anchor": "online-kindof"
+    },
+    {
+      "id": "online-label",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "begin": "// D3RPC-BEGIN:online-label",
+      "end": "// D3RPC-END:online-label",
+      "source": "blocks/online-label.txt",
+      "sha256": "ab4fe06b614a3b5a5be31a531322782e165c46ffada37e5d805c0f2c9271d2d3",
+      "anchor": "online-label"
+    },
+    {
+      "id": "online-open-poll",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "begin": "// D3RPC-BEGIN:online-open-poll",
+      "end": "// D3RPC-END:online-open-poll",
+      "source": "blocks/online-open-poll.txt",
+      "sha256": "e4a5045793fb739cf6376a95d573c1040469ca4c859e3400cef6b70df9552f44",
+      "anchor": "online-open-poll"
+    },
+    {
+      "id": "online-start",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "begin": "// D3RPC-BEGIN:online-start",
+      "end": "// D3RPC-END:online-start",
+      "source": "blocks/online-start.txt",
+      "sha256": "f7311393616476611bd1820393a044ec1aaa5c701e323a079061ff1392b3180f",
+      "anchor": "online-start"
+    },
+    {
+      "id": "online-update-poll",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "begin": "// D3RPC-BEGIN:online-update-poll",
+      "end": "// D3RPC-END:online-update-poll",
+      "source": "blocks/online-update-poll.txt",
+      "sha256": "a3fa17f618807635022117d7f3dd5ff33499c441de02286d1bb21dfbc0b6bf6c",
+      "anchor": "online-update-poll"
+    },
+    {
+      "id": "upnp-cpp-disable",
+      "path": "src/recomp/src/nn/ldn/upnp.cpp",
+      "begin": "// D3RPC-BEGIN:upnp-cpp-disable",
+      "end": "// D3RPC-END:upnp-cpp-disable",
+      "source": "blocks/upnp-cpp-disable.txt",
+      "sha256": "8f1bf7ba2b721e87ec2c2b0743331539dedf2de290936965ced91b3682d66305",
+      "anchor": "upnp-cpp-disable"
+    },
+    {
+      "id": "upnp-cpp-enable",
+      "path": "src/recomp/src/nn/ldn/upnp.cpp",
+      "begin": "// D3RPC-BEGIN:upnp-cpp-enable",
+      "end": "// D3RPC-END:upnp-cpp-enable",
+      "source": "blocks/upnp-cpp-enable.txt",
+      "sha256": "bbed0ca0868075ee6bdf9b18eaebe5815eed98b5eeaf5dff1a3d53180944f9f4",
+      "anchor": "upnp-cpp-enable"
+    },
+    {
+      "id": "upnp-h-disable",
+      "path": "src/recomp/src/nn/ldn/upnp.h",
+      "begin": "// D3RPC-BEGIN:upnp-h-disable",
+      "end": "// D3RPC-END:upnp-h-disable",
+      "source": "blocks/upnp-h-disable.txt",
+      "sha256": "66fa748a2cc59f95df7ef5ef5b2a89d7e57974aac11f6d0a46b4004f594e189c",
+      "anchor": "upnp-h-disable"
+    },
+    {
+      "id": "upnp-h-enable",
+      "path": "src/recomp/src/nn/ldn/upnp.h",
+      "begin": "// D3RPC-BEGIN:upnp-h-enable",
+      "end": "// D3RPC-END:upnp-h-enable",
+      "source": "blocks/upnp-h-enable.txt",
+      "sha256": "7897a63298977a1a5758827f68c2462dff9a064ca63c87ada2f2ee89ace910cf",
+      "anchor": "upnp-h-enable"
     }
   ],
   "anchor": [
@@ -331,6 +817,510 @@
         "}",
         ""
       ],
+      "context_after": []
+    },
+    {
+      "id": "options-page-version",
+      "path": "src/recomp/src/mods/options_page.inc",
+      "target": [
+        "void sAddRows(SelectionArray & tList, int32 nPage)",
+        "{"
+      ],
+      "placement": "after",
+      "context_before": [
+        "// A page's rows, after what the list already has. Rows this renderer can't do are left out."
+      ],
+      "context_after": [
+        "    for (int32 i = 0; i < sgarModPages[nPage].nRows; i++)"
+      ]
+    },
+    {
+      "id": "recomp-version-cmake",
+      "path": "src/recomp/CMakeLists.txt",
+      "target": "    target_compile_definitions(d3 PRIVATE D3_RECOMP_VERSION=\"${D3_RECOMP_VERSION}\")",
+      "placement": "after",
+      "context_before": [],
+      "context_after": []
+    },
+    {
+      "id": "cmake-headless-define",
+      "path": "src/recomp/CMakeLists.txt",
+      "target": [
+        "target_compile_definitions(d3_platform PRIVATE D3_DEFAULT_GAME_DIR=\"${D3_GAME_DIR}\" D3_DEFAULT_SAVE_DIR=\"${D3_SAVE_DIR}\""
+      ],
+      "placement": "before",
+      "context_before": [
+        "set(D3_PS4_SHADERS \"\" CACHE PATH \"Folder of PS4 shaders translated by tools/ps4shader (empty: none)\")"
+      ],
+      "context_after": []
+    },
+    {
+      "id": "cmake-headless-source",
+      "path": "src/recomp/CMakeLists.txt",
+      "target": [
+        "# Default entry points of the do-nothing graphics driver, from the decomp's NVN header."
+      ],
+      "placement": "before",
+      "context_after": []
+    },
+    {
+      "id": "decomp-host-server",
+      "path": "src/recomp/cmake/DecompSources.cmake",
+      "target": [
+        "# D3_MOD_PS4_LAN (on in builds with Switch data unless set OFF; needs the online servers"
+      ],
+      "placement": "before",
+      "context_after": []
+    },
+    {
+      "id": "ldn-close-reset",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "target": [
+        "    g_host = false;",
+        "    g_relay = false;",
+        "    g_secureHost = false;"
+      ],
+      "placement": "after",
+      "context_after": [
+        "    for (d3secure::DatagramKeys & seal : g_seals)"
+      ]
+    },
+    {
+      "id": "ldn-close-stop",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "target": [
+        "void CloseNetwork()",
+        "{"
+      ],
+      "placement": "after",
+      "context_after": [
+        "    if (g_running)"
+      ]
+    },
+    {
+      "id": "ldn-create-outside-port",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "target": [
+        "    g_peers[0].used = true;",
+        "    g_peers[0].address = 0;          // stations put in where they reached the host",
+        "    g_peers[0].port = g_dataPort;"
+      ],
+      "placement": "after",
+      "context_after": [
+        "    memset(g_changes, 0, sizeof(g_changes));"
+      ]
+    },
+    {
+      "id": "ldn-destroy-stop-disable",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "target": [
+        "    d3upnp::Stop();"
+      ],
+      "placement": "before",
+      "context_before": [
+        "    CloseNetwork();"
+      ],
+      "context_after": []
+    },
+    {
+      "id": "ldn-destroy-stop-enable",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "target": [
+        "    d3upnp::Stop();"
+      ],
+      "placement": "after",
+      "context_after": [
+        "    std::lock_guard<std::recursive_mutex> lock(g_lock);"
+      ]
+    },
+    {
+      "id": "ldn-include-portmap",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "target": [
+        "#include \"upnp.h\""
+      ],
+      "placement": "after",
+      "context_before": [
+        "#include \"secure.h\""
+      ],
+      "context_after": []
+    },
+    {
+      "id": "ldn-outside-port-state",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "target": [
+        "uint16_t g_dataPort = 0;              // its real port (network order)"
+      ],
+      "placement": "after",
+      "context_before": [
+        "RawSocket g_data = kNoSocket;         // this player's game traffic"
+      ],
+      "context_after": []
+    },
+    {
+      "id": "ldn-prologue-disable",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "target": [
+        "const char kPrologue[] = \"D3LN online 1\";"
+      ],
+      "placement": "before",
+      "context_before": [
+        "const size_t kMaxFrame = kMaxMessage + d3secure::kTagSize;"
+      ],
+      "context_after": []
+    },
+    {
+      "id": "ldn-prologue-enable",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "target": [
+        "const char kPrologue[] = \"D3LN online 1\";"
+      ],
+      "placement": "after",
+      "context_after": [
+        "// A server refuses an address for a minute after this many wrong passcodes in one, and"
+      ]
+    },
+    {
+      "id": "ldn-protocol-check",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "target": [
+        "        if (input.size() < 4 + static_cast<size_t>(length))",
+        "        {",
+        "            break;",
+        "        }"
+      ],
+      "placement": "after",
+      "context_after": [
+        "        Reader r(input.data() + 4, length);"
+      ]
+    },
+    {
+      "id": "ldn-put-peers",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "target": [
+        "void PutPeers(Writer & w)",
+        "{",
+        "    w.Put(&g_info, sizeof(g_info));"
+      ],
+      "placement": "after",
+      "context_after": [
+        "    for (int i = 0; i < kNodes; i++)"
+      ]
+    },
+    {
+      "id": "ldn-read-peers-outside",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "target": [
+        "bool ReadPeers(Reader & r, uint32_t hostAddress, const uint8_t sessionId[16])",
+        "{",
+        "    NetworkInfo info;",
+        "    r.Get(&info, sizeof(info));"
+      ],
+      "placement": "after",
+      "context_after": [
+        "    Peer peers[kNodes];"
+      ]
+    },
+    {
+      "id": "ldn-read-peers-port",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "target": [
+        "    peers[0].address = hostAddress;"
+      ],
+      "placement": "after",
+      "context_after": [
+        "    int hidden = 0, shown = 0;"
+      ]
+    },
+    {
+      "id": "ldn-router-disable",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "target": [
+        "void OpenRouterPorts(uint16_t controlPort, uint16_t dataPort)"
+      ],
+      "placement": "before",
+      "context_after": [
+        "{"
+      ]
+    },
+    {
+      "id": "ldn-router-enable",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "target": [
+        "// ---- nn::ldn ----"
+      ],
+      "placement": "before",
+      "context_after": []
+    },
+    {
+      "id": "ldn-version-disable",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "target": [
+        "const uint8_t kVersion = 3;"
+      ],
+      "placement": "before",
+      "context_before": [
+        "// amplification)."
+      ],
+      "context_after": []
+    },
+    {
+      "id": "ldn-version-enable",
+      "path": "src/recomp/src/nn/ldn/ldn.cpp",
+      "target": [
+        "const uint8_t kVersion = 3;"
+      ],
+      "placement": "after",
+      "context_after": [
+        "// Which game data this copy runs. A Switch build and a PS4-only build number the game's"
+      ]
+    },
+    {
+      "id": "main-server-control-include",
+      "path": "src/recomp/src/host/main.cpp",
+      "target": [
+        "#include <fcntl.h>"
+      ],
+      "placement": "before",
+      "context_before": [
+        "#ifdef D3_HEADLESS_HOST"
+      ],
+      "context_after": [
+        "#include <string>"
+      ]
+    },
+    {
+      "id": "main-server-control-start",
+      "path": "src/recomp/src/host/main.cpp",
+      "target": [
+        "    std::fputs(\"server: headless LAN host; nothing is drawn and no sound plays\\n\", stderr);"
+      ],
+      "placement": "after",
+      "context_before": [
+        "    sServerLog();"
+      ],
+      "context_after": [
+        "#endif"
+      ]
+    },
+    {
+      "id": "online-accept",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "target": [
+        "    g.pendingKind = kind;",
+        "    g.pendingIndex = index;"
+      ],
+      "placement": "after",
+      "context_before": [
+        "    g.controller = nControllerIndex;"
+      ],
+      "context_after": [
+        "    return true;"
+      ]
+    },
+    {
+      "id": "online-count-disable",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "target": [
+        "    return (int)g_list.size() + (g_list.empty() ? 3 : 4) + kPs4LanItems;"
+      ],
+      "placement": "before",
+      "context_before": [
+        "int D3OnlineMenuItemCount()",
+        "{"
+      ],
+      "context_after": []
+    },
+    {
+      "id": "online-count-enable",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "target": [
+        "    return (int)g_list.size() + (g_list.empty() ? 3 : 4) + kPs4LanItems;"
+      ],
+      "placement": "after",
+      "context_after": [
+        "}"
+      ]
+    },
+    {
+      "id": "online-flow",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "target": [
+        "    d3_online_result result;"
+      ],
+      "placement": "after",
+      "context_after": [
+        "};"
+      ]
+    },
+    {
+      "id": "online-globals",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "target": [
+        "std::string g_chosen;"
+      ],
+      "placement": "after",
+      "context_after": []
+    },
+    {
+      "id": "online-host-inc",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "target": [
+        "void Update()"
+      ],
+      "placement": "before",
+      "context_before": [
+        "}",
+        ""
+      ],
+      "context_after": [
+        "{"
+      ]
+    },
+    {
+      "id": "online-includes",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "target": [
+        "#include \"../nn/socket/ps4_lan.h\""
+      ],
+      "placement": "after",
+      "context_before": [
+        "#include \"../nn/ldn/online.h\""
+      ],
+      "context_after": []
+    },
+    {
+      "id": "online-kind-disable",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "target": [
+        "enum Kind { KIND_SERVER, KIND_ADD, KIND_REMOVE, KIND_PEERS, KIND_PS4_LAN, KIND_LOCAL };"
+      ],
+      "placement": "before",
+      "context_before": [
+        "    std::string passcode;",
+        "};",
+        ""
+      ],
+      "context_after": []
+    },
+    {
+      "id": "online-kind-enable",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "target": [
+        "enum Kind { KIND_SERVER, KIND_ADD, KIND_REMOVE, KIND_PEERS, KIND_PS4_LAN, KIND_LOCAL };"
+      ],
+      "placement": "after",
+      "context_after": [
+        "enum { NETWORK_STATE_ONLINE = 0, NETWORK_STATE_LOCAL = 1 };   // the file's NetworkState"
+      ]
+    },
+    {
+      "id": "online-kindof",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "target": [
+        "Kind KindOf(int index)",
+        "{",
+        "    const int n = (int)g_list.size();"
+      ],
+      "placement": "after",
+      "context_after": [
+        "    if (index < n)"
+      ]
+    },
+    {
+      "id": "online-label",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "target": [
+        "    case KIND_LOCAL:"
+      ],
+      "placement": "before",
+      "context_before": [
+        "    case KIND_PS4_LAN:",
+        "        sText = \"LAN Play (PS4)\";",
+        "        break;"
+      ],
+      "context_after": [
+        "        break;"
+      ]
+    },
+    {
+      "id": "online-open-poll",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "target": [
+        "void D3OnlineMenuOpen()",
+        "{",
+        "    g_list = Load();"
+      ],
+      "placement": "after",
+      "context_after": [
+        "}"
+      ]
+    },
+    {
+      "id": "online-start",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "target": [
+        "    default:"
+      ],
+      "placement": "before",
+      "context_before": [
+        "        D3OnlineUsePs4Lan();",
+        "        break;",
+        "#endif"
+      ],
+      "context_after": [
+        "        break;"
+      ]
+    },
+    {
+      "id": "online-update-poll",
+      "path": "src/recomp/src/mods/online_menu.cpp",
+      "target": [
+        "    if (g.checking && d3_online_check_poll(&g.result))"
+      ],
+      "placement": "before",
+      "context_before": [
+        "void Update()",
+        "{"
+      ],
+      "context_after": [
+        "    {"
+      ]
+    },
+    {
+      "id": "upnp-cpp-disable",
+      "path": "src/recomp/src/nn/ldn/upnp.cpp",
+      "target": [
+        "#include \"upnp.h\""
+      ],
+      "placement": "before",
+      "context_after": []
+    },
+    {
+      "id": "upnp-cpp-enable",
+      "path": "src/recomp/src/nn/ldn/upnp.cpp",
+      "target": [
+        "}  // namespace d3upnp"
+      ],
+      "placement": "after",
+      "context_after": []
+    },
+    {
+      "id": "upnp-h-disable",
+      "path": "src/recomp/src/nn/ldn/upnp.h",
+      "target": [
+        "#pragma once"
+      ],
+      "placement": "after",
+      "context_after": []
+    },
+    {
+      "id": "upnp-h-enable",
+      "path": "src/recomp/src/nn/ldn/upnp.h",
+      "target": [
+        "}  // namespace d3upnp"
+      ],
+      "placement": "after",
       "context_after": []
     }
   ],

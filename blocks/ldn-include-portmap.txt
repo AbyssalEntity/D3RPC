@@ -1,0 +1,3 @@
+// D3RPC-BEGIN:ldn-include-portmap
+#include "portmap.h"
+// D3RPC-END:ldn-include-portmap

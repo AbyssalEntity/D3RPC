@@ -1,0 +1,15 @@
+// D3RPC-BEGIN:online-kind-enable
+#endif
+enum Kind {
+    KIND_SERVER,
+    KIND_ADD,
+    KIND_REMOVE,
+    KIND_PEERS,
+    KIND_PS4_LAN,
+    KIND_LOCAL,
+#ifdef D3_MOD_HOST_SERVER
+    KIND_HOST_SERVER,
+    KIND_HOST_JOIN,
+#endif
+};
+// D3RPC-END:online-kind-enable

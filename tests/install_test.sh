@@ -69,7 +69,8 @@ rows = recomp / "src/recomp/src/mods/mod_rows.h"
 rows.write_text("// local mod row line\n" + rows.read_text(encoding="utf-8"), encoding="utf-8")
 opts = recomp / "src/recomp/src/mods/options_page.inc"
 opts.write_text("// local mod options line\n" + opts.read_text(encoding="utf-8"), encoding="utf-8")
-(recomp / "src/recomp/CMakeLists.txt").write_text("upstream cmake\n", encoding="utf-8")
+cmake = recomp / "src/recomp/CMakeLists.txt"
+cmake.write_text(cmake.read_text(encoding="utf-8") + "upstream cmake\n", encoding="utf-8")
 (recomp / "release.txt").write_text(
     "NSD3Recomp v%s\nNSD3Recomp deadbeef\n" % ver, encoding="utf-8")
 PY
@@ -604,6 +605,9 @@ printf 'CMAKE_BUILD_TYPE:STRING=Release\n' > "$ps4_rl/build/CMakeCache.txt"
 printf 'CMAKE_BUILD_TYPE:STRING=Release\n' > "$switch_rl/build/CMakeCache.txt"
 : > "$ps4_rl/build/d3"
 : > "$switch_rl/build/d3"
+mkdir -p "$ps4_rl/build-server" "$switch_rl/build-server"
+printf 'CMAKE_BUILD_TYPE:STRING=Release\n' > "$ps4_rl/build-server/CMakeCache.txt"
+printf 'CMAKE_BUILD_TYPE:STRING=Release\n' > "$switch_rl/build-server/CMakeCache.txt"
 cat > "$root_rl/mods.txt" <<'EOF'
 # RecompLauncher settings
 discord = 1
@@ -638,6 +642,10 @@ grep -qF -- "--build $ps4_rl/build --target d3" "$work/rl-rebuild.log" || \
     fail "RecompLauncher install did not rebuild the ps4 build"
 grep -qF -- "--build $switch_rl/build --target d3" "$work/rl-rebuild.log" || \
     fail "RecompLauncher install did not rebuild the switch build"
+grep -qF -- "--build $ps4_rl/build-server --target d3" "$work/rl-rebuild.log" || \
+    fail "RecompLauncher install did not rebuild the ps4 server build"
+grep -qF -- "--build $switch_rl/build-server --target d3" "$work/rl-rebuild.log" || \
+    fail "RecompLauncher install did not rebuild the switch server build"
 if ! out=$(bash "$root/tools/install.sh" uninstall --recomp "$recomp_rl" --no-build 2>&1); then
     printf '%s\n' "$out"
     fail "RecompLauncher uninstall failed"
@@ -658,8 +666,14 @@ if ! out=$(bash "$root/tools/install.sh" install --recomp "$recomp9" --data "$da
     printf '%s\n' "$out"
     fail "install for rebuild check failed"
 fi
-mkdir -p "$recomp9/toolchain/cmake/bin" "$recomp9/toolchain/ninja" "$data9/build"
+printf '%s\n' "$out" | grep -qF "Online host/join server setup is incomplete" || \
+    fail "install did not print the missing server setup reminder"
+mkdir -p "$recomp9/toolchain/cmake/bin" "$recomp9/toolchain/ninja" "$data9/build" \
+    "$data9/build-server" "$data9/server-save"
 printf 'CMAKE_BUILD_TYPE:STRING=Release\n' > "$data9/build/CMakeCache.txt"
+printf 'CMAKE_BUILD_TYPE:STRING=Release\n' > "$data9/build-server/CMakeCache.txt"
+: > "$data9/build-server/d3"
+: > "$data9/built-server.txt"
 cat > "$recomp9/toolchain/cmake/bin/cmake" <<EOF
 #!/bin/sh
 printf '%s\\n' "\$*" >> "$work/rebuild.log"
@@ -672,6 +686,8 @@ if ! out=$(bash "$root/tools/install.sh" repair --recomp "$recomp9" --data "$dat
 fi
 grep -qF -- "--build $data9/build --target d3" "$work/rebuild.log" || \
     fail "repair did not rebuild with the bundled cmake"
+grep -qF -- "--build $data9/build-server --target d3" "$work/rebuild.log" || \
+    fail "repair did not rebuild the server build"
 grep -qF "$recomp9/toolchain/cmake/bin" "$work/rebuild.path" || \
     fail "rebuild did not put the bundled cmake folder on PATH"
 grep -qF "$recomp9/toolchain/ninja" "$work/rebuild.path" || \

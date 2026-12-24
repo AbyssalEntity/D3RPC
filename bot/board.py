@@ -613,8 +613,8 @@ HELP = {
              "join code to `/lfg` in this server, or `share: off` to stop. Always only to you."),
     "join": ("join a host's online server with a join code", [CODE_O],
              "**/join code: K7M2Q9** — use the host's join code to get a one-time game code. "
-             "The reply is only to you and has no passcode. The game menu to enter it is not "
-             "in NSD3Recomp v0.4.74 yet."),
+             "The reply is only to you and has no passcode. Enter it in Network Settings > "
+             "Join with bot code."),
     "help": ("this list, or one page for one command", [HELP_O, PRIVATE_O],
              "**/help** — this list with a menu of every command page. Pick a command in "
              "`command:` for its full page. The list is only to you; add `private: true` "
@@ -3729,8 +3729,8 @@ async def dispatch(session, api, interaction, players, members, app, self_id="",
                                 "session": entry.get("session"), "owner": owner,
                                 "expires": now + GUEST_CODE_LIFE, "used": False}
                         text = ("%s **Join server**\n\nServer: **%s**\nFingerprint: `%s`\nGame code: `%s`\n\n"
-                                "This code works once and expires in 2 minutes. The game menu "
-                                "to enter it is not in NSD3Recomp v0.4.74 yet."
+                                "This code works once and expires in 2 minutes. Enter it in "
+                                "Network Settings > Join with bot code."
                                 % (MARK["join"], host_session.get("name", "?"),
                                    host_session.get("fingerprint", "?"), guest))
         private = True

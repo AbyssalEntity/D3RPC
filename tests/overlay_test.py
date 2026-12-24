@@ -465,12 +465,13 @@ class RecompLauncherTests(unittest.TestCase):
             root = pathlib.Path(tmp)
             standalone = root / "standalone"
             write(standalone / "build/d3", "")
+            write(standalone / "build-server/CMakeCache.txt", "")
             solo = root / "solo/ps4"
             write(solo / "saves/mods.txt", "")
             self.assertEqual(overlay.d3_data.mods_file(standalone),
                              str(standalone / "saves/mods.txt"))
             self.assertEqual(overlay.d3_data.build_folders(standalone),
-                             [str(standalone / "build")])
+                             [str(standalone / "build"), str(standalone / "build-server")])
             self.assertEqual(overlay.d3_data.mods_file(solo),
                              str(solo / "saves/mods.txt"))
 
@@ -478,12 +479,15 @@ class RecompLauncherTests(unittest.TestCase):
             ps4 = launcher / "ps4"
             switch = launcher / "switch"
             write(ps4 / "build/CMakeCache.txt", "")
+            write(ps4 / "build-server/CMakeCache.txt", "")
             self.assertEqual(overlay.d3_data.mods_file(ps4),
                              str(ps4 / "saves/mods.txt"))
             write(switch / "build/d3", "")
+            write(switch / "build-server/d3", "")
             self.assertEqual(overlay.d3_data.mods_file(ps4), str(launcher / "mods.txt"))
             self.assertEqual(overlay.d3_data.build_folders(ps4),
-                             [str(ps4 / "build"), str(switch / "build")])
+                             [str(ps4 / "build"), str(switch / "build"),
+                              str(ps4 / "build-server"), str(switch / "build-server")])
             write(launcher / "mods.txt", "discord = 1\n")
             self.assertEqual(overlay.d3_data.mods_file(ps4), str(launcher / "mods.txt"))
             (launcher / "mods.txt").unlink()

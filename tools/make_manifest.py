@@ -5,7 +5,9 @@ import hashlib
 import pathlib
 import json
 
-ANCHORS = [
+import network_manifest
+
+BASE_ANCHORS = [
     {
         "id": "menu-rows-end",
         "path": "src/recomp/src/mods/mod_rows.h",
@@ -120,9 +122,25 @@ ANCHORS = [
         "context_before": ["}", ""],
         "context_after": [],
     },
+    {
+        "id": "options-page-version",
+        "path": "src/recomp/src/mods/options_page.inc",
+        "target": ["void sAddRows(SelectionArray & tList, int32 nPage)", "{"],
+        "placement": "after",
+        "context_before": ["// A page's rows, after what the list already has. Rows this renderer can't do are left out."],
+        "context_after": ["    for (int32 i = 0; i < sgarModPages[nPage].nRows; i++)"],
+    },
+    {
+        "id": "recomp-version-cmake",
+        "path": "src/recomp/CMakeLists.txt",
+        "target": '    target_compile_definitions(d3 PRIVATE D3_RECOMP_VERSION="${D3_RECOMP_VERSION}")',
+        "placement": "after",
+        "context_before": [],
+        "context_after": [],
+    },
 ]
 
-BLOCKS = [
+BASE_BLOCKS = [
     ("host-session-cmake", "src/recomp/cmake/DecompSources.cmake", "presence-cmake-end"),
     ("menu-rows-include", "src/recomp/src/mods/mod_rows.h", "menu-rows-end"),
     ("page-entry", "src/recomp/src/mods/options_page.inc", "options-page-entry"),
@@ -135,7 +153,12 @@ BLOCKS = [
     ("discord-d3rpc", "src/recomp/src/host/discord.cpp", "discord-end"),
     ("mod-settings-disable", "src/recomp/src/host/mod_settings.cpp", "mod-settings-start"),
     ("mod-settings-d3rpc", "src/recomp/src/host/mod_settings.cpp", "mod-settings-end"),
+    ("d3rpc-version-row", "src/recomp/src/mods/options_page.inc", "options-page-version"),
+    ("d3rpc-recomp-version-cmake", "src/recomp/CMakeLists.txt", "recomp-version-cmake"),
 ]
+
+ANCHORS = BASE_ANCHORS + network_manifest.ANCHORS
+BLOCKS = BASE_BLOCKS + network_manifest.BLOCKS
 
 SETTINGS = [
     {"key": "discord", "value": "1", "file": "saves/mods.txt"},

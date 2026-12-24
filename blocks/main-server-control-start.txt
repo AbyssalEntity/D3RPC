@@ -1,0 +1,3 @@
+// D3RPC-BEGIN:main-server-control-start
+    D3ServerControlStart();
+// D3RPC-END:main-server-control-start

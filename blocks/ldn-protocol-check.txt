@@ -1,0 +1,13 @@
+// D3RPC-BEGIN:ldn-protocol-check
+        if (input.size() >= 10)
+        {
+            uint32_t magic = 0;
+            memcpy(&magic, input.data() + 4, 4);
+            if (magic == kMagic && input[8] != kVersion)
+            {
+                Log("refused a message from %s copy of this game (protocol %u, this copy uses %u)",
+                    input[8] < kVersion ? "an older" : "a newer", input[8], kVersion);
+                return false;
+            }
+        }
+// D3RPC-END:ldn-protocol-check

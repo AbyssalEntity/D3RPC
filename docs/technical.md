@@ -4,15 +4,19 @@ This page is for readers who want the detail. [install guide](install.md) has th
 player setup, settings and troubleshooting steps. The [README](../README.md) has the
 short overview.
 
-In short, D3RPC has four parts:
+In short, D3RPC has five parts:
 
 - The **add-only overlay** adds new source files and marked blocks to NSD3Recomp
   without replacing whole files.
 - The **Discord presence** sends the player's area, class, level, difficulty and
   progress to the Discord program on the same computer.
 - The **optional sheet** sends extra data over HTTPS to the D3RPC board bot,
-  and only when the player sets the matching lines in `mods.txt`. The **host
-  join code client** is included, but NSD3Recomp v0.4.74 does not call it yet.
+  and only when the player sets the matching lines in `mods.txt`.
+- The **online server host/join** part adds the Network Settings host and join
+  menus, starts the headless server copy as a hidden child process, and adds
+  UPnP port mapping and protocol 4 encryption/relay to the local network code.
+  All players need the same D3RPC and NSD3Recomp version and the same game data
+  kind (PS4 or Switch); older versions do not get updates.
 - The **updater** follows new NSD3Recomp releases, syncs the drop, runs the checks
   and publishes a new D3RPC release.
 
@@ -57,10 +61,17 @@ mod's edit conflict with an anchor or a recorded hash, it stops and changes no f
 | `src/host/presence_activity.h` | the text rules, the difficulty names and their keys, the mission-name guard |
 | `src/host/sheet_json.h` | the sheet the bot's endpoint takes: v1 fields plus optional v2 fields (stats, skills, progress, item quality), with its own test |
 | `src/host/sheet_post.h` | the sheet's send: Discord's user id, the newest sheet, the HTTPS POST with the key |
-| `src/mods/d3rpc_options.h` | the rows on the in-game Mods > D3RPC page |
+| `src/mods/d3rpc_options.h` | the rows on the in-game Mods > D3RPC page and the version line |
 | `src/mods/d3rpc_presence.inc` | reads the area, act, class, level, Paragon, experience, party and difficulty from the game; builds the sheet |
+| `src/mods/d3rpc_version.h` | generated from `VERSION`; the D3RPC version shown at the top of Mods > D3RPC |
+| `src/host/server_control.cpp`, `.h` | starts the headless server source in the platform build |
+| `src/host/server_host.cpp`, `.h` | host/join child process control, server details and local join check |
+| `src/mods/online_menu_host.inc` | Network Settings rows for hosting, server details, stopping and joining |
 | `src/mods/host_session.h` | the host-session client API: start, stop, heartbeat, join, configured, active and poll |
-| `src/mods/host_session.cpp` | the host-session client: signs host routes with `host_key` and posts them through `sheet_post.h`; no upstream menu calls it in v0.4.74 |
+| `src/mods/host_session.cpp` | the host-session client: signs host routes with `host_key` and posts them through `sheet_post.h` |
+| `src/nn/ldn/portmap.cpp`, `.h` | UPnP port mapping for the host server |
+| `src/nn/ldn/ldn_portmap.inc` | hooks the port mapping into the online server lifecycle |
+| `src/nn/ldn/upnp_network.inc`, `upnp_network_api.inc` | protocol 4 passcode encryption and relay network code |
 
 ### Shared files and marked blocks
 
@@ -71,21 +82,28 @@ mod's edit conflict with an anchor or a recorded hash, it stops and changes no f
 | `src/mods/mod_rows.h` | includes `d3rpc_options.h` before the end of the namespace |
 | `src/mods/options_page.inc` | adds the Mods: D3RPC page entry, page id, tooltip and Restart now skip |
 | `src/mods/presence.cpp` | disables the upstream code with `#if 0` and includes `d3rpc_presence.inc`; `dev.cpp` calls `D3ModPresenceUpdate` and the build already compiles `presence.cpp` |
-| `cmake/DecompSources.cmake` | adds `src/mods/host_session.cpp` to `D3_DECOMP_SOURCES` after `presence.cpp` |
+| `cmake/DecompSources.cmake` | adds `host_session.cpp`, `server_host.cpp` and the server host option |
+| `CMakeLists.txt` | adds the headless server source, `D3_HEADLESS_HOST` define and `D3RPC_RECOMP_VERSION` for the version line |
+| `src/mods/online_menu.cpp` | adds host/join items and the host poll to Network Settings |
+| `src/nn/ldn/ldn.cpp` | enables protocol 4, passcode encryption/relay and the router hooks |
+| `src/nn/ldn/upnp.cpp`, `.h` | disables the old UPnP copy with `#if 0` and includes the network API |
+| `src/host/main.cpp` | starts and stops `server_control` around the platform build |
 
-The D3RPC page is appended after every NSD3Recomp page. Other pages, their rows and
-their option ids stay as NSD3Recomp made them.
+The D3RPC page is appended after every NSD3Recomp page and starts with the
+version line. Other pages, their rows and their option ids stay as NSD3Recomp made them.
 
 ### The manifest and tool lists
 
 `PATCHES.json` names the two parts: `parts.add-only` lists files copied whole, and
 `parts.glue` lists marked blocks. `tools/overlay.py` checks both lists match the
-payload. `tools/sync.py` finds add-only files under `src/recomp/`; blocks and
-anchors come from `blocks/` and `tools/make_manifest.py`. When you add a drop file
+payload. `tools/sync.py` finds add-only files under `src/recomp/`, regenerates
+`d3rpc_version.h` from `VERSION`, and takes blocks and anchors from `blocks/`,
+`tools/make_manifest.py` and `tools/network_manifest.py`. When you add a drop file
 or block, update `DROP_FILES` and `SHARED_BLOCKS` in `tools/d3rpc.py` too
 (`tests/sync_test.py` checks them against `PATCHES.json`); `d3rpc.py` uses the
 manifest when beside it and its built-in lists when copied alone. A new C++ file
-also needs a block in `cmake/DecompSources.cmake`.
+also needs a block in `cmake/DecompSources.cmake`. The updater's `set_version()`
+updates `VERSION`, the version header and its `PATCHES.json` hash.
 
 ### The optional board bot
 
@@ -199,7 +217,9 @@ once.
 
 ### Network libraries and addresses
 
-The network code adds no link library or build edit. On Linux, `sheet_post.h`
+The presence code adds no link library. The host/join part adds the headless
+server source and version mark through CMake blocks; UPnP port mapping uses
+the system socket library, with no extra link library. On Linux, `sheet_post.h`
 loads the system TLS library with `dlopen` and checks the certificate and host
 name; without it one log line appears and nothing is sent. Windows uses the
 system HTTP library. The address must be `https://`, except `http://` for
@@ -207,17 +227,27 @@ system HTTP library. The address must be `https://`, except `http://` for
 
 ## Host join codes
 
-The optional host-join path does not change NSD3Recomp's online protocol. It
-registers an existing host server with the board bot and returns its address,
-port and passcode to a guest. The client functions
-(`d3_host_session_start`, `d3_host_session_join` in
-`src/mods/host_session.cpp`) and the bot routes exist and have tests
-(`bot/bot_wire_test.sh`, `tests/host_session_test.sh`). However, upstream
-NSD3Recomp v0.4.74 has no server-host or bot-join menu hooks and no call sites
-for those functions; `D3ModPresenceUpdate` calls only
-`d3_host_session_poll()`, which does nothing. The menu is not wired in v0.4.74.
-The `host_` settings and the bot `/host` and `/join` commands are ready for a
-later game build with those menus. See
+The host/join part is wired into NSD3Recomp v0.4.77 Network Settings
+(`D3_MOD_ONLINE_MENU` and `D3_MOD_HOST_SERVER`, on by default). **Host online
+server** checks `<data>/build-server/d3`, `<data>/built-server.txt` and
+`<data>/server-save`, then starts the headless server as a hidden child with
+`D3_HEADLESS_HOST=ON`, `D3_SAVE_DIR=<data>/server-save`, protocol 4 and the
+server name and passcode. It reads the child's `ldn:` lines for the join port,
+key, fingerprint and router result. **Server details**, **Stop online server**,
+**Join this server on this PC** and **Join with bot code** use those details.
+The server requests UPnP mappings for TCP 41750 and UDP 41758 and closes them
+when it stops; without UPnP they must be forwarded by hand. Traffic is
+encrypted and relayed through the server. The server setup is
+`NSD3Recomp.sh --prepare --server --data=<data>` after a hero save; the D3RPC
+installer rebuilds `<data>/build-server` when present and prints a reminder if
+it or `<data>/server-save` is missing.
+
+All players must use the same D3RPC and NSD3Recomp version and the same game
+data kind (PS4 or Switch); older versions do not get updates. The bot's `/host`
+and `/join` routes register a host session and return its address, port and one
+passcode policy to a guest. The client functions (`d3_host_session_start`,
+`d3_host_session_join` in `src/mods/host_session.cpp`) and the bot routes have
+tests (`bot/bot_wire_test.sh`, `tests/host_session_test.sh`). See
 [install guide](install.md#host-join-codes).
 
 ### Session rules and request signing
@@ -320,9 +350,11 @@ for `D3RPC-assets.zip`, file names and upload steps.
 `tools/sync.py` builds the add-only drop from an NSD3Recomp source tree:
 
 * it regenerates `src/host/d3rpc_mod_settings.inc` from upstream with secret
-  redaction and safe settings writes, reads the other add-only files from
-  `src/recomp/`, regenerates `PATCHES.json` from `src/recomp/`, `blocks/` and the
-  anchors in `tools/make_manifest.py`, and removes stale files;
+  redaction and safe settings writes and `src/mods/d3rpc_version.h` from
+  `VERSION`, reads the other add-only files from `src/recomp/`, regenerates
+  `PATCHES.json` from `src/recomp/`, `blocks/` and the anchors in
+  `tools/make_manifest.py` and `tools/network_manifest.py`, and removes stale
+  files;
 * it checks every anchor before writing and fails on zero or several matches;
 * it checks for upstream conflicts: a file with the same name as an added file,
   an include of a D3RPC header, or a D3RPC symbol outside shared hooks;

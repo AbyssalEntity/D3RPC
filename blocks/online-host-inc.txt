@@ -1,0 +1,3 @@
+// D3RPC-BEGIN:online-host-inc
+#include "online_menu_host.inc"
+// D3RPC-END:online-host-inc

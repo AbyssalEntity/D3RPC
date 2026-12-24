@@ -1,0 +1,11 @@
+// D3RPC-BEGIN:d3rpc-version-row
+    if (nPage == PAGE_D3RPC)
+    {
+        Selection tVersion;
+        tVersion.Initialize(TEXT, "", "", (OptionID)0);
+        char szVersion[160];
+        D3RpcVersionText(szVersion, sizeof szVersion);
+        tVersion.m_sDisplayText = szVersion;
+        tList.push_back(tVersion);
+    }
+// D3RPC-END:d3rpc-version-row

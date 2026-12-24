@@ -1,0 +1,4 @@
+# D3RPC-BEGIN:d3rpc-recomp-version-cmake
+# D3RPC's in-game Mods > D3RPC page shows this NSD3Recomp version.
+target_compile_definitions(d3_decomp_flags INTERFACE D3RPC_RECOMP_VERSION="${D3_RECOMP_VERSION}")
+# D3RPC-END:d3rpc-recomp-version-cmake

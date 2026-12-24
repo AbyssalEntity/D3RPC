@@ -1,0 +1,13 @@
+// D3RPC-BEGIN:online-count-enable
+#endif
+#ifdef D3_MOD_HOST_SERVER
+    {
+        D3HostServerInfo info;
+        memset(&info, 0, sizeof info);
+        D3HostServerStatus(&info);
+        return (int)g_list.size() + (g_list.empty() ? 3 : 4) + kPs4LanItems + HostRows(info.state);
+    }
+#else
+    return (int)g_list.size() + (g_list.empty() ? 3 : 4) + kPs4LanItems;
+#endif
+// D3RPC-END:online-count-enable

@@ -1,0 +1,3 @@
+// D3RPC-BEGIN:ldn-destroy-stop-disable
+#if 0
+// D3RPC-END:ldn-destroy-stop-disable

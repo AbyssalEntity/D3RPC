@@ -1,0 +1,14 @@
+# D3RPC-BEGIN:decomp-host-server
+# D3_MOD_HOST_SERVER (on unless set OFF; needs the online servers menu and the text
+# dialog): Network Settings can start the headless server copy as a hidden child process,
+# show its join details, stop it, and join it through 127.0.0.1
+# (src/mods/server_host.cpp, host-changes-plan.txt section 3).
+option(D3_MOD_HOST_SERVER "Mod: host and join an online server from Network Settings" ON)
+if(D3_MOD_HOST_SERVER AND (NOT D3_MOD_ONLINE_MENU OR NOT D3_MOD_NAME_ENTRY))
+    message(STATUS "Mod: host server menu is off (it needs D3_MOD_ONLINE_MENU and D3_MOD_NAME_ENTRY)")
+elseif(D3_MOD_HOST_SERVER)
+    message(STATUS "Mod: host and join an online server from Network Settings")
+    target_compile_definitions(d3_decomp_flags INTERFACE D3_MOD_HOST_SERVER=1)
+    list(APPEND D3_DECOMP_SOURCES "${PROJECT_SOURCE_DIR}/src/mods/server_host.cpp")
+endif()
+# D3RPC-END:decomp-host-server

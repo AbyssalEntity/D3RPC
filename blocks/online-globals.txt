@@ -1,0 +1,5 @@
+// D3RPC-BEGIN:online-globals
+#ifdef D3_MOD_HOST_SERVER
+std::string g_botAddress, g_botPasscode;
+#endif
+// D3RPC-END:online-globals

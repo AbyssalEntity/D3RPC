@@ -1,0 +1,3 @@
+// D3RPC-BEGIN:ldn-version-disable
+#if 0
+// D3RPC-END:ldn-version-disable

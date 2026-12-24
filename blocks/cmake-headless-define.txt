@@ -1,0 +1,5 @@
+# D3RPC-BEGIN:cmake-headless-define
+if(D3_HEADLESS_HOST)
+    target_compile_definitions(d3_platform PRIVATE D3_HEADLESS_HOST=1)
+endif()
+# D3RPC-END:cmake-headless-define

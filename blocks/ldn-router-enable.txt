@@ -1,0 +1,4 @@
+// D3RPC-BEGIN:ldn-router-enable
+#endif
+#include "ldn_portmap.inc"
+// D3RPC-END:ldn-router-enable

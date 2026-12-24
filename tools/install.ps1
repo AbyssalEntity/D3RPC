@@ -555,9 +555,23 @@ function Find-CMake {
     return ""
 }
 
+function Show-ServerSetupNote {
+    $serverBuild = Join-Path $Data "build-server"
+    $serverSave = Join-Path $Data "server-save"
+    $serverStamp = Join-Path $Data "built-server.txt"
+    $serverExe = Join-Path $serverBuild "d3.exe"
+    $serverExeUnix = Join-Path $serverBuild "d3"
+    if (((Test-Path -LiteralPath $serverExe -PathType Leaf) -or
+         (Test-Path -LiteralPath $serverExeUnix -PathType Leaf)) -and
+        (Test-Path -LiteralPath $serverStamp -PathType Leaf) -and
+        (Test-Path -LiteralPath $serverSave -PathType Container)) { return }
+    Say "Online host/join server setup is incomplete: $serverBuild/d3 (or d3.exe), $serverStamp and $serverSave are needed."
+    Say "  Run NSD3Recomp's --prepare --server setup (after a hero exists), then run this installer repair, or build target d3 in build-server."
+}
+
 function Rebuild-AfterChange {
     if ($NoBuild) {
-        Say "Skipped the build (-NoBuild). Build target d3 before you start the game."
+        Say "Skipped the build (-NoBuild). Build target d3 in the game build and, when present, the server build before you start the game."
         return
     }
     $builds = @()
@@ -639,6 +653,7 @@ function Apply-Drop([string]$Drop) {
     if ($modsRes.Code -eq 0 -and $modsRes.Output) { $modsFile = $modsRes.Output.Trim() }
     Say "  settings file: $modsFile"
     Rebuild-AfterChange
+    Show-ServerSetupNote
     Say "To undo: $Prog uninstall -Data `"$Data`""
     Say "Result: D3RPC $releaseVersion is installed in $Recomp."
 }

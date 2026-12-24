@@ -1,0 +1,5 @@
+# D3RPC-BEGIN:cmake-headless-source
+if(D3_HEADLESS_HOST)
+    list(APPEND D3_PLATFORM_SOURCES src/host/server_control.cpp)
+endif()
+# D3RPC-END:cmake-headless-source

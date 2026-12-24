@@ -135,7 +135,8 @@ function New-Recomp {
     Write-Text $rows ("// local mod row line`n" + (Read-Text $rows))
     $options = Join-Path $Dir "src\recomp\src\mods\options_page.inc"
     Write-Text $options ("// local mod options line`n" + (Read-Text $options))
-    Write-Text (Join-Path $Dir "src\recomp\CMakeLists.txt") "upstream cmake`n"
+    $cmake = Join-Path $Dir "src\recomp\CMakeLists.txt"
+    Write-Text $cmake ((Read-Text $cmake) + "upstream cmake`n")
 }
 
 function New-Data {

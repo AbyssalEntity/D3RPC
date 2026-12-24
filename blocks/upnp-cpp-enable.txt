@@ -1,0 +1,4 @@
+// D3RPC-BEGIN:upnp-cpp-enable
+#endif
+#include "upnp_network.inc"
+// D3RPC-END:upnp-cpp-enable

@@ -1,0 +1,3 @@
+// D3RPC-BEGIN:ldn-outside-port-state
+uint16_t g_outsideDataPort = 0;       // host: the outside port the router gave (network order)
+// D3RPC-END:ldn-outside-port-state

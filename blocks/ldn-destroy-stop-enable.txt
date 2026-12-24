@@ -1,0 +1,4 @@
+// D3RPC-BEGIN:ldn-destroy-stop-enable
+#endif
+    d3portmap::Stop();
+// D3RPC-END:ldn-destroy-stop-enable

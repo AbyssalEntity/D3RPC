@@ -8,12 +8,13 @@ sponsored by Blizzard Entertainment. Diablo III and its art belong to Blizzard
 Entertainment. This repository does not include game files. You need your own
 copy of the game.
 
-D3RPC changes what Discord shows on your profile while the game runs. Nothing
-else: no items, no cheats, no levels, no settings, no save files. With Discord
-closed, the game plays as before.
+D3RPC changes what Discord shows on your profile while the game runs, and adds
+optional online server host/join menus. Nothing else: no items, no cheats, no
+levels, no settings, no save files. With Discord closed, the game and the
+host/join menus play as before.
 
-**Will it get me banned?** D3RPC only reads game state and sets your Discord
-profile card. It does not change items, saves, gameplay, or network play.
+**Will it get me banned?** D3RPC reads game state, sets your Discord profile
+card, and adds the host/join menus. It does not change items, saves or gameplay.
 
 ## On this page
 
@@ -60,12 +61,15 @@ Paragon bar barely moves. All 20 difficulties have their own medallion.
 
 1. A copy of **NSD3Recomp** and your own copy of the game.
 2. A finished NSD3Recomp setup, so `<data folder>/build` holds the built game.
-   The installer makes `<data folder>/saves` if it is missing.
+   The installer makes `<data folder>/saves` if it is missing. To host an online
+   server, add the NSD3Recomp server setup (`--prepare --server`); see the
+   [install guide](docs/install.md#host-join-codes).
 3. About 40 GB free for the setup, plus the build.
 4. The Discord program open and signed in on the same computer.
 
 Finish the NSD3Recomp setup before you add D3RPC. You do not need to start the
-game or load a hero first. The installer rebuilds only the changed files.
+game or load a hero first. The installer rebuilds only the changed files,
+including the server build when it exists.
 
 ### Install
 
@@ -101,9 +105,10 @@ The [install guide](docs/install.md) has the full guide:
   difficulty names in your language.
 - [The sheet for the bot](docs/install.md#the-sheet-for-the-bot): optional stats,
   gear, skills and session data for the board bot.
-- [Host join codes](docs/install.md#host-join-codes): reserved settings for a
-  later NSD3Recomp build with the server-host and bot-join menus; v0.4.74 does
-  not call them yet.
+- [Host join codes](docs/install.md#host-join-codes): the Network Settings host
+  and join menus, server setup, and board bot join codes. All players need the
+  same D3RPC and NSD3Recomp version and the same PS4/Switch data kind; older
+  versions do not get updates.
 - [Buttons on the card](docs/install.md#buttons-on-the-card): up to two links
   under the Discord card.
 - [Helper tools](docs/install.md#helper-tools): check, doctor, settings and
@@ -127,7 +132,8 @@ The optional D3RPC board bot answers `/board`, `/player`, `/ranks`, `/lfg`,
 a command. It never posts on its own. Its source is in [bot/](bot/) and its
 guide is [docs/bot.md](docs/bot.md). Build its deploy file with
 `bot/build.sh`; it is not part of the release files. The bot reads sheet
-versions 1 and 2 and newer 2-compatible sheets, so a mod update needs no new bot.
+versions 1 and 2 and newer 2-compatible sheets and has the `/host` and `/join`
+routes, so a mod update needs no new bot.
 
 ## Technical details
 

@@ -559,7 +559,7 @@ find_cmake() {
 
 rebuild_after_change() {
     if [ "$no_build" = 1 ]; then
-        say "Skipped the build (--no-build). Build target d3 before you start the game."
+        say "Skipped the build (--no-build). Build target d3 in the game build and, when present, the server build before you start the game."
         return 0
     fi
     local builds=() build out line cmake_cmd="" rebuild_path="" rel dir
@@ -599,6 +599,16 @@ rebuild_after_change() {
     done
 }
 
+note_server_setup() {
+    local server_build="$data/build-server" server_save="$data/server-save" server_stamp="$data/built-server.txt"
+    if [ -d "$server_save" ] && [ -f "$server_stamp" ] &&
+       { [ -f "$server_build/d3" ] || [ -f "$server_build/d3.exe" ]; }; then
+        return 0
+    fi
+    say "Online host/join server setup is incomplete: $server_build/d3 (or d3.exe), $server_stamp and $server_save are needed."
+    say "  Run NSD3Recomp's --prepare --server setup (after a hero exists), then run this installer repair, or build target d3 in build-server."
+}
+
 apply_overlay() {
     local drop=$1 release_version=$2 py state_dir
     py=$(find_python) || die "python3 is needed to apply the D3RPC overlay"
@@ -634,6 +644,7 @@ apply_overlay() {
     [ -n "$mods_file" ] || mods_file="$data/saves/mods.txt"
     say "  settings file: $mods_file"
     rebuild_after_change
+    note_server_setup
     say "To undo: $PROG uninstall --data $(printf '%q' "$data")"
 }
 

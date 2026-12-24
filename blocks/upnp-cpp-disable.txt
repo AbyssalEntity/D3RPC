@@ -1,0 +1,3 @@
+// D3RPC-BEGIN:upnp-cpp-disable
+#if 0
+// D3RPC-END:upnp-cpp-disable

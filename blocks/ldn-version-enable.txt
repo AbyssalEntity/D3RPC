@@ -1,0 +1,4 @@
+// D3RPC-BEGIN:ldn-version-enable
+#endif
+const uint8_t kVersion = 4;
+// D3RPC-END:ldn-version-enable
