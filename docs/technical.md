@@ -247,7 +247,8 @@ can be forwarded by hand. Traffic is encrypted and relayed through the server. T
 `NSD3Recomp.sh --prepare --server --data=<data>` after a hero save. The D3RPC
 installer runs that setup when `<data>/build-server` or `<data>/server-save` is
 missing and a hero save exists; without one it explains that a hero is needed.
-It also rebuilds `<data>/build-server` when present. Joining does not need the
+It also rebuilds `<data>/build-server` when its `build.ninja` file is present,
+and skips a half-made server build so the setup can remake it. Joining does not need the
 server setup: use **Add online server** with the host's address and passcode, or
 **Join with bot code**.
 

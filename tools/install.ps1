@@ -646,6 +646,22 @@ function Rebuild-AfterChange {
             }
             continue
         }
+        if (-not (Test-Path -LiteralPath (Join-Path $build "build.ninja") -PathType Leaf)) {
+            if ((Test-Path -LiteralPath (Join-Path $build "d3") -PathType Leaf) -or
+                (Test-Path -LiteralPath (Join-Path $build "d3.exe") -PathType Leaf)) {
+                if ([IO.Path]::GetFileName($build) -ieq "build-server") {
+                    Fail "The build folder $build has CMakeCache.txt but no build.ninja. Rebuild the server with NSD3Recomp's --prepare --server setup (delete $(Join-Path $Data 'built-server.txt') first if setup says it is already built), then run repair again."
+                }
+                Say "The build folder $build has CMakeCache.txt but no build.ninja. Rebuild target d3 with the NSD3Recomp setup, or run its setup again."
+            } else {
+                if ([IO.Path]::GetFileName($build) -ieq "build-server") {
+                    Say "The build folder $build has CMakeCache.txt but no build.ninja; the installer will try the server setup to make the build tree."
+                } else {
+                    Say "The build folder $build has CMakeCache.txt but no build.ninja. Finish the NSD3Recomp setup first; it makes the build tree. Then run repair again."
+                }
+            }
+            continue
+        }
         $cmake = Find-CMake
         if (-not $cmake) {
             Warn "cmake is not on PATH and no bundled cmake was found in $($script:Recomp)\toolchain; rebuild target d3 with CMake from the NSD3Recomp toolchain"
@@ -665,7 +681,7 @@ function Rebuild-AfterChange {
             $env:PATH = $oldPath
         }
         if ($LASTEXITCODE -ne 0) {
-            Fail "cmake --build failed in $build; the files are changed but the game was not rebuilt. See the build output above, close the game and any online server, then run repair again."
+            Fail "cmake --build failed in $build; the files are changed but the build did not finish. See the build output above, close the game and any online server, then run repair again."
         }
         Say "Rebuild finished."
     }

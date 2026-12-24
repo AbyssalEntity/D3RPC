@@ -416,6 +416,7 @@ make_recomp "$recomp13" "$rel_base"
 make_data "$data13"
 mkdir -p "$recomp13/toolchain/python/bin" "$recomp13/toolchain/cmake/bin" "$recomp13/toolchain/ninja" "$data13/build" "$work/neutral"
 printf 'CMAKE_BUILD_TYPE:STRING=Release\n' > "$data13/build/CMakeCache.txt"
+: > "$data13/build/build.ninja"
 cat > "$recomp13/toolchain/python/bin/python3" <<EOF
 #!/bin/sh
 printf '%s\n' "\$0" >> "$work/piped-python.log"
@@ -603,11 +604,15 @@ make_recomp "$recomp_rl" "$rel_base"
 mkdir -p "$ps4_rl/build" "$ps4_rl/saves" "$switch_rl/build" "$switch_rl/saves" "$recomp_rl/toolchain/cmake/bin"
 printf 'CMAKE_BUILD_TYPE:STRING=Release\n' > "$ps4_rl/build/CMakeCache.txt"
 printf 'CMAKE_BUILD_TYPE:STRING=Release\n' > "$switch_rl/build/CMakeCache.txt"
+: > "$ps4_rl/build/build.ninja"
+: > "$switch_rl/build/build.ninja"
 : > "$ps4_rl/build/d3"
 : > "$switch_rl/build/d3"
 mkdir -p "$ps4_rl/build-server" "$switch_rl/build-server"
 printf 'CMAKE_BUILD_TYPE:STRING=Release\n' > "$ps4_rl/build-server/CMakeCache.txt"
 printf 'CMAKE_BUILD_TYPE:STRING=Release\n' > "$switch_rl/build-server/CMakeCache.txt"
+: > "$ps4_rl/build-server/build.ninja"
+: > "$switch_rl/build-server/build.ninja"
 cat > "$root_rl/mods.txt" <<'EOF'
 # RecompLauncher settings
 discord = 1
@@ -672,6 +677,8 @@ mkdir -p "$recomp9/toolchain/cmake/bin" "$recomp9/toolchain/ninja" "$data9/build
     "$data9/build-server" "$data9/server-save"
 printf 'CMAKE_BUILD_TYPE:STRING=Release\n' > "$data9/build/CMakeCache.txt"
 printf 'CMAKE_BUILD_TYPE:STRING=Release\n' > "$data9/build-server/CMakeCache.txt"
+: > "$data9/build/build.ninja"
+: > "$data9/build-server/build.ninja"
 : > "$data9/build-server/d3"
 : > "$data9/built-server.txt"
 cat > "$recomp9/toolchain/cmake/bin/cmake" <<EOF
@@ -700,11 +707,12 @@ make_recomp "$recomp14" "$rel_base"
 make_data "$data14"
 mkdir -p "$recomp14/toolchain/cmake/bin" "$data14/build"
 printf 'CMAKE_BUILD_TYPE:STRING=Release\n' > "$data14/build/CMakeCache.txt"
+: > "$data14/build/build.ninja"
 : > "$data14/build/d3"
 printf 'test build stamp\n' > "$data14/built.txt"
 cat > "$recomp14/toolchain/cmake/bin/cmake" <<EOF
 #!/bin/sh
-exit 0
+printf '%s\\n' "\$*" >> "$work/server-rebuild.log"
 EOF
 chmod +x "$recomp14/toolchain/cmake/bin/cmake"
 cat > "$recomp14/NSD3Recomp.sh" <<EOF
@@ -712,6 +720,7 @@ cat > "$recomp14/NSD3Recomp.sh" <<EOF
 for arg in "\$@"; do printf '%s\\n' "\$arg"; done > "$work/server-setup.args"
 mkdir -p "$data14/build-server" "$data14/server-save"
 : > "$data14/build-server/d3"
+: > "$data14/build-server/build.ninja"
 : > "$data14/built-server.txt"
 EOF
 chmod +x "$recomp14/NSD3Recomp.sh"
@@ -729,6 +738,8 @@ profile14="$data14/saves/44330000000000000000000000000001"
 mkdir -p "$profile14/heroes"
 : > "$profile14/prefs.dat"
 : > "$profile14/heroes/hero.dat"
+mkdir -p "$data14/build-server"
+printf 'CMAKE_BUILD_TYPE:STRING=Release\n' > "$data14/build-server/CMakeCache.txt"
 if ! out=$(bash "$root/tools/install.sh" repair --recomp "$recomp14" --data "$data14" 2>&1); then
     printf '%s\n' "$out"
     fail "repair with a hero save failed"
@@ -740,9 +751,24 @@ grep -qxF -- "--data=$data14" "$work/server-setup.args" || \
     fail "server setup got the wrong data folder"
 printf '%s\n' "$out" | grep -qF "Online host/join server setup is ready." || \
     fail "repair did not report the server setup ready"
-[ -f "$data14/build-server/d3" ] && [ -f "$data14/built-server.txt" ] && \
-    [ -d "$data14/server-save" ] || fail "server setup files are incomplete"
-ok "installer runs NSD3Recomp --prepare --server when a hero save exists"
+[ -f "$data14/build-server/d3" ] && [ -f "$data14/build-server/build.ninja" ] && \
+    [ -f "$data14/built-server.txt" ] && [ -d "$data14/server-save" ] || \
+    fail "server setup files are incomplete"
+printf '%s\n' "$out" | grep -qF "has CMakeCache.txt but no build.ninja" || \
+    fail "repair did not explain the half-made server build"
+grep -qF -- "--build $data14/build --target d3" "$work/server-rebuild.log" || \
+    fail "repair did not rebuild the game build beside a half-made server build"
+if grep -qF -- "--build $data14/build-server --target d3" "$work/server-rebuild.log"; then
+    fail "repair ran cmake on the half-made server build"
+fi
+rm -f "$data14/build-server/build.ninja"
+if bash "$root/tools/install.sh" repair --recomp "$recomp14" --data "$data14" \
+        > "$work/server-broken-build.log" 2>&1; then
+    fail "repair accepted a complete server build without build.ninja"
+fi
+grep -qF "has CMakeCache.txt but no build.ninja" "$work/server-broken-build.log" || \
+    fail "server build without build.ninja error is unclear"
+ok "installer skips a half-made server build and runs NSD3Recomp --prepare --server when a hero save exists"
 
 if command -v pwsh >/dev/null 2>&1; then
     D3RPC_INSTALL_PS1="$root/tools/install.ps1" pwsh -NoProfile -NonInteractive -Command \
