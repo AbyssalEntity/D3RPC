@@ -405,6 +405,27 @@ class GitHub:
             url = m.group(1) if m else None
         return out
 
+    def tags(self, repo):
+        out = []
+        url = self.api + "/repos/%s/tags?per_page=100" % repo
+        while url:
+            status, headers, body = self.request("GET", url)
+            if status == 404:
+                raise PauseRequired("repository %s was not found or the token cannot read it" % repo)
+            if not (200 <= status < 300):
+                if status >= 500 or status == 429:
+                    raise TransientFailure("GitHub API HTTP %s for %s" % (status, url))
+                raise HttpError(status, body, url)
+            try:
+                page = json.loads(body.decode("utf-8"))
+            except ValueError as e:
+                raise TransientFailure("bad JSON from %s: %s" % (url, e))
+            out.extend(page)
+            link = headers.get("Link", "")
+            m = re.search(r'<([^>]+)>;\s*rel="next"', link)
+            url = m.group(1) if m else None
+        return out
+
     def release_by_id(self, repo, release_id):
         return self.get("/repos/%s/releases/%s" % (repo, release_id), missing_ok=True)
 
@@ -422,6 +443,28 @@ class GitHub:
             if status >= 500 or status == 429:
                 raise TransientFailure("GitHub API HTTP %s deleting asset %s" % (status, asset_id))
             raise HttpError(status, body, self.api)
+
+    def delete_release(self, repo, release_id):
+        url = self.api + "/repos/%s/releases/%s" % (repo, release_id)
+        status, _, body = self.request("DELETE", url)
+        if status == 404:
+            return
+        if not (200 <= status < 300):
+            if status >= 500 or status == 429:
+                raise TransientFailure("GitHub API HTTP %s deleting release %s" % (status, release_id))
+            raise HttpError(status, body, url)
+
+    def delete_tag(self, repo, tag):
+        url = self.api + "/repos/%s/git/refs/tags/%s" % (repo, urllib.parse.quote(tag, safe=""))
+        status, _, body = self.request("DELETE", url)
+        if status == 404:
+            return
+        if status == 422 and b"does not exist" in (body or b"").lower():
+            return
+        if not (200 <= status < 300):
+            if status >= 500 or status == 429:
+                raise TransientFailure("GitHub API HTTP %s deleting tag %s" % (status, tag))
+            raise HttpError(status, body, url)
 
     def download_asset(self, asset):
         url = asset.get("url")
@@ -757,6 +800,32 @@ def previous_published_release(releases, target_tag):
     ]
     published.sort(key=r_time)
     return published[-1] if published else None
+
+def is_version_tag(tag):
+    if not isinstance(tag, str):
+        return False
+    return bool(parse_version(tag[1:] if tag.startswith("v") else tag))
+
+def prune_old_releases(gh, repo, keep_tag):
+    """Delete every D3RPC release and old version tag except keep_tag."""
+    removed_releases = []
+    for release in gh.releases(repo):
+        tag = release.get("tag_name") or ""
+        if tag == keep_tag:
+            continue
+        gh.delete_release(repo, release["id"])
+        removed_releases.append(tag)
+        if tag:
+            print("Deleted old release %s." % tag, flush=True)
+    removed_tags = []
+    for item in gh.tags(repo):
+        tag = item.get("name") if isinstance(item, dict) else ""
+        if not tag or tag == keep_tag or not is_version_tag(tag):
+            continue
+        gh.delete_tag(repo, tag)
+        removed_tags.append(tag)
+        print("Deleted old tag %s." % tag, flush=True)
+    return removed_releases, removed_tags
 
 def hide_release(gh, repo, release_id, reason):
     release = gh.release_by_id(repo, release_id)
@@ -1192,6 +1261,7 @@ def cmd_run(args, gh, repo, upstream, decomp, repo_path, now, run_url):
             raise PauseRequired("release %s failed verification: %s" % (current_tag, why),
                                 hide_release_id=cur_release["id"])
         if action["action"] == "none":
+            prune_old_releases(gh, repo, current_tag)
             print(action["reason"], flush=True)
             step_summary("D3RPC %s: %s" % (current_raw, action["reason"]))
             return 0
@@ -1342,6 +1412,7 @@ def cmd_run(args, gh, repo, upstream, decomp, repo_path, now, run_url):
         final = publish_release(gh, repo, upstream, up_release, up_commit, target_tag, head,
                                 title, body, local_info)
         print("Release %s is live: %s" % (target_tag, final.get("html_url")), flush=True)
+        prune_old_releases(gh, repo, target_tag)
         step_summary(
             "Published [%s](%s) for NSD3Recomp %s.\n\n%s"
             % (title, final.get("html_url"), up_tag, body))

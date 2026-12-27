@@ -341,6 +341,102 @@ class VerifyReleaseTests(unittest.TestCase):
         self.assertTrue(any("asset names" in p for p in problems), problems)
         self.assertFalse(updater.is_release_complete(gh, release, "0.4.66-4")[0])
 
+class FakePruneGitHub:
+    def __init__(self, releases, tags):
+        self._releases = list(releases)
+        self._tags = list(tags)
+        self.deleted_releases = []
+        self.deleted_tags = []
+
+    def releases(self, repo):
+        return list(self._releases)
+
+    def delete_release(self, repo, release_id):
+        release = next(r for r in self._releases if r["id"] == release_id)
+        self.deleted_releases.append(release["tag_name"])
+        self._releases = [r for r in self._releases if r["id"] != release_id]
+
+    def tags(self, repo):
+        return [{"name": tag} for tag in self._tags]
+
+    def delete_tag(self, repo, tag):
+        self.deleted_tags.append(tag)
+        self._tags = [name for name in self._tags if name != tag]
+
+class PruneTests(unittest.TestCase):
+    def test_prune_keeps_latest_release_and_tag(self):
+        releases = [
+            {"id": 1, "tag_name": "v0.4.66-1", "draft": False},
+            {"id": 2, "tag_name": "v0.4.79-1", "draft": True},
+            {"id": 3, "tag_name": "v0.4.80-1", "draft": False},
+        ]
+        tags = ["v0.4.66-1", "v0.4.79-1", "v0.4.80-1", "keep-me"]
+        gh = FakePruneGitHub(releases, tags)
+        removed_releases, removed_tags = updater.prune_old_releases(
+            gh, updater.DEFAULT_REPO, "v0.4.80-1")
+        self.assertEqual(sorted(removed_releases), ["v0.4.66-1", "v0.4.79-1"])
+        self.assertEqual(sorted(removed_tags), ["v0.4.66-1", "v0.4.79-1"])
+        self.assertEqual([r["tag_name"] for r in gh.releases(updater.DEFAULT_REPO)],
+                         ["v0.4.80-1"])
+        self.assertEqual([t["name"] for t in gh.tags(updater.DEFAULT_REPO)],
+                         ["v0.4.80-1", "keep-me"])
+        self.assertEqual(sorted(gh.deleted_tags), ["v0.4.66-1", "v0.4.79-1"])
+
+    def test_prune_error_stops_and_keeps_remaining_tags(self):
+        class RejectingGitHub(FakePruneGitHub):
+            def delete_tag(self, repo, tag):
+                raise updater.HttpError(422, b"Cannot delete protected tag", tag)
+
+        gh = RejectingGitHub(
+            [{"id": 1, "tag_name": "v0.4.80-1"}],
+            ["v0.4.66-1", "v0.4.80-1"])
+        with self.assertRaises(updater.HttpError):
+            updater.prune_old_releases(gh, updater.DEFAULT_REPO, "v0.4.80-1")
+        self.assertEqual(gh.deleted_tags, [])
+
+    def test_prune_only_version_tags(self):
+        self.assertTrue(updater.is_version_tag("v0.4.80-1"))
+        self.assertTrue(updater.is_version_tag("0.4.80-1"))
+        self.assertFalse(updater.is_version_tag("v0.4.80"))
+        self.assertFalse(updater.is_version_tag("nightly"))
+        self.assertFalse(updater.is_version_tag("v0.4.80-1-rc"))
+
+class DeleteApiTests(unittest.TestCase):
+    def fake_gh(self, responses):
+        gh = updater.GitHub("token")
+        calls = []
+
+        def request(method, url, **kwargs):
+            calls.append((method, url))
+            status, body = responses.pop(0) if responses else (204, b"")
+            return status, {}, body
+
+        gh.request = request
+        return gh, calls
+
+    def test_delete_release_and_tag(self):
+        gh, calls = self.fake_gh([])
+        gh.delete_release("o/r", 12)
+        gh.delete_tag("o/r", "v0.4.77-9")
+        self.assertEqual(calls[0], ("DELETE", "https://api.github.com/repos/o/r/releases/12"))
+        self.assertEqual(calls[1], ("DELETE",
+                                   "https://api.github.com/repos/o/r/git/refs/tags/v0.4.77-9"))
+
+    def test_delete_missing_is_ok(self):
+        gh, _ = self.fake_gh([(404, b""), (422, b'{"message": "Reference does not exist"}')])
+        gh.delete_release("o/r", 12)
+        gh.delete_tag("o/r", "v0.4.77-9")
+
+    def test_delete_protected_tag_raises(self):
+        gh, _ = self.fake_gh([(422, b'{"message": "Cannot delete protected tag"}')])
+        with self.assertRaises(updater.HttpError):
+            gh.delete_tag("o/r", "v0.4.77-9")
+
+    def test_delete_error_raises(self):
+        gh, _ = self.fake_gh([(403, b"")])
+        with self.assertRaises(updater.HttpError):
+            gh.delete_release("o/r", 12)
+
 class VersionMarkTests(unittest.TestCase):
     def test_set_version_updates_header_and_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:

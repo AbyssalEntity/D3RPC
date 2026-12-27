@@ -395,6 +395,9 @@ to `main` that changes release files or the workflow, and by hand from Actions.
   `main` (only if `main` is unchanged; it never rebases). It tags the tested
   commit, makes a hidden draft release, uploads the four files, downloads and
   checks names, sizes, SHA-256 values, sums, title and notes, then publishes it.
+* After publishing, and on no-build runs where the current release is complete,
+  it deletes all other D3RPC releases and old version tags. Only the newest
+  release stays published.
 * A failed check or verification marks the release bad: it becomes a hidden draft
   titled `HIDDEN: ` with a warning in its notes, and the updater commits
   `.github/updater-pause.txt`. While that file exists, scheduled and push runs
@@ -425,7 +428,8 @@ check the mod against public source and headers and a working NSD3Recomp install
 Each release is titled `D3RPC for NSD3Recomp <upstream tag>`. Short notes give
 the D3RPC build, NSD3Recomp version and changes, and link to
 [install guide](install.md). Assets hold the drop-in zips, optional assets zip
-and `SHA256SUMS.txt`.
+and `SHA256SUMS.txt`. The releases page keeps only the newest release and tag;
+older D3RPC versions are deleted.
 
 ### Run the release checks yourself
 

@@ -69,9 +69,9 @@ mod stay.
 ### One-line installer
 
 **Recommended first.** The commands download the installer and latest release
-from GitHub. If the latest release is for another NSD3Recomp version, the
-installer finds and downloads the newest D3RPC release for your version. It
-checks checksums, adds new files, marked blocks and missing settings lines, then
+from GitHub. Only the newest D3RPC release stays on the releases page, so update
+NSD3Recomp to the matching version first. The installer checks checksums, adds
+new files, marked blocks and missing settings lines, then
 rebuilds changed files with NSD3Recomp's Python and CMake. You do not need to
 run the game setup again. For online hosting, it also runs the NSD3Recomp
 server setup when a hero save exists; without a hero save it prints why it
@@ -120,8 +120,8 @@ download `tools/install.ps1` and run it directly, or download
   Rebuild target `d3` in the game build and, when present, the server build
   before you start the game.
 - `--version TAG` / `-Version TAG`: pin a release tag instead of `latest`.
-  With `latest`, a version mismatch selects the newest D3RPC release for your
-  NSD3Recomp version.
+  Older D3RPC releases and tags are deleted from the repository, so only tags
+  that exist on the releases page can be used.
 - `repair`: put back missing added files and settings from the saved release.
 - `uninstall`: remove added files and marked blocks. It removes them only when
   their text still matches what D3RPC added; changed files and settings stay.
@@ -135,9 +135,9 @@ download `tools/install.ps1` and run it directly, or download
 to check the files and install them yourself.
 
 The manual files are on the
-[D3RPC releases page](https://github.com/AbyssalEntity/D3RPC/releases). Pick the
-release titled `D3RPC for NSD3Recomp <version>` for the NSD3Recomp version you
-have.
+[D3RPC releases page](https://github.com/AbyssalEntity/D3RPC/releases). Only the
+newest release stays there, titled `D3RPC for NSD3Recomp <version>`. Use it with
+the matching NSD3Recomp version.
 
 #### Step 1: Download the release files
 

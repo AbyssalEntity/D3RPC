@@ -49,16 +49,25 @@ class FakeGitHub:
         self.publish_response_loss = False
         self.corrupt_on_publish = False
         self.corrupt_upload_name = None
+        self.tags_by_repo = {}
         for repo, releases in self.releases_by_repo.items():
+            tags = []
             for release in releases:
+                tag = release.get("tag_name")
+                if tag and tag not in tags:
+                    tags.append(tag)
                 for asset in list(release.get("assets", [])):
                     if "data" in asset:
                         data = asset.pop("data")
                         self.asset_data[asset["id"]] = data
                         self.asset_release[asset["id"]] = release["id"]
+            self.tags_by_repo[repo] = tags
 
     def releases(self, repo):
         return list(self.releases_by_repo[repo])
+
+    def tags(self, repo):
+        return [{"name": tag} for tag in self.tags_by_repo.get(repo, [])]
 
     def _find_release(self, release_id):
         for releases in self.releases_by_repo.values():
@@ -102,6 +111,10 @@ class FakeGitHub:
             release["draft"] = bool(payload["draft"])
             if was_draft and not release["draft"]:
                 release["published_at"] = iso(updater.utcnow())
+                tag = release.get("tag_name")
+                tags = self.tags_by_repo.setdefault(updater.DEFAULT_REPO, [])
+                if tag and tag not in tags:
+                    tags.append(tag)
                 self.events.append(("publish", release["tag_name"]))
                 if self.corrupt_on_publish:
                     for asset in release["assets"]:
@@ -125,6 +138,22 @@ class FakeGitHub:
             release["assets"] = [a for a in release["assets"] if a["id"] != asset_id]
         self.asset_data.pop(asset_id, None)
         self.asset_release.pop(asset_id, None)
+
+    def delete_release(self, repo, release_id):
+        release = self._find_release(release_id)
+        if release is None:
+            return
+        for asset in list(release.get("assets", [])):
+            self.delete_asset(repo, asset["id"])
+        self.releases_by_repo[repo] = [r for r in self.releases_by_repo[repo]
+                                       if r["id"] != release_id]
+        self.events.append(("delete_release", release.get("tag_name")))
+
+    def delete_tag(self, repo, tag):
+        tags = self.tags_by_repo.setdefault(repo, [])
+        if tag in tags:
+            tags.remove(tag)
+        self.events.append(("delete_tag", tag))
 
     def upload_asset(self, repo, release_id, name, path):
         release = self._find_release(release_id)
@@ -378,6 +407,34 @@ class UpdaterRunTests(unittest.TestCase):
                             if e[0] == "download" and e[2] == "v0.4.67-1" and e[3] is False]
         self.assertTrue(draft_downloads and all(i < publish_index for i in draft_downloads))
         self.assertTrue(public_downloads and all(i > publish_index for i in public_downloads))
+        self.assertEqual([r["tag_name"] for r in self.gh.releases(updater.DEFAULT_REPO)],
+                         ["v0.4.67-1"])
+        self.assertEqual(self.gh.tags_by_repo[updater.DEFAULT_REPO], ["v0.4.67-1"])
+        self.assertIn(("delete_release", "v0.4.66-1"), self.gh.events)
+        self.assertIn(("delete_tag", "v0.4.66-1"), self.gh.events)
+        delete_index = min(i for i, e in enumerate(self.gh.events)
+                           if e[0] == "delete_release")
+        self.assertGreater(delete_index, publish_index)
+        self.assertFalse((self.repo / updater.PAUSE_PATH).exists())
+
+    def test_noop_run_prunes_old_releases_and_tags(self):
+        old_release = self.make_release(
+            99, updater.DEFAULT_REPO, "v0.4.65-1",
+            "D3RPC for NSD3Recomp v0.4.65", make_files("0.4.65-1"),
+            draft=False, published=self.now - datetime.timedelta(hours=48))
+        self.gh.releases_by_repo[updater.DEFAULT_REPO].append(old_release)
+        tags = self.gh.tags_by_repo[updater.DEFAULT_REPO]
+        tags[0:0] = ["v0.4.65-1", "v0.4.64-1"]
+        self.now = self.now - datetime.timedelta(hours=2)
+        rc = self.run_main()
+        self.assertEqual(rc, 0)
+        self.assertEqual([r["tag_name"] for r in self.gh.releases(updater.DEFAULT_REPO)],
+                         ["v0.4.66-1"])
+        self.assertEqual(tags, ["v0.4.66-1"])
+        self.assertIn(("delete_release", "v0.4.65-1"), self.gh.events)
+        self.assertIn(("delete_tag", "v0.4.65-1"), self.gh.events)
+        self.assertIn(("delete_tag", "v0.4.64-1"), self.gh.events)
+        self.assertNotIn("publish", [e[0] for e in self.gh.events])
         self.assertFalse((self.repo / updater.PAUSE_PATH).exists())
 
     def test_publish_response_loss_verifies_public_release(self):
@@ -407,6 +464,11 @@ class UpdaterRunTests(unittest.TestCase):
         pause = self.remote_file(updater.PAUSE_PATH)
         self.assertIn("AUTO UPDATES PAUSED", pause)
         self.assertIn("failed verification", pause)
+        self.assertIn("v0.4.66-1", [r["tag_name"] for r in
+                                   self.gh.releases(updater.DEFAULT_REPO)])
+        self.assertIn("v0.4.66-1", self.gh.tags_by_repo[updater.DEFAULT_REPO])
+        self.assertNotIn("delete_release", [e[0] for e in self.gh.events])
+        self.assertNotIn("delete_tag", [e[0] for e in self.gh.events])
 
     def test_draft_verification_failure_never_publishes_and_auto_hides(self):
         self.gh.corrupt_upload_name = "D3RPC-linux.zip"
@@ -420,6 +482,11 @@ class UpdaterRunTests(unittest.TestCase):
         self.assertNotIn("publish", [e[0] for e in self.gh.events])
         pause = self.remote_file(updater.PAUSE_PATH)
         self.assertIn("failed verification", pause)
+        self.assertIn("v0.4.66-1", [r["tag_name"] for r in
+                                   self.gh.releases(updater.DEFAULT_REPO)])
+        self.assertIn("v0.4.66-1", self.gh.tags_by_repo[updater.DEFAULT_REPO])
+        self.assertNotIn("delete_release", [e[0] for e in self.gh.events])
+        self.assertNotIn("delete_tag", [e[0] for e in self.gh.events])
 
     def test_pause_commit_lands_on_moved_remote_main(self):
         other = self.root / "other"
