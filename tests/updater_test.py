@@ -304,6 +304,14 @@ class VerifyReleaseTests(unittest.TestCase):
         self.assertTrue(any("sha256" in p for p in problems), problems)
         self.assertTrue(any("notes" in p for p in problems), problems)
 
+    def test_tag_mismatch_reported(self):
+        files = self.local_files()
+        release = make_release(files)
+        release["tag_name"] = "untagged-abc"
+        gh = FakeGitHub(release, files)
+        problems = updater.verify_remote_release(gh, release, expected_tag="v0.4.66-1")
+        self.assertTrue(any("tag is" in p for p in problems), problems)
+
     def test_published_sums_verify(self):
         files = self.local_files()
         sums = []
@@ -381,6 +389,15 @@ class PruneTests(unittest.TestCase):
         self.assertEqual([t["name"] for t in gh.tags(updater.DEFAULT_REPO)],
                          ["v0.4.80-1", "keep-me"])
         self.assertEqual(sorted(gh.deleted_tags), ["v0.4.66-1", "v0.4.79-1"])
+
+    def test_prune_refuses_without_keep_release(self):
+        gh = FakePruneGitHub(
+            [{"id": 1, "tag_name": "untagged-abc", "draft": False}],
+            ["v0.4.66-1", "v0.4.80-1"])
+        with self.assertRaises(updater.PauseRequired):
+            updater.prune_old_releases(gh, updater.DEFAULT_REPO, "v0.4.80-1")
+        self.assertEqual(gh.deleted_releases, [])
+        self.assertEqual(gh.deleted_tags, [])
 
     def test_prune_error_stops_and_keeps_remaining_tags(self):
         class RejectingGitHub(FakePruneGitHub):

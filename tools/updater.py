@@ -657,8 +657,11 @@ def find_release_by_tag(releases, tag):
         raise PauseRequired("more than one release exists for %s" % tag)
     return matches[0]
 
-def verify_remote_release(gh, release, local_info=None, expected_title=None, expected_body=None):
+def verify_remote_release(gh, release, local_info=None, expected_title=None, expected_body=None,
+                          expected_tag=None):
     problems = []
+    if expected_tag is not None and release.get("tag_name") != expected_tag:
+        problems.append("tag is %r, expected %r" % (release.get("tag_name"), expected_tag))
     if expected_title is not None and release.get("name") != expected_title:
         problems.append("title is %r, expected %r" % (release.get("name"), expected_title))
     if expected_body is not None and (release.get("body") or "") != expected_body:
@@ -808,8 +811,11 @@ def is_version_tag(tag):
 
 def prune_old_releases(gh, repo, keep_tag):
     """Delete every D3RPC release and old version tag except keep_tag."""
+    releases = gh.releases(repo)
+    if keep_tag and not any(r.get("tag_name") == keep_tag for r in releases):
+        raise PauseRequired("release %s is not in the release list; not pruning" % keep_tag)
     removed_releases = []
-    for release in gh.releases(repo):
+    for release in releases:
         tag = release.get("tag_name") or ""
         if tag == keep_tag:
             continue
@@ -1164,7 +1170,8 @@ def publish_release(gh, repo, upstream, up_release, up_commit, target_tag, head,
     if not draft:
         raise PauseRequired("draft release %s disappeared before verification" % target_tag)
     problems = verify_remote_release(gh, draft, local_info=local_info,
-                                     expected_title=title, expected_body=body)
+                                     expected_title=title, expected_body=body,
+                                     expected_tag=target_tag)
     if not draft.get("draft"):
         problems.append("release is not a draft before publish")
     if problems:
@@ -1199,7 +1206,8 @@ def publish_release(gh, repo, upstream, up_release, up_commit, target_tag, head,
                 "publish request for %s failed and its state is unknown: %s"
                 % (target_tag, e), hide_release_id=rid)
         problems = verify_remote_release(gh, fresh, local_info=local_info,
-                                         expected_title=title, expected_body=body)
+                                         expected_title=title, expected_body=body,
+                                         expected_tag=target_tag)
         if problems:
             raise PauseRequired("published release %s failed verification: %s"
                                 % (target_tag, "; ".join(problems)), hide_release_id=rid)
@@ -1211,7 +1219,8 @@ def publish_release(gh, repo, upstream, up_release, up_commit, target_tag, head,
             problems.append("release is still a draft after publishing")
         else:
             problems += verify_remote_release(gh, final, local_info=local_info,
-                                              expected_title=title, expected_body=body)
+                                              expected_title=title, expected_body=body,
+                                              expected_tag=target_tag)
     except Exception as e:
         problems.append("post-publish verification could not run: %s" % e)
     if problems:
